@@ -58,6 +58,28 @@ type Hud = {
   lapValid: boolean;
 };
 
+/**
+ * three.js draws through WebXR projection layers whenever the browser exposes
+ * them, even if the session didn't enable the "layers" feature. Some
+ * browser/runtime combinations (e.g. Chrome with Virtual Desktop) then never
+ * deliver a frame, freezing the page. Unless layers are enabled, hide the API
+ * while three sets up the session so it uses a classic XRWebGLLayer, like the
+ * official WebXR samples.
+ */
+async function setSessionWithBaseLayer(renderer: THREE.WebGLRenderer, session: XRSession) {
+  const binding = (globalThis as { XRWebGLBinding?: { prototype: object } }).XRWebGLBinding;
+  const layersEnabled = (session as XRSession & { enabledFeatures?: string[] }).enabledFeatures?.includes("layers");
+  const proto = binding?.prototype as Record<string, unknown> | undefined;
+  const descriptor =
+    !layersEnabled && proto ? Object.getOwnPropertyDescriptor(proto, "createProjectionLayer") : undefined;
+  if (proto && descriptor?.configurable) delete proto.createProjectionLayer;
+  try {
+    await renderer.xr.setSession(session);
+  } finally {
+    if (proto && descriptor?.configurable) Object.defineProperty(proto, "createProjectionLayer", descriptor);
+  }
+}
+
 function formatTime(seconds: number | null) {
   if (seconds === null || !Number.isFinite(seconds)) return "--.---";
   const minutes = Math.floor(seconds / 60);
@@ -887,7 +909,7 @@ export default function TrackDriveSim({
         setInVr(false);
         settingsRef.current.inVr = false;
       });
-      await renderer.xr.setSession(session);
+      await setSessionWithBaseLayer(renderer, session);
       settingsRef.current.inVr = true;
       setInVr(true);
       // If the headset never asks for a frame (within 15 s, as runtimes can be slow
