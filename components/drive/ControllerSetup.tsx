@@ -47,7 +47,7 @@ const STEP_TEXT: Record<Exclude<Step, "pick" | "test">, { title: string; body: s
     skippable: false,
   },
   brake: {
-    title: "Brake / reverse",
+    title: "Brake",
     body: "Push the trigger forward for brake (or press the brake pedal) fully, then let go. Skip if your controller has no brake.",
     skippable: true,
   },

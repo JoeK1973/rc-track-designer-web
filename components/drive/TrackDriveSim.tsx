@@ -20,6 +20,8 @@ import {
   type SpeedClass,
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
+import SetupSheet from "./SetupSheet";
+import { deriveSetup, loadCurrentSetup, saveCurrentSetup, type CarSetup } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 
 export type TrackDriveSimProps = {
@@ -255,8 +257,12 @@ export default function TrackDriveSim({
   const [bindings, setBindings] = useState<BindingMap>({});
   const [unconfiguredPad, setUnconfiguredPad] = useState("");
   const bindingsRef = useRef<BindingMap>({});
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [carSetup, setCarSetup] = useState<CarSetup>(() => loadCurrentSetup());
+  const derivedRef = useRef(deriveSetup(carSetup));
+  // While a panel is open, keys and controllers don't drive the car.
   const controllersOpenRef = useRef(false);
-  controllersOpenRef.current = controllersOpen;
+  controllersOpenRef.current = controllersOpen || setupOpen;
   const [hud, setHud] = useState<Hud>({
     speedKmh: 0,
     currentLap: null,
@@ -305,6 +311,12 @@ export default function TrackDriveSim({
     bindingsRef.current = saved;
     setBindings(saved);
   }, []);
+
+  const updateSetup = (next: CarSetup) => {
+    setCarSetup(next);
+    derivedRef.current = deriveSetup(next);
+    saveCurrentSetup(next);
+  };
 
   const updateBindings = (next: BindingMap) => {
     bindingsRef.current = next;
@@ -453,7 +465,10 @@ export default function TrackDriveSim({
       // Keep the designer's own shortcuts from firing while driving.
       event.stopPropagation();
       if (controllersOpenRef.current) {
-        if (key === "escape") setControllersOpen(false);
+        if (key === "escape") {
+          setControllersOpen(false);
+          setSetupOpen(false);
+        }
         return;
       }
       if (!gameKeys.has(key)) return;
@@ -694,7 +709,7 @@ export default function TrackDriveSim({
     // Development-only hook for inspecting the scene from the browser console.
     const debug = { freeCamera: false };
     if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel };
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef };
     }
 
     // Main loop ---------------------------------------------------------
@@ -722,7 +737,7 @@ export default function TrackDriveSim({
       car.impact = 0;
       accumulator += dt;
       while (accumulator >= PHYSICS_DT) {
-        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, track.circles);
+        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, track.circles, derivedRef.current);
         simTime += PHYSICS_DT;
         updateLaps();
         accumulator -= PHYSICS_DT;
@@ -922,6 +937,9 @@ export default function TrackDriveSim({
           <button type="button" className={styles.button} onClick={() => resetRef.current()}>
             ↺ Reset
           </button>
+          <button type="button" className={styles.button} onClick={() => setSetupOpen(true)}>
+            🔧 Setup
+          </button>
           <button type="button" className={styles.button} onClick={() => setControllersOpen(true)}>
             🎮 Controllers
           </button>
@@ -949,13 +967,18 @@ export default function TrackDriveSim({
 
       {toast && <div className={styles.toast}>{toast}</div>}
 
+      {setupOpen && (
+        <SetupSheet setup={carSetup} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
+      )}
+
       {controllersOpen && (
         <ControllerSetup bindings={bindings} onChange={updateBindings} onClose={() => setControllersOpen(false)} />
       )}
 
+      {!setupOpen && !controllersOpen && (
       <div className={`${styles.panel} ${styles.help}`}>
         <div>
-          <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake &amp; reverse · <kbd>A</kbd>
+          <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>
           <kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer
         </div>
         <div>
@@ -963,6 +986,7 @@ export default function TrackDriveSim({
         </div>
         {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera</div>}
       </div>
+      )}
     </div>
   );
 }

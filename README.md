@@ -56,6 +56,14 @@ touring car.
   `carModel.ts` builds the touring car body with selectable liveries. All textures
   are drawn in code, so nothing is downloaded
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
+- Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
+  roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
+  positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and
+  ESC settings. `carSetup.ts` defines the settings and their effects (based on
+  the HUDY set-up book); `carPhysics.ts` models load transfer, roll and pitch,
+  load-sensitive tyres and camber, plus per-phase handling modifiers. Setups are
+  saved in the browser and can be exported/imported as JSON
+- The car has throttle and brake only (no reverse); use reset if you get stuck
 - Lap timing uses the race-direction arrow as the start/finish line
 - Controls: keyboard (W/A/S/D or arrows, `R` reset, `Esc` exit), gamepads, and
   WebXR controllers in VR (right trigger throttle, left trigger brake,
