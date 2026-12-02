@@ -258,6 +258,8 @@ export default function TrackDriveSim({
   const [unconfiguredPad, setUnconfiguredPad] = useState("");
   const bindingsRef = useRef<BindingMap>({});
   const [setupOpen, setSetupOpen] = useState(false);
+  /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
+  const xrFramesRef = useRef(0);
   const [carSetup, setCarSetup] = useState<CarSetup>(() => loadCurrentSetup());
   const derivedRef = useRef(deriveSetup(carSetup));
   // While a panel is open, keys and controllers don't drive the car.
@@ -720,7 +722,8 @@ export default function TrackDriveSim({
     let wasPresenting = false;
     const tmpWheelYaw = { value: 0 };
 
-    renderer.setAnimationLoop((time: number) => {
+    let reportedError = false;
+    const frame = (time: number) => {
       const now = time / 1000;
       const dt = lastTime === null ? 1 / 60 : Math.min(0.05, Math.max(0, now - lastTime));
       lastTime = now;
@@ -728,7 +731,15 @@ export default function TrackDriveSim({
       if (renderer.xr.isPresenting !== wasPresenting) {
         wasPresenting = renderer.xr.isPresenting;
         cameraState.initialised = false;
+        // VR renders everything twice at a high frame rate: use a lighter shadow map.
+        const size = wasPresenting || lowPower ? 2048 : 4096;
+        if (overhead.shadow.mapSize.x !== size) {
+          overhead.shadow.mapSize.set(size, size);
+          overhead.shadow.map?.dispose();
+          overhead.shadow.map = null;
+        }
       }
+      if (renderer.xr.isPresenting) xrFramesRef.current += 1;
 
       const input = readInput(dt);
       lastThrottle = input.throttle;
@@ -792,6 +803,19 @@ export default function TrackDriveSim({
       }
 
       renderer.render(scene, camera);
+    };
+    // An error must never stop the render loop: in VR that would freeze the
+    // headset and the page. Report it once and keep going.
+    renderer.setAnimationLoop((time: number) => {
+      try {
+        frame(time);
+      } catch (error) {
+        if (!reportedError) {
+          reportedError = true;
+          console.error("Simulator frame error", error);
+          setVrError(`Something went wrong drawing the sim: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
     });
 
     // Resize ------------------------------------------------------------
@@ -847,6 +871,17 @@ export default function TrackDriveSim({
       await renderer.xr.setSession(session);
       settingsRef.current.inVr = true;
       setInVr(true);
+      // If the headset never asks for a frame, the browser is talking to the
+      // wrong VR runtime. Give up rather than leave the page frozen.
+      const framesAtStart = xrFramesRef.current;
+      window.setTimeout(() => {
+        if (renderer.xr.getSession() === session && xrFramesRef.current === framesAtStart) {
+          void session.end().catch(() => undefined);
+          setVrError(
+            "The headset didn't start showing the sim. If you use Virtual Desktop, set its OpenXR runtime (VDXR) or SteamVR as the active OpenXR runtime, then reload this page with the headset connected and try again."
+          );
+        }
+      }, 5000);
       if (settingsRef.current.cameraMode === "top") {
         settingsRef.current.cameraMode = "rostrum";
         setCameraMode("rostrum");
@@ -854,6 +889,10 @@ export default function TrackDriveSim({
     } catch (error) {
       setVrError(error instanceof Error ? error.message : "Could not start VR.");
     }
+  }
+
+  function exitVr() {
+    void rendererRef.current?.xr.getSession()?.end().catch(() => undefined);
   }
 
   const cameraList = inVr ? VR_CAMERAS : DESKTOP_CAMERAS;
@@ -966,6 +1005,24 @@ export default function TrackDriveSim({
       </div>
 
       {toast && <div className={styles.toast}>{toast}</div>}
+
+      {inVr && (
+        <div className={styles.modalBackdrop}>
+          <div className={`${styles.modal} ${styles.vrStatus}`}>
+            <h2>🥽 You&apos;re in VR</h2>
+            <p className={styles.modalText}>
+              Put your headset on: the sim is showing there. This screen stays still while you&apos;re in VR.
+            </p>
+            <p className={styles.modalHint}>
+              Headset view black or stuck loading? Exit VR, make sure Virtual Desktop&apos;s VDXR or SteamVR is your
+              OpenXR runtime, reload the page with the headset connected, and try again.
+            </p>
+            <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={exitVr}>
+              Exit VR
+            </button>
+          </div>
+        </div>
+      )}
 
       {setupOpen && (
         <SetupSheet setup={carSetup} onChange={updateSetup} onClose={() => setSetupOpen(false)} />

@@ -556,3 +556,8 @@ input.sheetInput::-webkit-inner-spin-button {
     position: static;
   }
 }
+
+.vrStatus {
+  width: min(460px, 100%);
+  text-align: center;
+}
