@@ -15,6 +15,8 @@ import { buildEnvironment, ROSTRUM_HEIGHT, ROSTRUM_RAIL_HEIGHT } from "./hallSce
 const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
 const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
+import { buildDistanceField, marshalPose } from "./laneLine";
+import { createTimingBoard } from "./timingBoard";
 import {
   SPEED_CLASSES,
   createCarState,
@@ -247,6 +249,69 @@ function createVrHud() {
   };
 }
 
+type MenuRow = { label: string; value?: string };
+
+/** The in-VR menu: a panel that floats in front of the player. */
+function createVrMenu() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 900;
+  const ctx = canvas.getContext("2d")!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, toneMapped: false });
+  const geometry = new THREE.PlaneGeometry(0.48, 0.6);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 20;
+  mesh.visible = false;
+
+  const draw = (rows: MenuRow[], selected: number) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "rgba(15,21,27,0.94)";
+    ctx.beginPath();
+    ctx.roundRect(0, 0, canvas.width, canvas.height, 32);
+    ctx.fill();
+    ctx.fillStyle = "#ff8a78";
+    ctx.font = "bold 40px Arial";
+    ctx.fillText("MENU", 40, 70);
+    ctx.fillStyle = "#8f9ca8";
+    ctx.font = "24px Arial";
+    ctx.fillText("↑↓ choose · ←→ change · Enter select · Esc close", 40, 108);
+    const rowH = Math.min(66, (canvas.height - 150) / rows.length);
+    rows.forEach((row, i) => {
+      const y = 140 + i * rowH;
+      if (i === selected) {
+        ctx.fillStyle = "#e54b38";
+        ctx.beginPath();
+        ctx.roundRect(24, y, canvas.width - 48, rowH - 8, 14);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 32px Arial";
+      ctx.textBaseline = "middle";
+      ctx.fillText(row.label, 44, y + (rowH - 8) / 2);
+      if (row.value) {
+        ctx.textAlign = "right";
+        ctx.fillStyle = i === selected ? "#ffffff" : "#d5dde3";
+        ctx.fillText(`◀ ${row.value} ▶`, canvas.width - 44, y + (rowH - 8) / 2);
+        ctx.textAlign = "left";
+      }
+      ctx.textBaseline = "alphabetic";
+    });
+    texture.needsUpdate = true;
+  };
+
+  return {
+    mesh,
+    draw,
+    dispose: () => {
+      texture.dispose();
+      material.dispose();
+      geometry.dispose();
+    },
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
@@ -459,6 +524,29 @@ export default function TrackDriveSim({
     vrHud.mesh.visible = false;
     rig.add(vrHud.mesh);
 
+    // LED timing board just off the right-hand edge of the track, as seen
+    // from the rostrum, angled to face the drivers.
+    const board = createTimingBoard(trackName?.trim() || "RC Track Sim");
+    {
+      const r = environment.rostrum;
+      const fwd = { x: Math.cos(r.facing), y: Math.sin(r.facing) };
+      const right = { x: -fwd.y, y: fwd.x };
+      const halfRight = (Math.abs(right.x) * trackLength + Math.abs(right.y) * trackWidth) / 2;
+      const halfFwd = (Math.abs(fwd.x) * trackLength + Math.abs(fwd.y) * trackWidth) / 2;
+      const bx = trackLength / 2 + right.x * (halfRight + 1.2) - fwd.x * halfFwd * 0.4;
+      const bz = trackWidth / 2 + right.y * (halfRight + 1.2) - fwd.y * halfFwd * 0.4;
+      board.group.position.set(bx, 0, bz);
+      board.group.rotation.y = Math.atan2(r.x - bx, r.y - bz);
+      scene.add(board.group);
+    }
+
+    const vrMenu = createVrMenu();
+    vrMenu.mesh.position.set(0, -0.05, -0.9);
+    camera.add(vrMenu.mesh);
+
+    // Distance to the nearest barrier everywhere, for the marshal.
+    const barrierField = buildDistanceField(track, trackLength, trackWidth);
+
     const audio = createCarAudio();
     audioRef.current = audio;
     audio?.setEnabled(settingsRef.current.soundOn);
@@ -491,6 +579,20 @@ export default function TrackDriveSim({
       showToast("Reset");
     };
 
+    // Recent positions, so the marshal knows which way the car was going.
+    const trail: Array<{ t: number; x: number; y: number }> = [];
+    const marshal = () => {
+      const past = trail.find((p) => simTime - p.t <= 1.5);
+      const travel = past ? { x: car.x - past.x, y: car.y - past.y } : null;
+      const pose = marshalPose(barrierField, car, travel);
+      car = createCarState(pose.x, pose.y, pose.heading);
+      trail.length = 0;
+      // Being put back on the track doesn't count as crossing the line.
+      if (track.startLine) previousSide = lineSide(car.x, car.y);
+      cameraState.initialised = false;
+      showToast("Marshal");
+    };
+
     const cycleCamera = () => {
       const list = settingsRef.current.inVr ? VR_CAMERAS : DESKTOP_CAMERAS;
       const index = list.indexOf(settingsRef.current.cameraMode);
@@ -517,13 +619,22 @@ export default function TrackDriveSim({
         }
         return;
       }
+      if (menu.open) {
+        event.preventDefault();
+        if (!event.repeat || key.startsWith("arrow")) menuKey(key);
+        return;
+      }
       if (!gameKeys.has(key)) return;
       event.preventDefault();
       if (event.repeat) return;
       keys.add(key);
       if (key === "r") resetRef.current();
       if (key === "c") cycleCamera();
-      if (key === "escape" && !renderer.xr.isPresenting) onCloseRef.current();
+      if (key === " ") marshal();
+      if (key === "escape") {
+        if (renderer.xr.isPresenting) openMenu();
+        else onCloseRef.current();
+      }
     };
     const onKeyUp = (event: KeyboardEvent) => {
       event.stopPropagation();
@@ -552,7 +663,162 @@ export default function TrackDriveSim({
       return armed.has(key);
     };
 
+    // VR menu ---------------------------------------------------------
+    const menu = { open: false, index: 0 };
+    const exitVrSession = () => {
+      void renderer.xr.getSession()?.end().catch(() => undefined);
+    };
+    function cycle<T>(list: T[], current: T, dir: number) {
+      return list[(list.indexOf(current) + dir + list.length) % list.length];
+    }
+    type MenuItem = { label: string; value?: () => string; change?: (dir: number) => void; run?: () => void };
+    const menuItems: MenuItem[] = [
+      { label: "Resume", run: () => closeMenu() },
+      {
+        label: "Camera",
+        value: () => CAMERA_LABELS[settingsRef.current.cameraMode],
+        change: (dir) => {
+          const next = cycle(VR_CAMERAS, settingsRef.current.cameraMode, dir);
+          settingsRef.current.cameraMode = next;
+          setCameraMode(next);
+          cameraState.initialised = false;
+        },
+      },
+      {
+        label: "Car speed",
+        value: () => SPEED_CLASSES[settingsRef.current.speedClass].label,
+        change: (dir) => {
+          const next = cycle(Object.keys(SPEED_CLASSES) as SpeedClass[], settingsRef.current.speedClass, dir);
+          settingsRef.current.speedClass = next;
+          setSpeedClass(next);
+        },
+      },
+      {
+        label: "Livery",
+        value: () => LIVERIES[settingsRef.current.livery].label,
+        change: (dir) => {
+          const next = cycle(Object.keys(LIVERIES) as LiveryId[], settingsRef.current.livery, dir);
+          settingsRef.current.livery = next;
+          setLivery(next);
+        },
+      },
+      {
+        label: "Sound",
+        value: () => (settingsRef.current.soundOn ? "On" : "Off"),
+        change: () => {
+          settingsRef.current.soundOn = !settingsRef.current.soundOn;
+          setSoundOn(settingsRef.current.soundOn);
+        },
+      },
+      {
+        label: "Marshal car  (Space)",
+        run: () => {
+          marshal();
+          closeMenu();
+        },
+      },
+      {
+        label: "Reset to start  (R)",
+        run: () => {
+          resetRef.current();
+          closeMenu();
+        },
+      },
+      {
+        label: "Setup sheet  (leaves VR)",
+        run: () => {
+          closeMenu();
+          exitVrSession();
+          setSetupOpen(true);
+        },
+      },
+      {
+        label: "Controllers  (leaves VR)",
+        run: () => {
+          closeMenu();
+          exitVrSession();
+          setControllersOpen(true);
+        },
+      },
+      {
+        label: "Exit VR",
+        run: () => {
+          closeMenu();
+          exitVrSession();
+        },
+      },
+      {
+        label: "Back to designer",
+        run: () => {
+          closeMenu();
+          exitVrSession();
+          onCloseRef.current();
+        },
+      },
+    ];
+    const drawMenu = () =>
+      vrMenu.draw(
+        menuItems.map((item) => ({ label: item.label, value: item.value?.() })),
+        menu.index
+      );
+    function openMenu() {
+      menu.open = true;
+      menu.index = 0;
+      keys.clear();
+      drawMenu();
+    }
+    function closeMenu() {
+      menu.open = false;
+    }
+    const menuMove = (dir: number) => {
+      menu.index = (menu.index + dir + menuItems.length) % menuItems.length;
+      drawMenu();
+    };
+    const menuChange = (dir: number) => {
+      const item = menuItems[menu.index];
+      if (item.change) item.change(dir);
+      drawMenu();
+    };
+    const menuSelect = () => {
+      const item = menuItems[menu.index];
+      if (item.run) item.run();
+      else if (item.change) item.change(1);
+      if (menu.open) drawMenu();
+    };
+    function menuKey(key: string) {
+      if (key === "escape") closeMenu();
+      else if (key === "arrowup" || key === "w") menuMove(-1);
+      else if (key === "arrowdown" || key === "s") menuMove(1);
+      else if (key === "arrowleft" || key === "a") menuChange(-1);
+      else if (key === "arrowright" || key === "d") menuChange(1);
+      else if (key === "enter" || key === " ") menuSelect();
+    }
+    // VR controllers in the menu: stick to move/change, trigger or A/X to
+    // select, B to close.
+    const readMenuControllers = (session: XRSession) => {
+      for (const source of session.inputSources) {
+        const pad = source.gamepad;
+        if (!pad || source.hand) continue;
+        const id = `menu-${source.handedness}`;
+        const y = pad.axes[3] ?? 0;
+        const x = pad.axes[2] ?? 0;
+        if (edge(`${id}-up`, y < -0.6)) menuMove(-1);
+        if (edge(`${id}-down`, y > 0.6)) menuMove(1);
+        if (edge(`${id}-left`, x < -0.6)) menuChange(-1);
+        if (edge(`${id}-right`, x > 0.6)) menuChange(1);
+        if (edge(`${id}-select`, !!pad.buttons[0]?.pressed || !!pad.buttons[4]?.pressed)) menuSelect();
+        if (edge(`${id}-back`, source.handedness === "right" && !!pad.buttons[5]?.pressed)) closeMenu();
+      }
+    };
+
     const readInput = (dt: number): CarInput => {
+      const xrSession = renderer.xr.getSession();
+      if (menu.open) {
+        if (xrSession) readMenuControllers(xrSession);
+        if (!renderer.xr.isPresenting) closeMenu();
+        // The car coasts while the menu is open.
+        return { throttle: 0, brake: 0, steer: 0 };
+      }
       // Keyboard (steering ramps in like a servo rather than snapping).
       const left = keys.has("arrowleft") || keys.has("a");
       const right = keys.has("arrowright") || keys.has("d");
@@ -569,7 +835,7 @@ export default function TrackDriveSim({
         brake = Math.max(brake, value);
       };
       addThrottle(keys.has("arrowup") || keys.has("w") ? 1 : 0);
-      addBrake(keys.has("arrowdown") || keys.has("s") || keys.has(" ") ? 1 : 0);
+      addBrake(keys.has("arrowdown") || keys.has("s") ? 1 : 0);
 
       const mergeSteer = (value: number) => {
         if (Math.abs(value) > Math.abs(steer)) steer = value;
@@ -618,7 +884,11 @@ export default function TrackDriveSim({
           if (!pad || source.hand || source.profiles.some((profile) => profile.includes("hand"))) continue;
           const hand = source.handedness;
           if (edge(`${hand}-a`, !!pad.buttons[4]?.pressed)) resetRef.current();
-          if (edge(`${hand}-b`, !!pad.buttons[5]?.pressed)) cycleCamera();
+          // Left Y opens the menu; right B changes camera.
+          if (edge(`${hand}-b`, !!pad.buttons[5]?.pressed)) {
+            if (hand === "left") openMenu();
+            else cycleCamera();
+          }
           // With a USB controller in use (e.g. a transmitter), the VR
           // controllers are only buttons.
           if (usbControllerActive) continue;
@@ -695,10 +965,8 @@ export default function TrackDriveSim({
             rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
           );
           rig.rotation.set(0, -rostrumPlacementData.facing - Math.PI / 2, 0);
-          // Readout sits just above the rail in front of the driver (the rail
-          // is 17 cm ahead; the rig has been lifted by eyeLift).
-          vrHud.mesh.position.set(0, ROSTRUM_RAIL_HEIGHT - eyeLift + 0.115, -0.2);
-          vrHud.mesh.rotation.x = -0.35;
+          // On the rostrum the timing board does the job of the readout.
+          vrHud.mesh.visible = false;
         }
         return;
       }
@@ -799,7 +1067,7 @@ export default function TrackDriveSim({
     // Development-only hook for inspecting the scene from the browser console.
     const debug = { freeCamera: false };
     if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef };
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, board };
     }
 
     // Main loop ---------------------------------------------------------
@@ -841,6 +1109,9 @@ export default function TrackDriveSim({
         updateLaps();
         accumulator -= PHYSICS_DT;
       }
+      const lastTrail = trail[trail.length - 1];
+      if (!lastTrail || simTime - lastTrail.t >= 0.05) trail.push({ t: simTime, x: car.x, y: car.y });
+      while (trail.length > 0 && simTime - trail[0].t > 2) trail.shift();
 
       // Car visuals.
       carModel.root.position.set(car.x, 0, car.y);
@@ -866,6 +1137,13 @@ export default function TrackDriveSim({
               )
             : undefined;
         setUnconfiguredPad(unknownPad ? unknownPad.id : "");
+        board.update({
+          laps,
+          lastLap,
+          bestLap,
+          currentLap: lapStart === null ? null : simTime - lapStart,
+          speedKmh: Math.abs(car.forwardSpeed) * 3.6,
+        });
         setHud({
           speedKmh: Math.abs(car.forwardSpeed) * 3.6,
           currentLap: lapStart === null ? null : simTime - lapStart,
@@ -890,6 +1168,7 @@ export default function TrackDriveSim({
         }
       }
 
+      vrMenu.mesh.visible = menu.open && renderer.xr.isPresenting;
       renderer.render(scene, camera);
     };
     // An error must never stop the render loop: in VR that would freeze the
@@ -934,6 +1213,8 @@ export default function TrackDriveSim({
       carModel.dispose();
       liveryRef.current = () => undefined;
       vrHud.dispose();
+      vrMenu.dispose();
+      board.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       rendererRef.current = null;
@@ -1133,9 +1414,9 @@ export default function TrackDriveSim({
           <kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer
         </div>
         <div>
-          <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>Esc</kbd> back to designer · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
+          <kbd>Space</kbd> marshal · <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>Esc</kbd> back to designer · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
         </div>
-        {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera</div>}
+        {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera · Y or Esc menu</div>}
       </div>
       )}
     </div>

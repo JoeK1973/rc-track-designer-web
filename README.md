@@ -63,7 +63,12 @@ touring car.
   the HUDY set-up book); `carPhysics.ts` models load transfer, roll and pitch,
   load-sensitive tyres and camber, plus per-phase handling modifiers. Setups are
   saved in the browser and can be exported/imported as JSON
-- The car has throttle and brake only (no reverse); use reset if you get stuck
+- The car has throttle and brake only (no reverse). Space is the marshal: it puts
+  the car back in the middle of the lane, facing the way it was going
+  (`laneLine.ts`). `R` resets to the start line
+- An LED timing board (`timingBoard.ts`) stands off the right-hand edge of the
+  track as seen from the rostrum
+- In VR, Esc (or the left controller's Y button) opens an in-headset menu
 - Lap timing uses the race-direction arrow as the start/finish line
 - Controls: keyboard (W/A/S/D or arrows, `R` reset, `Esc` exit), gamepads, and
   WebXR controllers in VR (right trigger throttle, left trigger brake,
