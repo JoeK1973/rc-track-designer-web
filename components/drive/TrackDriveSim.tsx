@@ -23,6 +23,8 @@ import {
   type CarState,
   type SpeedClass,
 } from "./carPhysics";
+import ControllerSetup from "./ControllerSetup";
+import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -562,6 +564,12 @@ export default function TrackDriveSim({
   const [inVr, setInVr] = useState(false);
   const [vrError, setVrError] = useState("");
   const [toast, setToast] = useState("");
+  const [controllersOpen, setControllersOpen] = useState(false);
+  const [bindings, setBindings] = useState<BindingMap>({});
+  const [unconfiguredPad, setUnconfiguredPad] = useState("");
+  const bindingsRef = useRef<BindingMap>({});
+  const controllersOpenRef = useRef(false);
+  controllersOpenRef.current = controllersOpen;
   const [hud, setHud] = useState<Hud>({
     speedKmh: 0,
     currentLap: null,
@@ -595,6 +603,18 @@ export default function TrackDriveSim({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const saved = loadBindings();
+    bindingsRef.current = saved;
+    setBindings(saved);
+  }, []);
+
+  const updateBindings = (next: BindingMap) => {
+    bindingsRef.current = next;
+    setBindings(next);
+    saveBindings(next);
+  };
 
   // Build the world once when the simulator opens.
   useEffect(() => {
@@ -707,6 +727,10 @@ export default function TrackDriveSim({
       const key = event.key.toLowerCase();
       // Keep the designer's own shortcuts from firing while driving.
       event.stopPropagation();
+      if (controllersOpenRef.current) {
+        if (key === "escape") setControllersOpen(false);
+        return;
+      }
       if (!gameKeys.has(key)) return;
       event.preventDefault();
       if (event.repeat) return;
@@ -749,10 +773,24 @@ export default function TrackDriveSim({
         if (Math.abs(value) > Math.abs(steer)) steer = value;
       };
 
-      // Gamepads / USB transmitters (standard mapping).
-      if (!renderer.xr.isPresenting && typeof navigator.getGamepads === "function") {
+      // USB controllers: transmitter dongles, wheels, pedals, gamepads.
+      // These also work while in VR (e.g. a transmitter on a PC streaming
+      // to a headset). Ignored while the setup panel is open.
+      if (!controllersOpenRef.current && typeof navigator.getGamepads === "function") {
         for (const pad of navigator.getGamepads()) {
           if (!pad || !pad.connected) continue;
+          const binding = bindingsRef.current[pad.id];
+          if (binding) {
+            const bound = readBoundInput(pad, binding);
+            mergeSteer(bound.steer);
+            throttle = Math.max(throttle, bound.throttle);
+            brake = Math.max(brake, bound.brake);
+            if (edge(`pad${pad.index}-reset`, bound.reset)) resetRef.current();
+            if (edge(`pad${pad.index}-camera`, bound.camera)) cycleCamera();
+            continue;
+          }
+          // Unmapped devices only work if they use the standard gamepad layout.
+          if (pad.mapping !== "standard") continue;
           mergeSteer(deadzone(pad.axes[0] ?? 0));
           throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0, Math.max(0, -deadzone(pad.axes[3] ?? 0)));
           brake = Math.max(brake, pad.buttons[6]?.value ?? 0, Math.max(0, deadzone(pad.axes[3] ?? 0)));
@@ -976,6 +1014,13 @@ export default function TrackDriveSim({
       hudTimer += dt;
       if (hudTimer > 0.1) {
         hudTimer = 0;
+        const unknownPad =
+          typeof navigator.getGamepads === "function"
+            ? Array.from(navigator.getGamepads()).find(
+                (pad) => pad && pad.connected && pad.mapping !== "standard" && !bindingsRef.current[pad.id]
+              )
+            : undefined;
+        setUnconfiguredPad(unknownPad ? unknownPad.id : "");
         setHud({
           speedKmh: Math.abs(car.forwardSpeed) * 3.6,
           currentLap: lapStart === null ? null : simTime - lapStart,
@@ -1132,6 +1177,9 @@ export default function TrackDriveSim({
           <button type="button" className={styles.button} onClick={() => resetRef.current()}>
             ↺ Reset
           </button>
+          <button type="button" className={styles.button} onClick={() => setControllersOpen(true)}>
+            🎮 Controllers
+          </button>
           {vrSupported && (
             <button
               type="button"
@@ -1146,10 +1194,19 @@ export default function TrackDriveSim({
             ✕ Back to designer
           </button>
           {vrError && <p className={styles.note}>{vrError}</p>}
+          {unconfiguredPad && !controllersOpen && (
+            <p className={`${styles.panel} ${styles.padNotice}`}>
+              USB controller detected. Click 🎮 Controllers to set it up.
+            </p>
+          )}
         </div>
       </div>
 
       {toast && <div className={styles.toast}>{toast}</div>}
+
+      {controllersOpen && (
+        <ControllerSetup bindings={bindings} onChange={updateBindings} onClose={() => setControllersOpen(false)} />
+      )}
 
       <div className={`${styles.panel} ${styles.help}`}>
         <div>
@@ -1157,7 +1214,7 @@ export default function TrackDriveSim({
           <kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer
         </div>
         <div>
-          <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>Esc</kbd> back to designer · Gamepads: RT/LT + left stick
+          <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>Esc</kbd> back to designer · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
         </div>
         {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera</div>}
       </div>

@@ -57,6 +57,10 @@ touring car.
   WebXR controllers in VR (right trigger throttle, left trigger brake,
   thumbstick steer, A reset, B camera)
 - VR needs HTTPS, so use the deployed site in the headset's browser
+- USB controllers (RC transmitter dongles, wheels, pedals, joysticks): click
+  **🎮 Controllers** in drive mode and follow the steps. Setups are saved per
+  device in the browser (`components/drive/controllerConfig.ts`). Standard
+  gamepads work without setup. USB controllers also work while in VR.
 
 ### Separate infrastructure
 
