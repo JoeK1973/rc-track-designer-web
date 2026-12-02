@@ -43,3 +43,25 @@ If you use the Firebase CLI from the project directory, deploy the Firestore rul
 ```bash
 firebase deploy --only firestore:rules
 ```
+
+## Drive mode (3D / VR simulator)
+
+This is a separate copy of RC Track Designer with a **Drive Track** button in the
+designer. It opens the current layout in a three.js scene with a simulated 1/10
+touring car.
+
+- Code: `components/drive/` (`TrackDriveSim.tsx`, `carPhysics.ts`, `trackGeometry.ts`)
+- Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
+- Lap timing uses the race-direction arrow as the start/finish line
+- Controls: keyboard (W/A/S/D or arrows, `R` reset, `Esc` exit), gamepads, and
+  WebXR controllers in VR (right trigger throttle, left trigger brake,
+  thumbstick steer, A reset, B camera)
+- VR needs HTTPS, so use the deployed site in the headset's browser
+
+### Separate infrastructure
+
+This project is deliberately independent from the original designer:
+
+- GitHub: `JoeK1973/rc-track-sim` (private)
+- Vercel project: `rc-track-sim`
+- Firebase project: `rc-track-sim-2519` (its own users, tracks and track sets)
