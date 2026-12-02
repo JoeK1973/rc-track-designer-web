@@ -14,7 +14,9 @@ import {
 } from "./trackGeometry";
 
 /** Height of the rostrum deck above the floor (metres). */
-export const ROSTRUM_HEIGHT = 1.6;
+export const ROSTRUM_HEIGHT = 1.0;
+/** Height of the rostrum handrail above the deck (metres). */
+export const ROSTRUM_RAIL_HEIGHT = 1.0;
 const HALL_HEIGHT = 7.5;
 
 type Keep = <T extends { dispose: () => void }>(item: T) => T;
@@ -820,13 +822,21 @@ export function buildEnvironment(
   const bannerTexture = keep(makeBannerTexture(bannerText));
   const banner = new THREE.Mesh(
     keep(new THREE.PlaneGeometry(Math.min(span * 0.6, 3.2), 0.42)),
-    keep(new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.7, side: THREE.DoubleSide }))
+    keep(new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.7 }))
   );
   banner.position.set(0.645, ROSTRUM_HEIGHT + 0.72, 0);
   banner.rotation.y = Math.PI / 2;
   rostrum.add(banner);
+  // Plain back, so drivers don't see the lettering reversed.
+  const bannerBack = new THREE.Mesh(
+    banner.geometry,
+    keep(new THREE.MeshStandardMaterial({ color: 0x2a2c2f, roughness: 0.8 }))
+  );
+  bannerBack.position.copy(banner.position).setX(banner.position.x - 0.004);
+  bannerBack.rotation.y = -Math.PI / 2;
+  rostrum.add(bannerBack);
   // Steps at one end.
-  const stepCount = 8;
+  const stepCount = Math.max(3, Math.round(ROSTRUM_HEIGHT / 0.2));
   for (let i = 0; i < stepCount; i += 1) {
     const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
     box(keep, rostrum, deckMaterial, [0.9, 0.04, 0.26], [-0.1, h - 0.02, span / 2 + 0.2 + (stepCount - i) * 0.24], {

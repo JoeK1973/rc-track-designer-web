@@ -9,7 +9,11 @@ import {
   type DrivePiece,
   type RostrumSide,
 } from "./trackGeometry";
-import { buildEnvironment, ROSTRUM_HEIGHT } from "./hallScene";
+import { buildEnvironment, ROSTRUM_HEIGHT, ROSTRUM_RAIL_HEIGHT } from "./hallScene";
+
+/** Driver eye height above the rostrum deck: at least 40 cm over the rail. */
+const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
+const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import {
   SPEED_CLASSES,
@@ -612,9 +616,9 @@ export default function TrackDriveSim({
     const rostrumPlacementData = environment.rostrum;
     const rostrumEye = new THREE.Vector3(
       // Leaning over the rail, so the rail doesn't fill the desktop view.
-      rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.75,
-      ROSTRUM_HEIGHT + 1.65,
-      rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.75
+      rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.45,
+      ROSTRUM_HEIGHT + 1.7,
+      rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
     );
     const cameraState = {
       initialised: false,
@@ -649,7 +653,16 @@ export default function TrackDriveSim({
           rig.rotation.set(0, cameraState.rigYaw, 0);
         } else {
           rig.scale.setScalar(1);
-          rig.position.set(rostrumPlacementData.x, ROSTRUM_HEIGHT, rostrumPlacementData.y);
+          // Keep the driver's eyes 1.5–2 m above the deck (and well above the
+          // rail) whatever their real height, or if they're sitting down.
+          const realEye = camera.position.y;
+          const eyeLift = realEye > 0.2 ? THREE.MathUtils.clamp(realEye, EYE_MIN, EYE_MAX) - realEye : 0;
+          // Stand at the front of the deck, just behind the rail, like a driver.
+          rig.position.set(
+            rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.45,
+            ROSTRUM_HEIGHT + eyeLift,
+            rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
+          );
           rig.rotation.set(0, -rostrumPlacementData.facing - Math.PI / 2, 0);
         }
         return;
