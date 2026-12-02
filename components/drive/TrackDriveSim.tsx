@@ -26,7 +26,7 @@ import {
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
 import { deriveSetup, loadCurrentSetup, saveCurrentSetup, type CarSetup } from "./carSetup";
-import { deviceName, loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
+import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -212,12 +212,12 @@ function createCarAudio(): CarAudio | null {
 function createVrHud() {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
-  canvas.height = 240;
+  canvas.height = 200;
   const ctx = canvas.getContext("2d")!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
-  const geometry = new THREE.PlaneGeometry(0.5, 0.234);
+  const geometry = new THREE.PlaneGeometry(0.5, 0.195);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 10;
 
@@ -551,8 +551,6 @@ export default function TrackDriveSim({
       if (atRest) armed.add(key);
       return armed.has(key);
     };
-    /** Where the current throttle/brake is coming from (shown in VR). */
-    let inputLabel = "";
 
     const readInput = (dt: number): CarInput => {
       // Keyboard (steering ramps in like a servo rather than snapping).
@@ -563,23 +561,15 @@ export default function TrackDriveSim({
       keyboardSteer += Math.max(-rate * dt, Math.min(rate * dt, target - keyboardSteer));
       let throttle = 0;
       let brake = 0;
-      let throttleFrom = "";
-      let brakeFrom = "";
       let steer = keyboardSteer;
-      const addThrottle = (value: number, from: string) => {
-        if (value > throttle + 1e-3) {
-          throttle = value;
-          throttleFrom = from;
-        }
+      const addThrottle = (value: number) => {
+        throttle = Math.max(throttle, value);
       };
-      const addBrake = (value: number, from: string) => {
-        if (value > brake + 1e-3) {
-          brake = value;
-          brakeFrom = from;
-        }
+      const addBrake = (value: number) => {
+        brake = Math.max(brake, value);
       };
-      addThrottle(keys.has("arrowup") || keys.has("w") ? 1 : 0, "keyboard");
-      addBrake(keys.has("arrowdown") || keys.has("s") || keys.has(" ") ? 1 : 0, "keyboard");
+      addThrottle(keys.has("arrowup") || keys.has("w") ? 1 : 0);
+      addBrake(keys.has("arrowdown") || keys.has("s") || keys.has(" ") ? 1 : 0);
 
       const mergeSteer = (value: number) => {
         if (Math.abs(value) > Math.abs(steer)) steer = value;
@@ -597,8 +587,8 @@ export default function TrackDriveSim({
             usbControllerActive = true;
             const bound = readBoundInput(pad, binding);
             mergeSteer(bound.steer);
-            addThrottle(bound.throttle, binding.name || "USB controller");
-            addBrake(bound.brake, binding.name || "USB controller");
+            addThrottle(bound.throttle);
+            addBrake(bound.brake);
             if (edge(`pad${pad.index}-reset`, bound.reset)) resetRef.current();
             if (edge(`pad${pad.index}-camera`, bound.camera)) cycleCamera();
             continue;
@@ -610,10 +600,9 @@ export default function TrackDriveSim({
           const rightY = deadzone(pad.axes[3] ?? 0);
           const leftX = deadzone(pad.axes[0] ?? 0);
           if (!arm(`pad:${pad.id}`, rt < 0.05 && lt < 0.05 && rightY === 0 && leftX === 0)) continue;
-          const name = `gamepad (${deviceName(pad.id)})`;
           mergeSteer(leftX);
-          addThrottle(Math.max(rt, Math.max(0, -rightY)), name);
-          addBrake(Math.max(lt, Math.max(0, rightY)), name);
+          addThrottle(Math.max(rt, Math.max(0, -rightY)));
+          addBrake(Math.max(lt, Math.max(0, rightY)));
           if (edge(`pad${pad.index}-reset`, !!pad.buttons[1]?.pressed)) resetRef.current();
           if (edge(`pad${pad.index}-camera`, !!pad.buttons[3]?.pressed)) cycleCamera();
         }
@@ -637,25 +626,18 @@ export default function TrackDriveSim({
           const stickX = deadzone(pad.axes[2] ?? 0, 0.12);
           const stickY = deadzone(pad.axes[3] ?? 0, 0.12);
           if (!arm(`xr:${hand}`, trigger < 0.05 && stickX === 0 && stickY === 0)) continue;
-          const name = `${hand} VR controller`;
           mergeSteer(stickX);
           if (hand === "left") {
-            addBrake(trigger, name);
+            addBrake(trigger);
           } else {
-            addThrottle(trigger, name);
+            addThrottle(trigger);
             // Right stick forward/back also works as throttle/brake.
-            addThrottle(Math.max(0, -stickY), name);
-            addBrake(Math.max(0, stickY), name);
+            addThrottle(Math.max(0, -stickY));
+            addBrake(Math.max(0, stickY));
           }
         }
       }
 
-      inputLabel =
-        throttle > 0.02
-          ? `Throttle ${Math.round(throttle * 100)}% from ${throttleFrom}`
-          : brake > 0.02
-            ? `Brake ${Math.round(brake * 100)}% from ${brakeFrom}`
-            : "";
       return { throttle, brake, steer };
     };
 
@@ -698,6 +680,8 @@ export default function TrackDriveSim({
           rig.scale.setScalar(scale);
           rig.position.set(car.x - fx * back, 0, car.y - fz * back);
           rig.rotation.set(0, cameraState.rigYaw, 0);
+          vrHud.mesh.position.set(0, 0.95, -0.75);
+          vrHud.mesh.rotation.x = -0.45;
         } else {
           rig.scale.setScalar(1);
           // Keep the driver's eyes 1.5–2 m above the deck (and well above the
@@ -711,6 +695,10 @@ export default function TrackDriveSim({
             rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
           );
           rig.rotation.set(0, -rostrumPlacementData.facing - Math.PI / 2, 0);
+          // Readout sits just above the rail in front of the driver (the rail
+          // is 17 cm ahead; the rig has been lifted by eyeLift).
+          vrHud.mesh.position.set(0, ROSTRUM_RAIL_HEIGHT - eyeLift + 0.115, -0.2);
+          vrHud.mesh.rotation.x = -0.35;
         }
         return;
       }
@@ -898,7 +886,6 @@ export default function TrackDriveSim({
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
               : "No start line – add a direction arrow",
             track.startLine ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}` : "A: reset  B: camera",
-            inputLabel,
           ]);
         }
       }
