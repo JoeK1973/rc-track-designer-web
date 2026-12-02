@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profile() {
+      return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return signedIn() && profile().role == 'admin';
+    }
+
+    function isClubRep() {
+      return signedIn() && profile().role == 'clubRep';
+    }
+
+    function assignedClubId() {
+      return profile().clubId;
+    }
+
+    match /profiles/{userId} {
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == 'user'
+        && (!('usernameKey' in request.resource.data) || (request.resource.data.usernameKey is string && request.resource.data.username is string && exists(/databases/$(database)/documents/usernames/$(request.resource.data.usernameKey)) && get(/databases/$(database)/documents/usernames/$(request.resource.data.usernameKey)).data.uid == request.auth.uid));
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow update: if (isAdmin() && userId != request.auth.uid)
+        || (signedIn() && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username', 'usernameKey'])
+          && request.resource.data.username is string
+          && request.resource.data.usernameKey is string
+          && exists(/databases/$(database)/documents/usernames/$(request.resource.data.usernameKey))
+          && get(/databases/$(database)/documents/usernames/$(request.resource.data.usernameKey)).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/usernames/$(request.resource.data.usernameKey)).data.username == request.resource.data.username);
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    match /clubs/{clubId} {
+      allow read: if signedIn();
+      allow create: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    match /usernames/{usernameKey} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.usernameKey == usernameKey;
+      allow update: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000;
+
+      allow delete: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    match /trackSets/{trackSetId} {
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.visibility == 'public' ||
+        isAdmin()
+      );
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /trackDesigns/{trackId} {
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.visibility == 'public' ||
+        isAdmin()
+      );
+
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
+        && (!('username' in profile()) || (request.resource.data.ownerUsername is string && request.resource.data.ownerUsername == profile().username))
+        && (
+          request.resource.data.officialClubTrack != true ||
+          (
+            isAdmin() && request.resource.data.visibility == 'public' &&
+            request.resource.data.officialClubId is string &&
+            exists(/databases/$(database)/documents/clubs/$(request.resource.data.officialClubId))
+          ) ||
+          (
+            isClubRep() && request.resource.data.visibility == 'public' &&
+            request.resource.data.officialClubId == assignedClubId() &&
+            request.resource.data.officialClubId is string &&
+            exists(/databases/$(database)/documents/clubs/$(request.resource.data.officialClubId))
+          )
+        );
+
+      // Track owners may save all normal track-design fields. Official-track
+      // fields are protected and can only be changed through the dedicated
+      // admin/club-representative workflow below.
+      allow update: if signedIn() && (
+        (
+          resource.data.ownerId == request.auth.uid &&
+          request.resource.data.ownerId == request.auth.uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'officialClubTrack',
+            'officialClubId',
+            'officialClubName',
+            'officialClubTrackBy',
+            'officialClubTrackAt'
+          ])
+        )
+        || isOfficialTrackUpdateAllowed()
+      );
+
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isOfficialTrackUpdateAllowed() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+        'officialClubTrack',
+        'officialClubId',
+        'officialClubName',
+        'officialClubTrackBy',
+        'officialClubTrackAt',
+        'visibility',
+        'updatedAt'
+      ]) && (
+        (
+          isAdmin() &&
+          request.resource.data.officialClubTrack == true &&
+          request.resource.data.visibility == 'public' &&
+          request.resource.data.officialClubId is string &&
+          exists(/databases/$(database)/documents/clubs/$(request.resource.data.officialClubId))
+        ) ||
+        (
+          isClubRep() &&
+          request.resource.data.officialClubTrack == true &&
+          request.resource.data.visibility == 'public' &&
+          request.resource.data.officialClubId == assignedClubId() &&
+          request.resource.data.officialClubId is string &&
+          exists(/databases/$(database)/documents/clubs/$(request.resource.data.officialClubId))
+        ) ||
+        (
+          isAdmin() &&
+          request.resource.data.officialClubTrack == false
+        ) ||
+        (
+          isClubRep() &&
+          resource.data.officialClubId == assignedClubId() &&
+          request.resource.data.officialClubTrack == false
+        )
+      );
+    }
+
+    match /trackDesigns/{trackId}/comments/{commentId} {
+      allow read: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public';
+
+      allow create: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.authorUsername is string
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && (
+          ('username' in profile() && request.resource.data.authorUsername == profile().username)
+          || (!('username' in profile()) && request.resource.data.authorUsername == profile().displayName)
+        );
+
+      allow update: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000;
+
+      allow delete: if signedIn()
+        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
+        && resource.data.authorId == request.auth.uid;
+    }
+  }
+}

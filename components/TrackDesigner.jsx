@@ -1,0 +1,2883 @@
+"use client";
+import { useEffect, useMemo, useRef, useState, } from "react";
+import { addDoc, collection, doc, getDoc, onSnapshot, query, serverTimestamp, updateDoc, where, } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { db } from "@/lib/firestore";
+import { formatLength } from "@/lib/formatLength";
+import jsPDF from "jspdf";
+const normaliseRotation = (rotation) => ((rotation % 360) + 360) % 360;
+function isHorizontal(rotation) {
+    const normalised = normaliseRotation(rotation);
+    return normalised === 0 || normalised === 180;
+}
+const MARKER_DIAMETER_METRES = 0.3;
+const MARKER_RADIUS_METRES = MARKER_DIAMETER_METRES / 2;
+function sortAvailablePieces(a, b) {
+    const typeOrder = {
+        straight: 0,
+        oval: 1,
+        "yellow-marker": 2,
+        "red-marker": 3,
+    };
+    const typeDifference = typeOrder[a.type] - typeOrder[b.type];
+    if (typeDifference !== 0)
+        return typeDifference;
+    return Number(b.length || 0) - Number(a.length || 0);
+}
+function labelPosition(piece) {
+    if (piece.rotation === undefined || isHorizontal(piece.rotation))
+        return "above";
+    return piece.x < 50 ? "left" : "right";
+}
+function getTrackPrintColour(length) {
+    const colours = {
+        "1": "#3498DB",
+        "1.5": "#9B59B6",
+        "2": "#2ECC71",
+        "2.5": "#F1C40F",
+        "3": "#E67E22",
+        "3.5": "#E74C3C",
+        "4": "#1ABC9C",
+        "5": "#34495E",
+        "6": "#7F8C8D",
+        "7": "#8E44AD",
+        "8": "#27AE60",
+    };
+    return colours[String(length)] ?? "#646464";
+}
+function getPrintPieceColour(piece) {
+    if (piece.type === "yellow-marker")
+        return "#facc15";
+    if (piece.type === "red-marker")
+        return "#dc2626";
+    return getTrackPrintColour(piece.length);
+}
+function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    const value = clean.length === 3
+        ? clean
+            .split("")
+            .map((character) => character + character)
+            .join("")
+        : clean;
+    const numberValue = Number.parseInt(value, 16);
+    return [
+        (numberValue >> 16) & 255,
+        (numberValue >> 8) & 255,
+        numberValue & 255,
+    ];
+}
+function exportTrackLayoutPdf(trackName, trackLength, trackWidth, rostrum, pieces, pickingList, directionArrow) {
+    const pdf = new jsPDF({
+        orientation: "landscape",
+        unit: "mm",
+        format: "a4",
+    });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const pickingWidth = 45;
+    const gap = 5;
+    const layoutX = margin + pickingWidth + gap;
+    const layoutY = 18;
+    const availableWidth = pageWidth - layoutX - margin;
+    const availableHeight = pageHeight - layoutY - margin;
+    // The printed track boundary must preserve the exact editor aspect ratio.
+    // Do not stretch the 19m × 12m track to fill the available PDF area.
+    const trackBoxWidth = Math.min(availableWidth, availableHeight * (trackLength / trackWidth));
+    const trackBoxHeight = trackBoxWidth * (trackWidth / trackLength);
+    const layoutWidth = trackBoxWidth;
+    const layoutHeight = trackBoxHeight;
+    const printableTrackName = trackName.trim() || "Untitled Track";
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(20);
+    pdf.text(printableTrackName, pageWidth / 2, 11, {
+        align: "center",
+    });
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.text(`${formatLength(trackLength)} × ${formatLength(trackWidth)} track`, pageWidth - margin, 11, { align: "right" });
+    // Picking list: deliberately kept on the left of Page 1.
+    pdf.setDrawColor(185, 185, 185);
+    pdf.setLineWidth(0.3);
+    pdf.rect(margin, layoutY, pickingWidth, layoutHeight);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(11);
+    pdf.text("Picking list", margin + 4, layoutY + 7);
+    pdf.setFontSize(9.5);
+    pdf.text("Item", margin + 4, layoutY + 14);
+    pdf.text("Qty", margin + pickingWidth - 4, layoutY + 14, {
+        align: "right",
+    });
+    pdf.setLineWidth(0.2);
+    pdf.line(margin + 4, layoutY + 16, margin + pickingWidth - 4, layoutY + 16);
+    const pickingSections = [
+        "Track Pieces",
+        "Markers",
+        "Connectors",
+    ];
+    let rowY = layoutY + 22;
+    for (const section of pickingSections) {
+        const sectionRows = pickingList.filter((row) => row.section === section);
+        if (sectionRows.length === 0)
+            continue;
+        if (rowY > layoutY + layoutHeight - 5)
+            break;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(9.5);
+        pdf.text(section, margin + 4, rowY);
+        rowY += 5.5;
+        pdf.setFont("helvetica", "normal");
+        for (const row of sectionRows) {
+            if (rowY > layoutY + layoutHeight - 5)
+                break;
+            pdf.setFontSize(9.5);
+            pdf.text(row.label, margin + 4, rowY);
+            pdf.setFont("helvetica", "bold");
+            pdf.text(String(row.quantity), margin + pickingWidth - 4, rowY, {
+                align: "right",
+            });
+            pdf.setFont("helvetica", "normal");
+            rowY += 5.5;
+        }
+        rowY += 2.5;
+    }
+    // Track layout area.
+    pdf.setDrawColor(75, 75, 75);
+    pdf.setLineWidth(0.4);
+    pdf.rect(layoutX, layoutY, layoutWidth, layoutHeight);
+    // One uniform scale is used for both axes, exactly as in the editor.
+    const scale = layoutWidth / trackLength;
+    const drawnWidth = trackLength * scale;
+    const drawnHeight = trackWidth * scale;
+    const originX = layoutX;
+    const originY = layoutY;
+    const toPdfX = (metres) => originX + metres * scale;
+    const toPdfY = (metres) => originY + metres * scale;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7);
+    // Keep the visible edge of ROSTRUM 0.1 px from the actual
+    // track boundary. jsPDF's rotated text uses the text width as part
+    // of the transformed anchor position, so account for that explicitly.
+    const rostrumGap = 0.1322917;
+    const rostrumTextWidth = pdf.getTextWidth("ROSTRUM");
+    const rostrumTextHeight = pdf.getTextDimensions("ROSTRUM").h;
+    if (rostrum === "top") {
+        pdf.text("ROSTRUM", originX + drawnWidth / 2, originY - rostrumGap, { align: "center" });
+    }
+    else if (rostrum === "bottom") {
+        pdf.text("ROSTRUM", originX + drawnWidth / 2, originY + drawnHeight + rostrumGap + rostrumTextHeight, { align: "center" });
+    }
+    else if (rostrum === "left") {
+        pdf.text("ROSTRUM", originX + rostrumTextWidth + rostrumGap, originY + drawnHeight / 2, { angle: 90, align: "right" });
+    }
+    else {
+        pdf.text("ROSTRUM", originX + drawnWidth - rostrumTextWidth - rostrumGap, originY + drawnHeight / 2, { angle: 90, align: "left" });
+    }
+    const getPdfPieceLabel = (piece) => {
+        if (piece.type === "yellow-marker")
+            return "Yellow Marker";
+        if (piece.type === "red-marker")
+            return "Red Marker";
+        if (piece.type === "oval")
+            return `${formatLength(piece.length)} (W)`;
+        return formatLength(piece.length);
+    };
+    const drawPdfLabel = (label, x, y) => {
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9.5);
+        const paddingX = 1.8;
+        const paddingY = 1.5;
+        const textWidth = pdf.getTextWidth(label);
+        const boxWidth = textWidth + paddingX * 2;
+        const boxHeight = 6.2;
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(255, 255, 255);
+        pdf.roundedRect(x - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight, 0.8, 0.8, "F");
+        pdf.setTextColor(20, 20, 20);
+        pdf.text(label, x, y + paddingY - 0.2, {
+            align: "center",
+        });
+        pdf.setTextColor(0, 0, 0);
+    };
+    // Draw the physical track pieces.
+    for (const piece of pieces) {
+        const centreX = (piece.x / 100) * trackLength;
+        const centreY = (piece.y / 100) * trackWidth;
+        if (piece.type === "yellow-marker" ||
+            piece.type === "red-marker") {
+            const radius = MARKER_RADIUS_METRES * scale;
+            const [red, green, blue] = hexToRgb(getPrintPieceColour(piece));
+            pdf.setFillColor(red, green, blue);
+            pdf.setDrawColor(40, 40, 40);
+            pdf.setLineWidth(0.3);
+            pdf.circle(toPdfX(centreX), toPdfY(centreY), radius, "FD");
+            continue;
+        }
+        const rotation = (piece.rotation * Math.PI) / 180;
+        const directionX = Math.cos(rotation);
+        const directionY = Math.sin(rotation);
+        const halfLength = piece.length / 2;
+        const startX = centreX - halfLength * directionX;
+        const startY = centreY - halfLength * directionY;
+        const endX = centreX + halfLength * directionX;
+        const endY = centreY + halfLength * directionY;
+        const [red, green, blue] = hexToRgb(getPrintPieceColour(piece));
+        pdf.setDrawColor(red, green, blue);
+        pdf.setLineWidth(Math.max(2.5, 0.20 * scale));
+        pdf.line(toPdfX(startX), toPdfY(startY), toPdfX(endX), toPdfY(endY));
+        const midpointX = (startX + endX) / 2;
+        const midpointY = (startY + endY) / 2;
+        const normalisedRotation = ((piece.rotation % 360) + 360) % 360;
+        const horizontal = normalisedRotation === 0 || normalisedRotation === 180;
+        // The track's vertical centreline divides the map into left and right.
+        // Horizontal pieces are always labelled above.
+        const trackCentreX = trackLength / 2;
+        // Leave a clear visible gap so the larger labels never touch the track.
+        const labelGap = 0.70;
+        let labelX = midpointX;
+        let labelY = midpointY;
+        if (horizontal) {
+            labelY -= labelGap;
+        }
+        else if (midpointX < trackCentreX) {
+            labelX -= labelGap;
+        }
+        else {
+            labelX += labelGap;
+        }
+        drawPdfLabel(getPdfPieceLabel(piece), toPdfX(labelX), toPdfY(labelY));
+        // Ovals are represented by the straight centreline plus a
+        // rounded/hairpin end at the "end" endpoint.
+        if (piece.type === "oval") {
+            const radius = 0.10 * scale;
+            const endPdfX = toPdfX(endX);
+            const endPdfY = toPdfY(endY);
+            const startAngle = (piece.rotation + 90) % 360;
+            const endAngle = (piece.rotation + 270) % 360;
+            pdf.setLineWidth(Math.max(1.6, 0.12 * scale));
+            const points = [];
+            const startRadians = (startAngle * Math.PI) / 180;
+            const endRadians = (endAngle * Math.PI) / 180;
+            for (let step = 0; step <= 24; step += 1) {
+                const angle = startRadians + ((endRadians - startRadians) * step) / 24;
+                points.push([
+                    endPdfX + radius * Math.cos(angle),
+                    endPdfY + radius * Math.sin(angle),
+                ]);
+            }
+            for (let step = 1; step < points.length; step += 1) {
+                pdf.line(points[step - 1][0], points[step - 1][1], points[step][0], points[step][1]);
+            }
+        }
+    }
+    // Race-direction arrow: an annotation, not a track piece.
+    // It is deliberately drawn after the physical track so it remains visible
+    // in both the editor and the exported race plan.
+    if (directionArrow) {
+        const arrowX = toPdfX((directionArrow.x / 100) * trackLength);
+        const arrowY = toPdfY((directionArrow.y / 100) * trackWidth);
+        const arrowLength = Math.min(trackLength * 0.22, 3.0) * scale;
+        const shaftWidth = 1.2;
+        const headLength = Math.min(7, arrowLength * 0.24);
+        const headWidth = Math.min(4.8, arrowLength * 0.17);
+        const angle = (directionArrow.rotation * Math.PI) / 180;
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const nx = -dy;
+        const ny = dx;
+        const tailX = arrowX - (arrowLength / 2) * dx;
+        const tailY = arrowY - (arrowLength / 2) * dy;
+        const tipX = arrowX + (arrowLength / 2) * dx;
+        const tipY = arrowY + (arrowLength / 2) * dy;
+        const shaftEndX = tipX - headLength * dx;
+        const shaftEndY = tipY - headLength * dy;
+        pdf.setDrawColor(20, 20, 20);
+        pdf.setFillColor(20, 20, 20);
+        pdf.setLineCap("round");
+        pdf.setLineWidth(shaftWidth);
+        pdf.line(tailX, tailY, shaftEndX, shaftEndY);
+        pdf.triangle(tipX, tipY, shaftEndX + headWidth * nx, shaftEndY + headWidth * ny, shaftEndX - headWidth * nx, shaftEndY - headWidth * ny, "F");
+        pdf.setLineCap("butt");
+    }
+    pdf.save("track-layout.pdf");
+}
+export default function TrackDesigner() {
+    const [user, setUser] = useState(null);
+    const [trackSets, setTrackSets] = useState([]);
+    const [selectedSetId, setSelectedSetId] = useState("");
+    const [savedTrackSetId, setSavedTrackSetId] = useState("");
+    const [trackSetFallbackNotice, setTrackSetFallbackNotice] = useState("");
+    const [trackLength, setTrackLength] = useState(12);
+    const [trackWidth, setTrackWidth] = useState(8);
+    const [rostrum, setRostrum] = useState("bottom");
+    const [settingsOpen, setSettingsOpen] = useState(true);
+    const [pickingListOpen, setPickingListOpen] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [placedPieces, setPlacedPieces] = useState([]);
+    const [draggingPiece, setDraggingPiece] = useState(null);
+    const [movingId, setMovingId] = useState(null);
+    const movingIdsRef = useRef(new Set());
+    const movingStartStateRef = useRef(null);
+    const movingDidChangeRef = useRef(false);
+    const [dragPreview, setDragPreview] = useState(null);
+    const [snapIndicator, setSnapIndicator] = useState(null);
+    const [selectedPieceId, setSelectedPieceId] = useState(null);
+    const [selectedPieceIds, setSelectedPieceIds] = useState(new Set());
+    const selectedPieceIdsRef = useRef(new Set());
+    const [collidingPieceIds, setCollidingPieceIds] = useState([]);
+    const [measureMode, setMeasureMode] = useState(false);
+    const [measurementStart, setMeasurementStart] = useState(null);
+    const [measurements, setMeasurements] = useState([]);
+    const [directionArrow, setDirectionArrow] = useState(null);
+    const directionArrowDragRef = useRef(null);
+    const [measurementCurrent, setMeasurementCurrent] = useState(null);
+    const [measurementSnapPoint, setMeasurementSnapPoint] = useState(null);
+    const [undoStack, setUndoStack] = useState([]);
+    const [redoStack, setRedoStack] = useState([]);
+    const [validationSelectionIndex, setValidationSelectionIndex] = useState(0);
+    const [trackId, setTrackId] = useState(null);
+    const [trackLoading, setTrackLoading] = useState(false);
+    const [trackLoadError, setTrackLoadError] = useState("");
+    const [trackVisibility, setTrackVisibility] = useState("private");
+    const [readOnly, setReadOnly] = useState(false);
+    const [copying, setCopying] = useState(false);
+    const [designName, setDesignName] = useState("");
+    const [saveMessage, setSaveMessage] = useState("");
+    const [saving, setSaving] = useState(false);
+    const canvasRef = useRef(null);
+    useEffect(() => {
+        selectedPieceIdsRef.current = new Set(selectedPieceIds);
+    }, [selectedPieceIds]);
+    useEffect(() => {
+        let unsubscribeSets;
+        const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+            setUser(currentUser);
+            if (unsubscribeSets)
+                unsubscribeSets();
+            if (!currentUser) {
+                setTrackSets([]);
+                setLoading(false);
+                return;
+            }
+            const q = query(collection(db, "trackSets"), where("ownerId", "==", currentUser.uid));
+            unsubscribeSets = onSnapshot(q, (snapshot) => {
+                const sets = snapshot.docs.map((item) => ({
+                    id: item.id,
+                    ...item.data(),
+                }));
+                setTrackSets(sets);
+                setSelectedSetId((current) => current && sets.some((set) => set.id === current)
+                    ? current
+                    : sets[0]?.id ?? "");
+                setLoading(false);
+            }, (snapshotError) => {
+                console.error(snapshotError);
+                setError("Unable to load your track sets.");
+                setLoading(false);
+            });
+        });
+        return () => {
+            unsubscribeAuth();
+            if (unsubscribeSets)
+                unsubscribeSets();
+        };
+    }, []);
+    useEffect(() => {
+        if (!user || trackSets.length === 0) {
+            if (trackSets.length === 0) {
+                setSelectedSetId("");
+            }
+            return;
+        }
+        // When loading a saved track, restore the exact Track Set that was
+        // selected when the track was last saved. Manual Track Set changes
+        // do not re-run this effect because selectedSetId is intentionally
+        // not a dependency.
+        if (savedTrackSetId) {
+            if (trackSets.some((set) => set.id === savedTrackSetId)) {
+                setSelectedSetId(savedTrackSetId);
+                setTrackSetFallbackNotice("");
+                return;
+            }
+            // The original Track Set is no longer available to this user.
+            // Fall back to the first available set and make that explicit.
+            setSelectedSetId(trackSets[0].id);
+            setTrackSetFallbackNotice("This design was saved with a different track set. Your first available track set has been selected.");
+            return;
+        }
+        // New track: use the first available Track Set unless the user has
+        // already selected one manually.
+        if (!selectedSetId || !trackSets.some((set) => set.id === selectedSetId)) {
+            setSelectedSetId(trackSets[0].id);
+        }
+        setTrackSetFallbackNotice("");
+    }, [user, trackSets, savedTrackSetId]);
+    useEffect(() => {
+        if (!user) {
+            return;
+        }
+        const params = new URLSearchParams(window.location.search);
+        const requestedTrackId = params.get("track");
+        if (!requestedTrackId) {
+            setTrackId(null);
+            setTrackLoading(false);
+            setTrackLoadError("");
+            setReadOnly(false);
+            setTrackVisibility("private");
+            setSavedTrackSetId("");
+            setTrackSetFallbackNotice("");
+            return;
+        }
+        const currentUser = user;
+        const currentTrackId = requestedTrackId;
+        let cancelled = false;
+        async function loadTrack() {
+            setTrackLoading(true);
+            setTrackLoadError("");
+            try {
+                const trackRef = doc(db, "trackDesigns", currentTrackId);
+                const trackSnapshot = await getDoc(trackRef);
+                if (cancelled)
+                    return;
+                if (!trackSnapshot.exists()) {
+                    setTrackLoadError("This saved track could not be found.");
+                    return;
+                }
+                const data = trackSnapshot.data();
+                const isOwner = data.ownerId === currentUser.uid;
+                const visibility = data.visibility === "public" ? "public" : "private";
+                if (!isOwner && visibility !== "public") {
+                    setTrackLoadError("You do not have permission to open this track.");
+                    return;
+                }
+                setReadOnly(!isOwner);
+                setTrackVisibility(visibility);
+                setTrackId(trackSnapshot.id);
+                setDesignName(data.name ?? "");
+                setTrackLength(Number(data.trackLength) || 12);
+                setTrackWidth(Number(data.trackWidth) || 8);
+                if (data.rostrum === "top" ||
+                    data.rostrum === "bottom" ||
+                    data.rostrum === "left" ||
+                    data.rostrum === "right") {
+                    setRostrum(data.rostrum);
+                }
+                setSavedTrackSetId(data.trackSetId ?? "");
+                if (data.directionArrow && Number.isFinite(Number(data.directionArrow.x)) && Number.isFinite(Number(data.directionArrow.y))) {
+                    setDirectionArrow({
+                        x: Number(data.directionArrow.x),
+                        y: Number(data.directionArrow.y),
+                        rotation: Number(data.directionArrow.rotation) || 0,
+                    });
+                }
+                else {
+                    setDirectionArrow(null);
+                }
+                setPlacedPieces(Array.isArray(data.placedPieces)
+                    ? data.placedPieces
+                    : []);
+                setSelectedPieceId(null);
+                setSettingsOpen(false);
+            }
+            catch (loadError) {
+                console.error("Unable to load saved track:", loadError);
+                if (!cancelled) {
+                    setTrackLoadError("Unable to load this saved track. Please try again.");
+                }
+            }
+            finally {
+                if (!cancelled) {
+                    setTrackLoading(false);
+                }
+            }
+        }
+        loadTrack();
+        return () => {
+            cancelled = true;
+        };
+    }, [user]);
+    const safeLength = Math.max(1, Math.min(50, Number(trackLength) || 1));
+    const safeWidth = Math.max(1, Math.min(50, Number(trackWidth) || 1));
+    const selectedSet = useMemo(() => trackSets.find((set) => set.id === selectedSetId), [trackSets, selectedSetId]);
+const inventoryIssues = useMemo(() => {
+        if (!selectedSet)
+            return [];
+        const keyForPiece = (piece) => {
+            if (piece.type === "yellow-marker" || piece.type === "red-marker" || piece.type === "forty-five" || piece.type === "ninety-degree-join" || piece.type === "t-piece" || piece.type === "straight-join") {
+                return piece.type;
+            }
+            return `${piece.type}-${Math.round(Number(piece.length) * 1000) / 1000}`;
+        };
+        const availableCounts = new Map();
+        for (const piece of selectedSet.pieces) {
+            const key = keyForPiece(piece);
+            const quantity = piece.quantity === undefined ? 1 : Number(piece.quantity);
+            if (quantity === 0) {
+                availableCounts.set(key, Number.POSITIVE_INFINITY);
+            }
+            else if (Number.isFinite(quantity) && quantity > 0) {
+                const current = availableCounts.get(key);
+                if (current !== Number.POSITIVE_INFINITY) {
+                    availableCounts.set(key, (current ?? 0) + Math.floor(quantity));
+                }
+            }
+        }
+        const usedCounts = new Map();
+        for (const piece of placedPieces) {
+            const key = keyForPiece(piece);
+            usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1);
+        }
+        const issues = [];
+        for (const [key, used] of usedCounts) {
+            const available = availableCounts.get(key) ?? 0;
+            if (available >= used)
+                continue;
+            const separator = key.indexOf("-");
+            const type = separator === -1 ? key : key.slice(0, separator);
+            const lengthValue = separator === -1 ? "0" : key.slice(separator + 1);
+            const label = type === "yellow-marker"
+                ? "Yellow Marker"
+                : type === "red-marker"
+                    ? "Red Marker"
+                    : `${formatLength(Number(lengthValue))} ${type === "straight" ? "Straight" : "Oval end"}`;
+            issues.push(available === 0
+                ? `${label}: uses ${used}, but your track set has none`
+                : `${label}: uses ${used}, but your track set has ${available}`);
+        }
+        const connectorRequirements = calculateConnectorRequirements(placedPieces, safeLength, safeWidth);
+        const connectorUsage = [
+            ["t-piece", connectorRequirements.tPiece, "T-Piece"],
+            ["forty-five", connectorRequirements.fortyFive, "45° Join"],
+            ["straight-join", connectorRequirements.straightJoin, "Straight Join"],
+        ];
+        for (const [key, used, label] of connectorUsage) {
+            if (used <= 0)
+                continue;
+            const available = availableCounts.get(key) ?? 0;
+            if (available >= used)
+                continue;
+            issues.push(available === 0
+                ? `${label}: requires ${used}, but your track set inventory has none`
+                : `${label}: requires ${used}, but your track set inventory has ${available}`);
+        }
+        return issues;
+    }, [selectedSet, placedPieces, safeLength, safeWidth]);
+    const selectedPiece = useMemo(() => placedPieces.find((piece) => piece.instanceId === selectedPieceId) ?? null, [placedPieces, selectedPieceId]);
+    const availableLengths = useMemo(() => {
+        if (!selectedPiece || !selectedSet)
+            return [];
+        return [...new Set(selectedSet.pieces
+                .filter((piece) => (piece.type === "straight" || piece.type === "oval" || piece.type === "yellow-marker" || piece.type === "red-marker") &&
+                piece.type === selectedPiece.type)
+                .map((piece) => Number(piece.length))
+                .filter((length) => Number.isFinite(length) && length > 0))].sort((a, b) => a - b);
+    }, [selectedPiece, selectedSet]);
+    function pointToCanvas(clientX, clientY) {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect)
+            return null;
+        if (clientX < rect.left ||
+            clientX > rect.right ||
+            clientY < rect.top ||
+            clientY > rect.bottom)
+            return null;
+        return {
+            x: Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)),
+            y: Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)),
+        };
+    }
+    function getPieceEndpoints(piece) {
+        const centreX = (piece.x / 100) * safeLength;
+        const centreY = (piece.y / 100) * safeWidth;
+        // Markers are circular and do not have track endpoints.
+        // Return their centre twice so existing geometry functions
+        // never treat them as a 30 cm straight track piece.
+        if (piece.type === "yellow-marker" ||
+            piece.type === "red-marker") {
+            const centre = {
+                x: centreX,
+                y: centreY,
+            };
+            return [centre, centre];
+        }
+        const angle = (piece.rotation * Math.PI) / 180;
+        const halfLength = piece.length / 2;
+        const start = {
+            x: centreX - Math.cos(angle) * halfLength,
+            y: centreY - Math.sin(angle) * halfLength,
+        };
+        const end = {
+            x: centreX + Math.cos(angle) * halfLength,
+            y: centreY + Math.sin(angle) * halfLength,
+        };
+        return [start, end];
+    }
+    function getRequiredEndpoints(piece) {
+        // Markers are deliberately not required track endpoints.
+        if (piece.type === "yellow-marker" ||
+            piece.type === "red-marker") {
+            return [];
+        }
+        const [start, end] = getPieceEndpoints(piece);
+        // Straight pieces must have both ends connected.
+        if (piece.type === "straight") {
+            return [start, end];
+        }
+        // Oval pieces only require the end opposite the oval/hairpin.
+        // The oval is rendered at the "end" endpoint.
+        return [start];
+    }
+    function findConnectionNodes(pieces) {
+        const CONNECTION_TOLERANCE_METRES = 0.35;
+        const requiredEndpoints = pieces.flatMap((piece) => getRequiredEndpoints(piece).map((endpoint) => ({
+            instanceId: piece.instanceId,
+            piece,
+            endpoint,
+        })));
+        const nodes = [];
+        for (const connectionEndpoint of requiredEndpoints) {
+            const existingNode = nodes.find((node) => node.endpoints.some((existingEndpoint) => existingEndpoint.instanceId !== connectionEndpoint.instanceId &&
+                distanceBetween(existingEndpoint.endpoint, connectionEndpoint.endpoint) <=
+                    CONNECTION_TOLERANCE_METRES));
+            if (!existingNode) {
+                nodes.push({
+                    endpoints: [connectionEndpoint],
+                    point: { ...connectionEndpoint.endpoint },
+                });
+                continue;
+            }
+            existingNode.endpoints.push(connectionEndpoint);
+            const totalX = existingNode.endpoints.reduce((sum, item) => sum + item.endpoint.x, 0);
+            const totalY = existingNode.endpoints.reduce((sum, item) => sum + item.endpoint.y, 0);
+            existingNode.point = {
+                x: totalX / existingNode.endpoints.length,
+                y: totalY / existingNode.endpoints.length,
+            };
+        }
+        return nodes.filter((node) => {
+            const uniquePieceIds = new Set(node.endpoints.map((endpoint) => endpoint.instanceId));
+            return uniquePieceIds.size >= 2;
+        });
+    }
+    function getConnectionDirection(connectionEndpoint, trackLengthMetres, trackWidthMetres) {
+        const centre = {
+            x: (connectionEndpoint.piece.x / 100) * trackLengthMetres,
+            y: (connectionEndpoint.piece.y / 100) * trackWidthMetres,
+        };
+        const dx = centre.x - connectionEndpoint.endpoint.x;
+        const dy = centre.y - connectionEndpoint.endpoint.y;
+        const length = Math.hypot(dx, dy);
+        if (length === 0) {
+            return { x: 0, y: 0 };
+        }
+        return {
+            x: dx / length,
+            y: dy / length,
+        };
+    }
+    function angleBetweenDirections(first, second) {
+        const dot = first.x * second.x + first.y * second.y;
+        const firstLength = Math.hypot(first.x, first.y);
+        const secondLength = Math.hypot(second.x, second.y);
+        if (firstLength === 0 || secondLength === 0) {
+            return 0;
+        }
+        const cosine = Math.max(-1, Math.min(1, dot / (firstLength * secondLength)));
+        return Math.acos(cosine) * (180 / Math.PI);
+    }
+    function calculateConnectorRequirements(pieces, trackLengthMetres, trackWidthMetres) {
+        const CONNECTOR_ANGLE_TOLERANCE_DEGREES = 10;
+        const requirements = {
+            tPiece: 0,
+            fortyFive: 0,
+            straightJoin: 0,
+        };
+        const connectionNodes = findConnectionNodes(pieces);
+        for (const node of connectionNodes) {
+            const uniquePieces = Array.from(new Map(node.endpoints.map((endpoint) => [endpoint.instanceId, endpoint])).values());
+            if (uniquePieces.length === 3) {
+                requirements.tPiece += 1;
+                continue;
+            }
+            if (uniquePieces.length !== 2) {
+                continue;
+            }
+            const firstDirection = getConnectionDirection(uniquePieces[0], trackLengthMetres, trackWidthMetres);
+            const secondDirection = getConnectionDirection(uniquePieces[1], trackLengthMetres, trackWidthMetres);
+            const angle = angleBetweenDirections(firstDirection, secondDirection);
+            if (Math.abs(angle - 180) <= CONNECTOR_ANGLE_TOLERANCE_DEGREES) {
+                requirements.straightJoin += 1;
+                continue;
+            }
+            if (Math.abs(angle - 135) <= CONNECTOR_ANGLE_TOLERANCE_DEGREES) {
+                requirements.fortyFive += 1;
+            }
+        }
+        return requirements;
+    }
+    const TRACK_PRINT_COLOURS = {
+        "1": "#2563eb",
+        "1.5": "#16a34a",
+        "2": "#0891b2",
+        "2.5": "#7c3aed",
+        "3": "#ea580c",
+        "3.5": "#0f766e",
+        "4": "#4338ca",
+        "5": "#92400e",
+        "6": "#db2777",
+        "7": "#1d4ed8",
+        "8": "#4d7c0f",
+    };
+    const PRINT_COLOUR_PALETTE = [
+        "#2563eb",
+        "#16a34a",
+        "#0891b2",
+        "#7c3aed",
+        "#ea580c",
+        "#0f766e",
+        "#4338ca",
+        "#92400e",
+        "#db2777",
+        "#1d4ed8",
+        "#4d7c0f",
+    ];
+    function calculatePickingList(pieces, trackLengthMetres, trackWidthMetres) {
+        const straightLengths = new Map();
+        const ovalLengths = new Map();
+        let yellowMarker = 0;
+        let redMarker = 0;
+        for (const piece of pieces) {
+            if (piece.type === "straight") {
+                const length = Number(piece.length);
+                if (Number.isFinite(length) && length > 0) {
+                    straightLengths.set(length, (straightLengths.get(length) ?? 0) + 1);
+                }
+                continue;
+            }
+            if (piece.type === "oval") {
+                const length = Number(piece.length);
+                if (Number.isFinite(length) && length > 0) {
+                    ovalLengths.set(length, (ovalLengths.get(length) ?? 0) + 1);
+                }
+                continue;
+            }
+            if (piece.type === "yellow-marker") {
+                yellowMarker += 1;
+                continue;
+            }
+            if (piece.type === "red-marker") {
+                redMarker += 1;
+            }
+        }
+        const connectorRequirements = calculateConnectorRequirements(pieces, trackLengthMetres, trackWidthMetres);
+        const rows = [];
+        Array.from(straightLengths.entries())
+            .sort(([first], [second]) => second - first)
+            .forEach(([length, quantity]) => {
+            rows.push({
+                key: `straight-${length}`,
+                label: `${formatLength(length)} Straight`,
+                quantity,
+                section: "Track Pieces",
+            });
+        });
+        Array.from(ovalLengths.entries())
+            .sort(([first], [second]) => second - first)
+            .forEach(([length, quantity]) => {
+            rows.push({
+                key: `oval-${length}`,
+                label: `${formatLength(length)} (W)`,
+                quantity,
+                section: "Track Pieces",
+            });
+        });
+        if (yellowMarker > 0) {
+            rows.push({
+                key: "yellow-marker",
+                label: "Yellow Marker",
+                quantity: yellowMarker,
+                section: "Markers",
+            });
+        }
+        if (redMarker > 0) {
+            rows.push({
+                key: "red-marker",
+                label: "Red Marker",
+                quantity: redMarker,
+                section: "Markers",
+            });
+        }
+        if (connectorRequirements.tPiece > 0) {
+            rows.push({
+                key: "t-piece",
+                label: "T-Piece",
+                quantity: connectorRequirements.tPiece,
+                section: "Connectors",
+            });
+        }
+        if (connectorRequirements.fortyFive > 0) {
+            rows.push({
+                key: "forty-five",
+                label: "45°",
+                quantity: connectorRequirements.fortyFive,
+                section: "Connectors",
+            });
+        }
+        if (connectorRequirements.straightJoin > 0) {
+            rows.push({
+                key: "straight-join",
+                label: "Straight Join",
+                quantity: connectorRequirements.straightJoin,
+                section: "Connectors",
+            });
+        }
+        return rows;
+    }
+    function metresToCanvasPoint(point) {
+        return {
+            x: (point.x / safeLength) * 100,
+            y: (point.y / safeWidth) * 100,
+        };
+    }
+    function nearestPointOnSegment(point, start, end) {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        if (dx === 0 && dy === 0) {
+            return start;
+        }
+        const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) /
+            (dx * dx + dy * dy)));
+        return {
+            x: start.x + t * dx,
+            y: start.y + t * dy,
+        };
+    }
+    function getMeasurementPoint(clientX, clientY, piece) {
+        const point = pointToCanvas(clientX, clientY);
+        if (!point) {
+            return null;
+        }
+        const canvasPoint = {
+            x: (point.x / 100) * safeLength,
+            y: (point.y / 100) * safeWidth,
+        };
+        if (!piece) {
+            return canvasPoint;
+        }
+        const [start, end] = getPieceEndpoints(piece);
+        return nearestPointOnSegment(canvasPoint, start, end);
+    }
+    function getMeasurementLineStyle(start, end) {
+        const startPercent = metresToCanvasPoint(start);
+        const endPercent = metresToCanvasPoint(end);
+        const canvas = canvasRef.current;
+        if (!canvas)
+            return null;
+        const rect = canvas.getBoundingClientRect();
+        const startX = (startPercent.x / 100) * rect.width;
+        const startY = (startPercent.y / 100) * rect.height;
+        const endX = (endPercent.x / 100) * rect.width;
+        const endY = (endPercent.y / 100) * rect.height;
+        const dx = endX - startX;
+        const dy = endY - startY;
+        const screenLength = Math.hypot(dx, dy);
+        if (screenLength === 0)
+            return null;
+        return {
+            left: startPercent.x,
+            top: startPercent.y,
+            width: screenLength,
+            angle: Math.atan2(dy, dx) * (180 / Math.PI),
+        };
+    }
+    function distanceBetween(a, b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    function orientation(a, b, c) {
+        const value = (b.y - a.y) * (c.x - b.x) -
+            (b.x - a.x) * (c.y - b.y);
+        if (Math.abs(value) < 0.000001)
+            return 0;
+        return value > 0 ? 1 : 2;
+    }
+    function onSegment(a, b, c) {
+        return (b.x <= Math.max(a.x, c.x) &&
+            b.x >= Math.min(a.x, c.x) &&
+            b.y <= Math.max(a.y, c.y) &&
+            b.y >= Math.min(a.y, c.y));
+    }
+    function segmentsIntersect(a, b, c, d) {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        if (o1 !== o2 && o3 !== o4) {
+            return true;
+        }
+        if (o1 === 0 && onSegment(a, c, b))
+            return true;
+        if (o2 === 0 && onSegment(a, d, b))
+            return true;
+        if (o3 === 0 && onSegment(c, a, d))
+            return true;
+        if (o4 === 0 && onSegment(c, b, d))
+            return true;
+        return false;
+    }
+    function pointToSegmentDistance(point, start, end) {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        if (dx === 0 && dy === 0) {
+            return distanceBetween(point, start);
+        }
+        const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) /
+            (dx * dx + dy * dy)));
+        const closestPoint = {
+            x: start.x + t * dx,
+            y: start.y + t * dy,
+        };
+        return distanceBetween(point, closestPoint);
+    }
+    function segmentDistance(a, b, c, d) {
+        if (segmentsIntersect(a, b, c, d)) {
+            return 0;
+        }
+        return Math.min(pointToSegmentDistance(a, c, d), pointToSegmentDistance(b, c, d), pointToSegmentDistance(c, a, b), pointToSegmentDistance(d, a, b));
+    }
+    function piecesCollide(piece, otherPiece) {
+        if (piece.type === "yellow-marker" ||
+            piece.type === "red-marker" ||
+            otherPiece.type === "yellow-marker" ||
+            otherPiece.type === "red-marker") {
+            return false;
+        }
+        const [pieceStart, pieceEnd] = getPieceEndpoints(piece);
+        const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
+        /*
+         * Treat each track piece as having physical width.
+         *
+         * If the centre lines are within 20 cm of each other,
+         * the physical track surfaces are considered to overlap.
+         */
+        const COLLISION_WIDTH_METRES = 0.2;
+        const centrelineDistance = segmentDistance(pieceStart, pieceEnd, otherStart, otherEnd);
+        if (centrelineDistance > COLLISION_WIDTH_METRES) {
+            return false;
+        }
+        /*
+         * Touching at an endpoint is a valid track connection,
+         * so it should not count as a collision.
+         */
+        const endpointTolerance = 0.02;
+        const endpointDistances = [
+            distanceBetween(pieceStart, otherStart),
+            distanceBetween(pieceStart, otherEnd),
+            distanceBetween(pieceEnd, otherStart),
+            distanceBetween(pieceEnd, otherEnd),
+        ];
+        const onlyTouchesAtEndpoint = endpointDistances.some((distance) => distance <= endpointTolerance);
+        return !onlyTouchesAtEndpoint;
+    }
+    function findCollisions(pieces) {
+        const collisions = new Set();
+        for (let i = 0; i < pieces.length; i += 1) {
+            for (let j = i + 1; j < pieces.length; j += 1) {
+                if (piecesCollide(pieces[i], pieces[j])) {
+                    collisions.add(pieces[i].instanceId);
+                    collisions.add(pieces[j].instanceId);
+                }
+            }
+        }
+        return Array.from(collisions);
+    }
+    function findDisconnectedEndpoints(pieces) {
+        const CONNECTION_TOLERANCE_METRES = 0.35;
+        function isEndpointOnBoundary(endpoint) {
+            return (endpoint.x <= CONNECTION_TOLERANCE_METRES ||
+                endpoint.x >= safeLength - CONNECTION_TOLERANCE_METRES ||
+                endpoint.y <= CONNECTION_TOLERANCE_METRES ||
+                endpoint.y >= safeWidth - CONNECTION_TOLERANCE_METRES);
+        }
+        function markerCentre(piece) {
+            return {
+                x: (piece.x / 100) * safeLength,
+                y: (piece.y / 100) * safeWidth,
+            };
+        }
+        function yellowMarkerConnectsToStraightEndpoint(marker, straight, endpoint) {
+            if (marker.type !== "yellow-marker" ||
+                straight.type !== "straight") {
+                return false;
+            }
+            const centre = markerCentre(marker);
+            const angle = (straight.rotation * Math.PI) / 180;
+            const direction = {
+                x: Math.cos(angle),
+                y: Math.sin(angle),
+            };
+            const expectedCentres = [
+                {
+                    x: endpoint.x - direction.x * MARKER_RADIUS_METRES,
+                    y: endpoint.y - direction.y * MARKER_RADIUS_METRES,
+                },
+                {
+                    x: endpoint.x + direction.x * MARKER_RADIUS_METRES,
+                    y: endpoint.y + direction.y * MARKER_RADIUS_METRES,
+                },
+            ];
+            return expectedCentres.some((expectedCentre) => distanceBetween(centre, expectedCentre) <=
+                CONNECTION_TOLERANCE_METRES);
+        }
+        function isConnectedToYellowMarker(piece, endpoint) {
+            if (piece.type !== "straight") {
+                return false;
+            }
+            return pieces.some((marker) => yellowMarkerConnectsToStraightEndpoint(marker, piece, endpoint));
+        }
+        const requiredEndpoints = pieces.flatMap((piece) => getRequiredEndpoints(piece).map((endpoint) => ({
+            instanceId: piece.instanceId,
+            endpoint,
+            piece,
+        })));
+        return requiredEndpoints.filter(({ instanceId, endpoint, piece }) => {
+            if (isEndpointOnBoundary(endpoint)) {
+                return false;
+            }
+            const connectedToTrack = requiredEndpoints.some((other) => other.instanceId !== instanceId &&
+                distanceBetween(endpoint, other.endpoint) <=
+                    CONNECTION_TOLERANCE_METRES);
+            if (connectedToTrack) {
+                return false;
+            }
+            if (isConnectedToYellowMarker(piece, endpoint)) {
+                return false;
+            }
+            return true;
+        });
+    }
+    function findBoundaryViolations(pieces) {
+        const TRACK_HALF_WIDTH_METRES = 0.1;
+        const BOUNDARY_EPSILON_METRES = 0.000001;
+        const violations = [];
+        for (const piece of pieces) {
+            /*
+             * Markers are circular 30 cm pieces.
+             *
+             * Their complete circular footprint must remain inside the
+             * track area. Touching the boundary is allowed.
+             */
+            if (piece.type === "yellow-marker" ||
+                piece.type === "red-marker") {
+                const centreX = (piece.x / 100) * safeLength;
+                const centreY = (piece.y / 100) * safeWidth;
+                const minX = centreX - MARKER_RADIUS_METRES;
+                const maxX = centreX + MARKER_RADIUS_METRES;
+                const minY = centreY - MARKER_RADIUS_METRES;
+                const maxY = centreY + MARKER_RADIUS_METRES;
+                const outsideLeft = Math.max(0, -minX);
+                const outsideRight = Math.max(0, maxX - safeLength);
+                const outsideTop = Math.max(0, -minY);
+                const outsideBottom = Math.max(0, maxY - safeWidth);
+                const amount = Math.max(outsideLeft, outsideRight, outsideTop, outsideBottom);
+                if (amount > BOUNDARY_EPSILON_METRES) {
+                    violations.push({
+                        instanceId: piece.instanceId,
+                        amount,
+                    });
+                }
+                continue;
+            }
+            /*
+             * Normal track pieces are 20 cm wide rectangles.
+             *
+             * Calculate the four actual corners of the physical track
+             * surface from the centreline and its rotation.
+             *
+             * This is important for 45 degree pieces because an
+             * axis-aligned bounding box does not represent their actual
+             * physical footprint.
+             */
+            const [start, end] = getPieceEndpoints(piece);
+            const dx = end.x - start.x;
+            const dy = end.y - start.y;
+            const centrelineLength = Math.hypot(dx, dy);
+            if (centrelineLength === 0) {
+                continue;
+            }
+            const perpendicular = {
+                x: (-dy / centrelineLength) * TRACK_HALF_WIDTH_METRES,
+                y: (dx / centrelineLength) * TRACK_HALF_WIDTH_METRES,
+            };
+            const corners = [
+                {
+                    x: start.x + perpendicular.x,
+                    y: start.y + perpendicular.y,
+                },
+                {
+                    x: start.x - perpendicular.x,
+                    y: start.y - perpendicular.y,
+                },
+                {
+                    x: end.x + perpendicular.x,
+                    y: end.y + perpendicular.y,
+                },
+                {
+                    x: end.x - perpendicular.x,
+                    y: end.y - perpendicular.y,
+                },
+            ];
+            let amount = 0;
+            for (const corner of corners) {
+                amount = Math.max(amount, -corner.x, corner.x - safeLength, -corner.y, corner.y - safeWidth);
+            }
+            /*
+             * Touching the boundary is valid.
+             * Only a genuine amount outside the track area creates
+             * a boundary violation.
+             */
+            if (amount > BOUNDARY_EPSILON_METRES) {
+                violations.push({
+                    instanceId: piece.instanceId,
+                    amount,
+                });
+            }
+        }
+        return violations;
+    }
+    function snapYellowMarkerPosition(piece, otherPieces) {
+        const SNAP_DISTANCE_METRES = 0.35;
+        const markerCentre = {
+            x: (piece.x / 100) * safeLength,
+            y: (piece.y / 100) * safeWidth,
+        };
+        let closest = null;
+        for (const otherPiece of otherPieces) {
+            if (otherPiece.type !== "straight") {
+                continue;
+            }
+            const [start, end] = getPieceEndpoints(otherPiece);
+            const straightAngle = (otherPiece.rotation * Math.PI) / 180;
+            const direction = {
+                x: Math.cos(straightAngle),
+                y: Math.sin(straightAngle),
+            };
+            const candidateCentres = [
+                {
+                    target: start,
+                    x: start.x - direction.x * MARKER_RADIUS_METRES,
+                    y: start.y - direction.y * MARKER_RADIUS_METRES,
+                },
+                {
+                    target: end,
+                    x: end.x + direction.x * MARKER_RADIUS_METRES,
+                    y: end.y + direction.y * MARKER_RADIUS_METRES,
+                },
+            ];
+            for (const candidate of candidateCentres) {
+                const distance = distanceBetween(markerCentre, {
+                    x: candidate.x,
+                    y: candidate.y,
+                });
+                if (distance <= SNAP_DISTANCE_METRES &&
+                    (!closest || distance < closest.distance)) {
+                    closest = {
+                        distance,
+                        x: candidate.x,
+                        y: candidate.y,
+                        target: candidate.target,
+                    };
+                }
+            }
+        }
+        if (!closest) {
+            return {
+                x: piece.x,
+                y: piece.y,
+                rotation: piece.rotation,
+                target: null,
+            };
+        }
+        const snappedPosition = metresToCanvasPoint({
+            x: closest.x,
+            y: closest.y,
+        });
+        return {
+            ...snappedPosition,
+            rotation: piece.rotation,
+            target: closest.target,
+        };
+    }
+    function snapRedMarkerPosition(piece, otherPieces) {
+        const SNAP_DISTANCE_METRES = 0.35;
+        const markerCentre = {
+            x: (piece.x / 100) * safeLength,
+            y: (piece.y / 100) * safeWidth,
+        };
+        let closest = null;
+        for (const otherPiece of otherPieces) {
+            if (otherPiece.type !== "oval") {
+                continue;
+            }
+            const [, ovalEnd] = getPieceEndpoints(otherPiece);
+            const ovalAngle = (otherPiece.rotation * Math.PI) / 180;
+            const direction = {
+                x: Math.cos(ovalAngle),
+                y: Math.sin(ovalAngle),
+            };
+            const candidateCentre = {
+                x: ovalEnd.x + direction.x * MARKER_RADIUS_METRES,
+                y: ovalEnd.y + direction.y * MARKER_RADIUS_METRES,
+            };
+            const distance = distanceBetween(markerCentre, candidateCentre);
+            if (distance <= SNAP_DISTANCE_METRES &&
+                (!closest || distance < closest.distance)) {
+                closest = {
+                    distance,
+                    x: candidateCentre.x,
+                    y: candidateCentre.y,
+                    target: ovalEnd,
+                };
+            }
+        }
+        if (!closest) {
+            return {
+                x: piece.x,
+                y: piece.y,
+                rotation: piece.rotation,
+                target: null,
+            };
+        }
+        const snappedPosition = metresToCanvasPoint({
+            x: closest.x,
+            y: closest.y,
+        });
+        return {
+            ...snappedPosition,
+            rotation: piece.rotation,
+            target: closest.target,
+        };
+    }
+    function snapPieceToBoundary(piece) {
+        const SNAP_DISTANCE_METRES = 0.35;
+        const centreX = (piece.x / 100) * safeLength;
+        const centreY = (piece.y / 100) * safeWidth;
+        /*
+         * Boundary snapping does not change rotation.
+         *
+         * Track pieces are rotated in 45° increments, so every permitted
+         * orientation is either perpendicular to a boundary or 45° to it.
+         *
+         * 0° and 180° are equivalent for a vertical boundary.
+         * 90° and 270° are equivalent for a horizontal boundary.
+         * 45°, 135°, 225° and 315° are 45° to the boundary.
+         *
+         * Therefore no additional angle filtering is required here.
+         */
+        if (piece.type === "yellow-marker" ||
+            piece.type === "red-marker") {
+            /*
+             * Markers are circular. The marker edge, rather than its centre,
+             * must be within the snap distance of the boundary.
+             *
+             * The marker centre is placed exactly one radius inside the
+             * boundary when snapped.
+             */
+            const boundaries = [
+                {
+                    distance: Math.abs(centreY - MARKER_RADIUS_METRES),
+                    x: centreX,
+                    y: MARKER_RADIUS_METRES,
+                    target: { x: centreX, y: 0 },
+                },
+                {
+                    distance: Math.abs(safeWidth - centreY - MARKER_RADIUS_METRES),
+                    x: centreX,
+                    y: safeWidth - MARKER_RADIUS_METRES,
+                    target: { x: centreX, y: safeWidth },
+                },
+                {
+                    distance: Math.abs(centreX - MARKER_RADIUS_METRES),
+                    x: MARKER_RADIUS_METRES,
+                    y: centreY,
+                    target: { x: 0, y: centreY },
+                },
+                {
+                    distance: Math.abs(safeLength - centreX - MARKER_RADIUS_METRES),
+                    x: safeLength - MARKER_RADIUS_METRES,
+                    y: centreY,
+                    target: { x: safeLength, y: centreY },
+                },
+            ];
+            const closest = boundaries
+                .filter((boundary) => boundary.distance <= SNAP_DISTANCE_METRES)
+                .reduce((best, boundary) => !best || boundary.distance < best.distance
+                ? boundary
+                : best, null);
+            if (!closest) {
+                return {
+                    x: piece.x,
+                    y: piece.y,
+                    rotation: piece.rotation,
+                    target: null,
+                };
+            }
+            return {
+                ...metresToCanvasPoint({
+                    x: closest.x,
+                    y: closest.y,
+                }),
+                rotation: piece.rotation,
+                target: closest.target,
+            };
+        }
+        const [start, end] = getPieceEndpoints(piece);
+        const endpoints = [start, end];
+        let closest = null;
+        for (const endpoint of endpoints) {
+            const boundaries = [
+                {
+                    distance: Math.abs(endpoint.y),
+                    target: { x: endpoint.x, y: 0 },
+                },
+                {
+                    distance: Math.abs(safeWidth - endpoint.y),
+                    target: { x: endpoint.x, y: safeWidth },
+                },
+                {
+                    distance: Math.abs(endpoint.x),
+                    target: { x: 0, y: endpoint.y },
+                },
+                {
+                    distance: Math.abs(safeLength - endpoint.x),
+                    target: { x: safeLength, y: endpoint.y },
+                },
+            ];
+            for (const boundary of boundaries) {
+                if (boundary.distance <= SNAP_DISTANCE_METRES &&
+                    (!closest || boundary.distance < closest.distance)) {
+                    closest = {
+                        distance: boundary.distance,
+                        endpoint,
+                        target: boundary.target,
+                    };
+                }
+            }
+        }
+        if (!closest) {
+            return {
+                x: piece.x,
+                y: piece.y,
+                rotation: piece.rotation,
+                target: null,
+            };
+        }
+        const centre = {
+            x: (piece.x / 100) * safeLength,
+            y: (piece.y / 100) * safeWidth,
+        };
+        const snappedCentre = {
+            x: centre.x +
+                (closest.target.x - closest.endpoint.x),
+            y: centre.y +
+                (closest.target.y - closest.endpoint.y),
+        };
+        return {
+            ...metresToCanvasPoint(snappedCentre),
+            rotation: piece.rotation,
+            target: closest.target,
+        };
+    }
+    function snapPiecePosition(piece, otherPieces) {
+        if (piece.type === "yellow-marker") {
+            const snapped = snapYellowMarkerPosition(piece, otherPieces);
+            if (snapped.target) {
+                return {
+                    x: snapped.x,
+                    y: snapped.y,
+                    rotation: snapped.rotation,
+                };
+            }
+            const boundarySnap = snapPieceToBoundary(piece);
+            if (boundarySnap.target) {
+                return {
+                    x: boundarySnap.x,
+                    y: boundarySnap.y,
+                    rotation: boundarySnap.rotation,
+                };
+            }
+            return {
+                x: piece.x,
+                y: piece.y,
+                rotation: piece.rotation,
+            };
+        }
+        if (piece.type === "red-marker") {
+            const snapped = snapRedMarkerPosition(piece, otherPieces);
+            return {
+                x: snapped.x,
+                y: snapped.y,
+                rotation: snapped.rotation,
+            };
+        }
+        const boundarySnap = snapPieceToBoundary(piece);
+        if (boundarySnap.target) {
+            return {
+                x: boundarySnap.x,
+                y: boundarySnap.y,
+                rotation: boundarySnap.rotation,
+            };
+        }
+        const SNAP_DISTANCE_METRES = 0.35;
+        const [pieceStart, pieceEnd] = getPieceEndpoints(piece);
+        let closest = null;
+        for (const otherPiece of otherPieces) {
+            const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
+            const endpointPairs = [
+                {
+                    movingEndpoint: pieceStart,
+                    targetEndpoint: otherStart,
+                },
+                {
+                    movingEndpoint: pieceStart,
+                    targetEndpoint: otherEnd,
+                },
+                {
+                    movingEndpoint: pieceEnd,
+                    targetEndpoint: otherStart,
+                },
+                {
+                    movingEndpoint: pieceEnd,
+                    targetEndpoint: otherEnd,
+                },
+            ];
+            for (const pair of endpointPairs) {
+                const distance = distanceBetween(pair.movingEndpoint, pair.targetEndpoint);
+                if (distance <= SNAP_DISTANCE_METRES &&
+                    (!closest || distance < closest.distance)) {
+                    closest = {
+                        distance,
+                        movingEndpoint: pair.movingEndpoint,
+                        targetEndpoint: pair.targetEndpoint,
+                    };
+                }
+            }
+        }
+        if (!closest) {
+            const boundarySnap = snapPieceToBoundary(piece);
+            if (boundarySnap.target) {
+                return {
+                    x: boundarySnap.x,
+                    y: boundarySnap.y,
+                    rotation: boundarySnap.rotation,
+                };
+            }
+            return {
+                x: piece.x,
+                y: piece.y,
+                rotation: piece.rotation,
+            };
+        }
+        /*
+         * Keep the piece at its current rotation.
+         *
+         * Snapping should only move the piece so that its closest
+         * endpoint meets the target endpoint. It must not change
+         * the orientation chosen by the user.
+         */
+        const centreX = (piece.x / 100) * safeLength;
+        const centreY = (piece.y / 100) * safeWidth;
+        const offsetX = closest.targetEndpoint.x - closest.movingEndpoint.x;
+        const offsetY = closest.targetEndpoint.y - closest.movingEndpoint.y;
+        const snappedPosition = metresToCanvasPoint({
+            x: centreX + offsetX,
+            y: centreY + offsetY,
+        });
+        return {
+            ...snappedPosition,
+            rotation: piece.rotation,
+        };
+    }
+    function findSnapTarget(piece, otherPieces) {
+        if (piece.type === "yellow-marker") {
+            const snapped = snapYellowMarkerPosition(piece, otherPieces);
+            return snapped.target;
+        }
+        if (piece.type === "red-marker") {
+            const snapped = snapRedMarkerPosition(piece, otherPieces);
+            return snapped.target;
+        }
+        const SNAP_DISTANCE_METRES = 0.35;
+        const [pieceStart, pieceEnd] = getPieceEndpoints(piece);
+        let closest = null;
+        for (const otherPiece of otherPieces) {
+            const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
+            const targets = [otherStart, otherEnd];
+            for (const targetEndpoint of targets) {
+                const startDistance = distanceBetween(pieceStart, targetEndpoint);
+                if (startDistance <= SNAP_DISTANCE_METRES &&
+                    (!closest || startDistance < closest.distance)) {
+                    closest = {
+                        distance: startDistance,
+                        targetEndpoint,
+                    };
+                }
+                const endDistance = distanceBetween(pieceEnd, targetEndpoint);
+                if (endDistance <= SNAP_DISTANCE_METRES &&
+                    (!closest || endDistance < closest.distance)) {
+                    closest = {
+                        distance: endDistance,
+                        targetEndpoint,
+                    };
+                }
+            }
+        }
+        if (closest) {
+            return closest.targetEndpoint;
+        }
+        return snapPieceToBoundary(piece).target;
+    }
+    useEffect(() => {
+        setCollidingPieceIds(findCollisions(placedPieces));
+    }, [placedPieces]);
+    const disconnectedEndpoints = useMemo(() => findDisconnectedEndpoints(placedPieces), [placedPieces]);
+    const boundaryViolations = useMemo(() => findBoundaryViolations(placedPieces), [placedPieces, safeLength, safeWidth]);
+    const boundaryViolationIds = useMemo(() => new Set(boundaryViolations.map(({ instanceId }) => instanceId)), [boundaryViolations]);
+    const disconnectedPieceIds = useMemo(() => new Set(disconnectedEndpoints.map(({ instanceId }) => instanceId)), [disconnectedEndpoints]);
+    const pickingList = useMemo(() => calculatePickingList(placedPieces, safeLength, safeWidth), [placedPieces, safeLength, safeWidth]);
+    function selectNextValidationIssue() {
+        if (disconnectedEndpoints.length === 0)
+            return;
+        const nextIndex = validationSelectionIndex % disconnectedEndpoints.length;
+        setSelectedPieceId(disconnectedEndpoints[nextIndex].instanceId);
+        setSelectedPieceIds(new Set([disconnectedEndpoints[nextIndex].instanceId]));
+        setValidationSelectionIndex((current) => (current + 1) % disconnectedEndpoints.length);
+    }
+    useEffect(() => {
+        setValidationSelectionIndex(0);
+    }, [disconnectedEndpoints.length]);
+    function updateDragPreview(clientX, clientY) {
+        if (!draggingPiece)
+            return;
+        const point = pointToCanvas(clientX, clientY);
+        if (!point) {
+            setDragPreview(null);
+            setSnapIndicator(null);
+            return;
+        }
+        const candidate = {
+            ...draggingPiece,
+            instanceId: "preview",
+            rotation: 0,
+            ...point,
+        };
+        const snappedPosition = snapPiecePosition(candidate, placedPieces);
+        const snappedPiece = {
+            ...draggingPiece,
+            ...snappedPosition,
+        };
+        const snapTarget = findSnapTarget(snappedPiece, placedPieces);
+        setDragPreview(snappedPiece);
+        setSnapIndicator(snapTarget);
+    }
+    function startPaletteDrag(event, piece) {
+        if (readOnly)
+            return;
+        event.preventDefault();
+        setSelectedPieceId(null);
+        setSelectedPieceIds(new Set());
+        setDraggingPiece({
+            id: piece.id,
+            type: piece.type,
+            length: piece.length,
+        });
+        setDragPreview(null);
+        setSnapIndicator(null);
+    }
+    function selectPiece(event, instanceId) {
+        if (readOnly)
+            return;
+        event.stopPropagation();
+        event.preventDefault();
+        const multiSelect = event.ctrlKey || event.metaKey || event.shiftKey;
+        if (multiSelect) {
+            setSelectedPieceIds((current) => {
+                const next = new Set(current);
+                if (next.has(instanceId)) {
+                    next.delete(instanceId);
+                }
+                else {
+                    next.add(instanceId);
+                }
+                return next;
+            });
+            setSelectedPieceId(instanceId);
+            return;
+        }
+        setSelectedPieceIds(new Set([instanceId]));
+        setSelectedPieceId(instanceId);
+    }
+    function clearSelection() {
+        setSelectedPieceId(null);
+        setSelectedPieceIds(new Set());
+    }
+    function startMoving(event, instanceId) {
+        if (readOnly)
+            return;
+        event.stopPropagation();
+        event.preventDefault();
+        const multiSelect = event.ctrlKey || event.metaKey || event.shiftKey;
+        // CTRL/SHIFT clicking is selection only. It must never begin a drag.
+        if (multiSelect) {
+            setSelectedPieceIds((current) => {
+                const next = new Set(current);
+                if (next.has(instanceId)) {
+                    next.delete(instanceId);
+                }
+                else {
+                    next.add(instanceId);
+                }
+                return next;
+            });
+            setSelectedPieceId(instanceId);
+            movingIdsRef.current = new Set();
+            setMovingId(null);
+            return;
+        }
+        const clickedPiece = placedPieces.find((piece) => piece.instanceId === instanceId);
+        if (!clickedPiece || clickedPiece.locked) {
+            setSelectedPieceId(instanceId);
+            setSelectedPieceIds(new Set([instanceId]));
+            movingIdsRef.current = new Set();
+            setMovingId(null);
+            return;
+        }
+        // Clicking an already-selected piece without CTRL/SHIFT starts moving
+        // the whole current selection, just like a Windows multi-selection.
+        const nextSelection = selectedPieceIds.has(instanceId)
+            ? new Set(selectedPieceIds)
+            : new Set([instanceId]);
+        setSelectedPieceIds(nextSelection);
+        setSelectedPieceId(instanceId);
+        movingIdsRef.current = new Set(placedPieces
+            .filter((piece) => nextSelection.has(piece.instanceId) && !piece.locked)
+            .map((piece) => piece.instanceId));
+        // Capture the exact pre-move state. We only commit this snapshot to
+        // undo history if the pointer movement actually changes a piece. This
+        // makes a single-piece move and a multi-piece move one clean undo step.
+        movingStartStateRef.current = placedPieces;
+        movingDidChangeRef.current = false;
+        setMovingId(instanceId);
+    }
+    function addDirectionArrow() {
+        if (readOnly)
+            return;
+        setDirectionArrow((current) => current ?? { x: 50, y: 20, rotation: 0 });
+        setSaveMessage("");
+    }
+    function deleteDirectionArrow() {
+        if (readOnly || !directionArrow)
+            return;
+        setDirectionArrow(null);
+        directionArrowDragRef.current = null;
+        setSaveMessage("");
+    }
+    function rotateDirectionArrow(direction) {
+        if (readOnly || !directionArrow)
+            return;
+        setDirectionArrow((current) => current
+            ? { ...current, rotation: normaliseRotation(current.rotation + direction * 45) }
+            : current);
+        setSaveMessage("");
+    }
+    function startMovingDirectionArrow(event) {
+        if (readOnly || !directionArrow)
+            return;
+        event.stopPropagation();
+        event.preventDefault();
+        const point = pointToCanvas(event.clientX, event.clientY);
+        if (!point)
+            return;
+        setDirectionArrow((current) => current);
+        directionArrowDragRef.current = {
+            offsetX: point.x - directionArrow.x,
+            offsetY: point.y - directionArrow.y,
+        };
+    }
+    function recordHistory() {
+        setUndoStack((current) => [
+            ...current,
+            {
+                placedPieces,
+                measurements,
+            },
+        ]);
+        setRedoStack([]);
+    }
+    function rotateSelected(direction) {
+        if (readOnly || selectedPieceIds.size === 0)
+            return;
+        const selectedPieces = placedPieces.filter((piece) => selectedPieceIds.has(piece.instanceId) && !piece.locked);
+        if (selectedPieces.length === 0)
+            return;
+        recordHistory();
+        // A multi-selection behaves as one object: rotate every selected piece
+        // around the centre of the selection while preserving each piece's
+        // position relative to the rest of the group.
+        if (selectedPieces.length === 1) {
+            const selectedId = selectedPieces[0].instanceId;
+            setPlacedPieces((current) => current.map((piece) => piece.instanceId === selectedId
+                ? {
+                    ...piece,
+                    rotation: normaliseRotation(piece.rotation + direction * 45),
+                }
+                : piece));
+            return;
+        }
+        // IMPORTANT: x/y are stored as percentages of the track canvas, but the
+        // canvas represents a real-world rectangle whose length and width are not
+        // necessarily equal. Rotate the group in metres, not percentage space, so
+        // distances between connected endpoints are preserved at every angle.
+        const selectedCentres = selectedPieces.map((piece) => ({
+            piece,
+            x: (piece.x / 100) * safeLength,
+            y: (piece.y / 100) * safeWidth,
+        }));
+        const centreX = selectedCentres.reduce((sum, item) => sum + item.x, 0) /
+            selectedCentres.length;
+        const centreY = selectedCentres.reduce((sum, item) => sum + item.y, 0) /
+            selectedCentres.length;
+        const angle = (direction * 45 * Math.PI) / 180;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        setPlacedPieces((current) => current.map((piece) => {
+            if (!selectedPieceIds.has(piece.instanceId))
+                return piece;
+            const centre = selectedCentres.find((item) => item.piece.instanceId === piece.instanceId);
+            if (!centre)
+                return piece;
+            const offsetX = centre.x - centreX;
+            const offsetY = centre.y - centreY;
+            const rotatedX = centreX + offsetX * cos - offsetY * sin;
+            const rotatedY = centreY + offsetX * sin + offsetY * cos;
+            return {
+                ...piece,
+                x: (rotatedX / safeLength) * 100,
+                y: (rotatedY / safeWidth) * 100,
+                rotation: normaliseRotation(piece.rotation + direction * 45),
+            };
+        }));
+    }
+    function changeSelectedLength(direction) {
+        if (readOnly ||
+            !selectedPieceId ||
+            !selectedPiece ||
+            selectedPiece.locked ||
+            selectedPiece.type === "yellow-marker" ||
+            selectedPiece.type === "red-marker" ||
+            availableLengths.length === 0) {
+            return;
+        }
+        const currentIndex = availableLengths.findIndex((length) => Math.abs(length - selectedPiece.length) < 0.000001);
+        const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+        const nextIndex = Math.max(0, Math.min(availableLengths.length - 1, safeIndex + direction));
+        recordHistory();
+        setPlacedPieces((current) => current.map((piece) => piece.instanceId === selectedPieceId
+            ? { ...piece, length: availableLengths[nextIndex] }
+            : piece));
+    }
+    function duplicateSelected() {
+        if (readOnly || selectedPieceIds.size === 0)
+            return;
+        const selectedPieces = placedPieces.filter((piece) => selectedPieceIds.has(piece.instanceId) && !piece.locked);
+        if (selectedPieces.length === 0)
+            return;
+        const duplicateOffsetX = 2;
+        const duplicateOffsetY = 2;
+        const duplicatedPieces = selectedPieces.map((piece) => ({
+            ...piece,
+            instanceId: `${piece.type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            x: Math.min(100, Math.max(0, piece.x + (duplicateOffsetX / safeLength) * 100)),
+            y: Math.min(100, Math.max(0, piece.y + (duplicateOffsetY / safeWidth) * 100)),
+        }));
+        setPlacedPieces((current) => [...current, ...duplicatedPieces]);
+        setSelectedPieceId(duplicatedPieces[0].instanceId);
+        setSelectedPieceIds(new Set(duplicatedPieces.map((piece) => piece.instanceId)));
+        setSaveMessage('');
+    }
+    function toggleLockSelected() {
+        if (readOnly || selectedPieceIdsRef.current.size === 0)
+            return;
+        const selectedPieces = placedPieces.filter((piece) => selectedPieceIdsRef.current.has(piece.instanceId));
+        if (selectedPieces.length === 0)
+            return;
+        const shouldUnlock = selectedPieces.every((piece) => piece.locked);
+        recordHistory();
+        setPlacedPieces((current) => current.map((piece) => selectedPieceIdsRef.current.has(piece.instanceId)
+            ? { ...piece, locked: !shouldUnlock }
+            : piece));
+        setSaveMessage("");
+    }
+    function deleteSelected() {
+        const idsToDelete = new Set(placedPieces
+            .filter((piece) => selectedPieceIdsRef.current.has(piece.instanceId) && !piece.locked)
+            .map((piece) => piece.instanceId));
+        if (readOnly || idsToDelete.size === 0)
+            return;
+        recordHistory();
+        setPlacedPieces((current) => current.filter((piece) => !idsToDelete.has(piece.instanceId)));
+        setSelectedPieceId(null);
+        selectedPieceIdsRef.current = new Set();
+        setSelectedPieceIds(new Set());
+        setMovingId(null);
+        movingIdsRef.current = new Set();
+        setSaveMessage('');
+    }
+    function undo() {
+        if (readOnly || undoStack.length === 0)
+            return;
+        const previousState = undoStack[undoStack.length - 1];
+        setUndoStack((current) => current.slice(0, -1));
+        setRedoStack((current) => [
+            ...current,
+            { placedPieces, measurements },
+        ]);
+        setPlacedPieces(previousState.placedPieces);
+        setMeasurements(previousState.measurements);
+        setSelectedPieceId(null);
+        setSelectedPieceIds(new Set());
+    }
+    function redo() {
+        if (readOnly || redoStack.length === 0)
+            return;
+        const nextState = redoStack[redoStack.length - 1];
+        setRedoStack((current) => current.slice(0, -1));
+        setUndoStack((current) => [
+            ...current,
+            { placedPieces, measurements },
+        ]);
+        setPlacedPieces(nextState.placedPieces);
+        setMeasurements(nextState.measurements);
+        setSelectedPieceId(null);
+    }
+    useEffect(() => {
+        function handleKeyboardShortcut(event) {
+            const target = event.target;
+            const tagName = target?.tagName?.toLowerCase();
+            const isTextEntry = tagName === "input" ||
+                tagName === "textarea" ||
+                tagName === "select" ||
+                target?.isContentEditable === true;
+            if (isTextEntry || readOnly || movingId !== null || draggingPiece !== null) {
+                return;
+            }
+            const isModifierPressed = event.ctrlKey || event.metaKey;
+            if (isModifierPressed && !event.shiftKey && event.key.toLowerCase() === "z") {
+                if (undoStack.length === 0)
+                    return;
+                event.preventDefault();
+                undo();
+                return;
+            }
+            if ((isModifierPressed && event.key.toLowerCase() === "y") ||
+                (event.metaKey && event.shiftKey && event.key.toLowerCase() === "z")) {
+                if (redoStack.length === 0)
+                    return;
+                event.preventDefault();
+                redo();
+                return;
+            }
+            if (!isModifierPressed && event.key.toLowerCase() === "l") {
+                if (selectedPieceIdsRef.current.size === 0)
+                    return;
+                event.preventDefault();
+                toggleLockSelected();
+                return;
+            }
+            if (event.key === "Delete" || event.key === "Backspace") {
+                if (selectedPieceIdsRef.current.size === 0)
+                    return;
+                event.preventDefault();
+                deleteSelected();
+                return;
+            }
+            if (event.key === "ArrowLeft") {
+                if (selectedPieceIdsRef.current.size === 0)
+                    return;
+                event.preventDefault();
+                rotateSelected(-1);
+                return;
+            }
+            if (event.key === "ArrowRight") {
+                if (selectedPieceIdsRef.current.size === 0)
+                    return;
+                event.preventDefault();
+                rotateSelected(1);
+                return;
+            }
+            if (event.key === "ArrowUp") {
+                if (!selectedPieceId)
+                    return;
+                event.preventDefault();
+                changeSelectedLength(1);
+                return;
+            }
+            if (event.key === "ArrowDown") {
+                if (!selectedPieceId)
+                    return;
+                event.preventDefault();
+                changeSelectedLength(-1);
+            }
+        }
+        window.addEventListener("keydown", handleKeyboardShortcut);
+        return () => {
+            window.removeEventListener("keydown", handleKeyboardShortcut);
+        };
+    }, [
+        readOnly,
+        movingId,
+        draggingPiece,
+        selectedPieceId,
+        undoStack.length,
+        redoStack.length,
+        placedPieces,
+        selectedPieceIds,
+        selectedPieceIdsRef,
+        selectedPiece,
+        availableLengths,
+        safeLength,
+        safeWidth,
+    ]);
+    async function copyPublicTrack() {
+        if (!user || !readOnly || !trackId || copying)
+            return;
+        setCopying(true);
+        setSaveMessage("");
+        try {
+            const copiedTrack = await addDoc(collection(db, "trackDesigns"), {
+                ownerId: user.uid,
+                ownerName: user.displayName || "",
+                
+                name: `${designName.trim() || "Untitled Track"} (Copy)`,
+                trackLength: safeLength,
+                trackWidth: safeWidth,
+                rostrum,
+                trackSetId: selectedSetId,
+                placedPieces,
+                directionArrow,
+                visibility: "private",
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+            });
+            window.location.href = `/designer?track=${copiedTrack.id}`;
+        }
+        catch (copyError) {
+            console.error(copyError);
+            setSaveMessage("Unable to copy this public track. Please try again.");
+            setCopying(false);
+        }
+    }
+    async function saveTrackDesign() {
+        if (!user) {
+            setSaveMessage("Please log in before saving a track design.");
+            return;
+        }
+        const trimmedName = designName.trim();
+        if (!trimmedName) {
+            setSaveMessage("Please enter a name for your track design.");
+            return;
+        }
+        if (!selectedSetId) {
+            setSaveMessage("Please select a track set before saving.");
+            return;
+        }
+        if (readOnly) {
+            setSaveMessage("This is a public track and can only be viewed here. Make a copy to edit it.");
+            return;
+        }
+        setSaving(true);
+        setSaveMessage("");
+        try {
+            const trackData = {
+                ownerId: user.uid,
+                ownerName: user.displayName || "",
+                
+                name: trimmedName,
+                trackLength: safeLength,
+                trackWidth: safeWidth,
+                rostrum,
+                trackSetId: selectedSetId,
+                placedPieces,
+                directionArrow,
+                visibility: trackVisibility,
+                updatedAt: serverTimestamp(),
+            };
+            if (trackId) {
+                await updateDoc(doc(db, "trackDesigns", trackId), trackData);
+                setSaveMessage("Track changes saved successfully.");
+            }
+            else {
+                const newTrack = await addDoc(collection(db, "trackDesigns"), {
+                    ...trackData,
+                    createdAt: serverTimestamp(),
+                });
+                setTrackId(newTrack.id);
+                setSaveMessage("Track design saved successfully.");
+            }
+        }
+        catch (saveError) {
+            console.error(saveError);
+            setSaveMessage("Unable to save the track design. Please try again.");
+        }
+        finally {
+            setSaving(false);
+        }
+    }
+    useEffect(() => {
+        function handlePointerMove(event) {
+            if (draggingPiece)
+                updateDragPreview(event.clientX, event.clientY);
+            if (measureMode && measurementStart) {
+                const target = event.target;
+                const pieceElement = target.closest("[data-instance-id]");
+                const pieceId = pieceElement?.getAttribute("data-instance-id");
+                const hoveredPiece = pieceId
+                    ? placedPieces.find((piece) => piece.instanceId === pieceId)
+                    : undefined;
+                const measurementPoint = getMeasurementPoint(event.clientX, event.clientY, hoveredPiece);
+                if (measurementPoint) {
+                    setMeasurementCurrent(measurementPoint);
+                    setMeasurementSnapPoint(hoveredPiece ? measurementPoint : null);
+                }
+            }
+            if (directionArrowDragRef.current && directionArrow) {
+                const point = pointToCanvas(event.clientX, event.clientY);
+                if (point) {
+                    const { offsetX, offsetY } = directionArrowDragRef.current;
+                    setDirectionArrow((current) => current
+                        ? {
+                            ...current,
+                            x: Math.min(100, Math.max(0, point.x - offsetX)),
+                            y: Math.min(100, Math.max(0, point.y - offsetY)),
+                        }
+                        : current);
+                }
+            }
+            if (movingId) {
+                const point = pointToCanvas(event.clientX, event.clientY);
+                if (point) {
+                    const movingIds = movingIdsRef.current;
+                    setPlacedPieces((current) => {
+                        const movingPiece = current.find((piece) => piece.instanceId === movingId);
+                        if (!movingPiece)
+                            return current;
+                        const deltaX = point.x - movingPiece.x;
+                        const deltaY = point.y - movingPiece.y;
+                        const movedCandidates = current.map((piece) => {
+                            if (!movingIds.has(piece.instanceId))
+                                return piece;
+                            return {
+                                ...piece,
+                                x: Math.min(100, Math.max(0, piece.x + deltaX)),
+                                y: Math.min(100, Math.max(0, piece.y + deltaY)),
+                            };
+                        });
+                        const movedAnchor = movedCandidates.find((piece) => piece.instanceId === movingId);
+                        if (!movedAnchor)
+                            return current;
+                        const otherPieces = movedCandidates.filter((piece) => !movingIds.has(piece.instanceId));
+                        const snappedPosition = snapPiecePosition(movedAnchor, otherPieces);
+                        const snapDeltaX = snappedPosition.x - movedAnchor.x;
+                        const snapDeltaY = snappedPosition.y - movedAnchor.y;
+                        const nextPieces = movedCandidates.map((piece) => movingIds.has(piece.instanceId)
+                            ? {
+                                ...piece,
+                                x: Math.min(100, Math.max(0, piece.x + snapDeltaX)),
+                                y: Math.min(100, Math.max(0, piece.y + snapDeltaY)),
+                            }
+                            : piece);
+                        if (!movingDidChangeRef.current &&
+                            movingStartStateRef.current &&
+                            nextPieces.some((nextPiece) => {
+                                const previousPiece = movingStartStateRef.current?.find((piece) => piece.instanceId === nextPiece.instanceId);
+                                return (previousPiece &&
+                                    (Math.abs(previousPiece.x - nextPiece.x) > 0.000001 ||
+                                        Math.abs(previousPiece.y - nextPiece.y) > 0.000001));
+                            })) {
+                            movingDidChangeRef.current = true;
+                        }
+                        return nextPieces;
+                    });
+                }
+            }
+        }
+        function handlePointerUp(event) {
+            const point = pointToCanvas(event.clientX, event.clientY);
+            if (draggingPiece && point) {
+                const instanceId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                recordHistory();
+                setPlacedPieces((current) => {
+                    const newPiece = {
+                        ...draggingPiece,
+                        instanceId,
+                        rotation: 0,
+                        ...point,
+                    };
+                    const snappedPosition = snapPiecePosition(newPiece, current);
+                    return [
+                        ...current,
+                        {
+                            ...newPiece,
+                            ...snappedPosition,
+                        },
+                    ];
+                });
+                setSelectedPieceId(instanceId);
+            }
+            if (movingDidChangeRef.current &&
+                movingStartStateRef.current) {
+                const previousState = movingStartStateRef.current;
+                setUndoStack((current) => [
+                    ...current,
+                    {
+                        placedPieces: previousState,
+                        measurements,
+                    },
+                ]);
+                setRedoStack([]);
+            }
+            movingStartStateRef.current = null;
+            movingDidChangeRef.current = false;
+            setDraggingPiece(null);
+            setMovingId(null);
+            directionArrowDragRef.current = null;
+            movingIdsRef.current = new Set();
+            setDragPreview(null);
+            setSnapIndicator(null);
+        }
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", handlePointerUp);
+        return () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+        };
+    }, [
+        draggingPiece,
+        movingId,
+        directionArrow,
+        placedPieces,
+        measureMode,
+        measurementStart,
+        safeLength,
+        safeWidth,
+    ]);
+    const previewLengthPercent = dragPreview
+        ? Math.min(100, (dragPreview.length / safeLength) * 100)
+        : 0;
+    const currentLengthIndex = selectedPiece
+        ? availableLengths.findIndex((length) => Math.abs(length - selectedPiece.length) < 0.000001)
+        : -1;
+    const atSmallestLength = currentLengthIndex <= 0;
+    const atLargestLength = currentLengthIndex === -1 ||
+        currentLengthIndex >= availableLengths.length - 1;
+    return (<div className="designer-shell">
+    <div className="designer-toolbar">
+  <div>
+    <p className="eyebrow">NEW TRACK DESIGN</p>
+    <h1>Track Designer</h1>
+  </div>
+
+  <div className="designer-toolbar-actions">
+    {readOnly ? (<>
+        <div className="public-track-badge" role="status">
+          Public track · View only
+        </div>
+
+        <button type="button" className="save-design-button" onClick={copyPublicTrack} disabled={copying} style={{
+                height: "50px",
+                boxSizing: "border-box",
+            }}>
+          {copying ? "Copying..." : "Make a Copy"}
+        </button>
+      </>) : (<>
+        <input className="design-name-input" type="text" placeholder="Name this track design" value={designName} onChange={(event) => {
+                setDesignName(event.target.value);
+                setSaveMessage("");
+            }}/>
+
+        <button className="save-design-button" type="button" style={{
+                height: "50px",
+                boxSizing: "border-box",
+            }} onClick={saveTrackDesign} disabled={saving}>
+          {saving
+                ? "Saving..."
+                : trackId
+                    ? "Save Changes"
+                    : "Save Track"}
+        </button>
+      </>)}
+
+    <button type="button" onClick={() => exportTrackLayoutPdf(designName, safeLength, safeWidth, rostrum, placedPieces, pickingList, directionArrow)} disabled={placedPieces.length === 0} style={{
+            height: "50px",
+            boxSizing: "border-box",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "7px",
+            minHeight: "38px",
+            padding: "9px 15px",
+            borderRadius: "9px",
+            border: "1px solid #1d4ed8",
+            background: placedPieces.length === 0 ? "#e5e7eb" : "#2563eb",
+            color: placedPieces.length === 0 ? "#9ca3af" : "#ffffff",
+            cursor: placedPieces.length === 0 ? "not-allowed" : "pointer",
+            fontWeight: 700,
+            boxShadow: placedPieces.length === 0
+                ? "none"
+                : "0 2px 5px rgba(37, 99, 235, 0.22)",
+        }} title={placedPieces.length === 0
+            ? "Add track pieces before exporting"
+            : "Export the track layout as a PDF"}>
+      <span aria-hidden="true" style={{ fontSize: "1rem", lineHeight: 1 }}>
+        📄
+      </span>
+      Export PDF
+    </button>
+    <button className="designer-settings-toggle" onClick={() => setSettingsOpen((open) => !open)} style={{
+            height: "50px",
+            boxSizing: "border-box",
+        }}>
+      ⚙ Settings
+    </button>
+  </div>
+    </div>
+
+        {saveMessage && (<p className="save-design-message">
+    {saveMessage}
+  </p>)}
+
+      {settingsOpen && (<section className="designer-settings-panel">
+          <div className="settings-heading">
+            <div>
+              <h2>Track settings</h2>
+              <p>Set the physical size of the racing area and where the rostrum is located.</p>
+            </div>
+            <button onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button>
+          </div>
+
+          <div className="settings-fields">
+            <label>
+              Track length
+              <div className="input-with-unit">
+                <input type="number" min="1" max="50" step="0.1" value={trackLength} disabled={readOnly} onChange={(e) => setTrackLength(Number(e.target.value))}/>
+                <span>m</span>
+              </div>
+            </label>
+
+            <label>
+              Track width
+              <div className="input-with-unit">
+                <input type="number" min="1" max="50" step="0.1" value={trackWidth} disabled={readOnly} onChange={(e) => setTrackWidth(Number(e.target.value))}/>
+                <span>m</span>
+              </div>
+            </label>
+
+            <fieldset className="rostrum-picker">
+              <legend>Rostrum position</legend>
+              <div className="rostrum-options">
+                {["top", "bottom", "left", "right"].map((position) => (<button type="button" key={position} className={rostrum === position ? "active" : ""} onClick={() => setRostrum(position)} disabled={readOnly}>
+                    {position}
+                  </button>))}
+              </div>
+            </fieldset>
+            {!readOnly && (<fieldset className="visibility-picker">
+                <legend>Who can view this track?</legend>
+                <div className="visibility-options">
+                  <button type="button" className={trackVisibility === "private" ? "active" : ""} onClick={() => setTrackVisibility("private")}>
+                    Private
+                  </button>
+                  <button type="button" className={trackVisibility === "public" ? "active" : ""} onClick={() => setTrackVisibility("public")}>
+                    Public
+                  </button>
+                </div>
+                <span className="visibility-help">
+                  Public tracks can be viewed by other signed-in users. Private tracks are only available to you.
+                </span>
+              </fieldset>)}
+          </div>
+        </section>)}
+
+
+      {trackLoading && (<p className="designer-note">
+          Loading saved track...
+        </p>)}
+
+      {trackLoadError && (<p className="designer-error">
+          {trackLoadError}
+        </p>)}      
+      
+      <div className="designer-workspace">
+        <aside className="track-pieces-panel">
+          <div>
+            <p className="eyebrow">TRACK PIECES</p>
+            <h2>Available pieces</h2>
+          </div>
+
+          {!user && !loading && <p className="designer-note">Log in to load your saved club track sets.</p>}
+          {loading && <p className="designer-note">Loading track sets...</p>}
+
+          {user && !loading && trackSets.length === 0 && (<p className="designer-note">You have no saved track sets yet. Create one first, then return here.</p>)}
+
+          {user && trackSets.length > 0 && (<>
+              <label className="track-set-select">
+                Track set
+                <select value={selectedSetId} disabled={readOnly} onChange={(e) => {
+                setSelectedSetId(e.target.value);
+                setTrackSetFallbackNotice("");
+                setSelectedPieceId(null);
+            }}>
+                  {trackSets.map((set) => (<option key={set.id} value={set.id}>{set.name}</option>))}
+                </select>
+              </label>
+
+              {trackSetFallbackNotice && (<p className="designer-note track-set-fallback-notice">
+                  {trackSetFallbackNotice}
+                </p>)}
+
+              <div className="designer-piece-list">
+                {[...(selectedSet?.pieces ?? [])]
+                .filter((piece) => piece.type === "straight" || piece.type === "oval" || piece.type === "yellow-marker" || piece.type === "red-marker")
+                .sort(sortAvailablePieces)
+                .map((piece) => (<button className="designer-piece-card draggable-piece" key={piece.id} disabled={readOnly} onPointerDown={(e) => startPaletteDrag(e, piece)}>
+            <div className={`designer-piece-graphic ${piece.type}`}>
+  {piece.type === "straight" && (<span className="piece-line"></span>)}
+
+  {piece.type === "oval" && (<>
+      <span className="piece-line"></span>
+      <span className="piece-oval"></span>
+    </>)}
+
+                {piece.type === "yellow-marker" && (<span className="piece-dot yellow-marker" style={{
+                        display: "block",
+                        width: "22px",
+                        height: "22px",
+                        borderRadius: "50%",
+                        background: "#f2c94c",
+                        border: "2px solid #d8a900",
+                        boxSizing: "border-box",
+                    }}/>)}
+
+                {piece.type === "red-marker" && (<span className="piece-dot red-marker" style={{
+                        display: "block",
+                        width: "22px",
+                        height: "22px",
+                        borderRadius: "50%",
+                        background: "#e4503b",
+                        border: "2px solid #c93427",
+                        boxSizing: "border-box",
+                    }}/>)}
+            </div>
+                    <div>
+            <strong>
+  {piece.type === "yellow-marker" || piece.type === "red-marker"
+                    ? "30 cm"
+                    : formatLength(piece.length)}
+            </strong>
+
+            <span>
+  {piece.type === "straight"
+                    ? "Straight"
+                    : piece.type === "oval"
+                        ? "Oval end"
+                        : piece.type === "yellow-marker"
+                            ? "Yellow marker"
+                            : "Red marker"}
+            </span>
+            <span className="designer-piece-quantity">
+  Qty: {piece.quantity === undefined ? 1 : piece.quantity === 0 ? "Unlimited" : piece.quantity}
+            </span>
+                    </div>
+                  </button>))}
+              </div>
+            </>)}
+
+          {error && <p className="designer-error">{error}</p>}
+
+          <div className="designer-phase-note">
+            <strong>Phase 4.5</strong>
+            <span>Length labels intelligently position around each piece, and selected pieces can be deleted.</span>
+          </div>
+        </aside>
+
+        <section className="track-canvas-section">
+          <div className="canvas-heading">
+            <div>
+              <h2>Editable track area</h2>
+              <p>{safeLength}m × {safeWidth}m · 1m grid</p>
+            </div>
+            <span className="placed-count">{placedPieces.length} placed</span>
+          </div>
+
+    <div className={`track-validation ${disconnectedEndpoints.length === 0 &&
+            collidingPieceIds.length === 0 &&
+            boundaryViolations.length === 0 &&
+            inventoryIssues.length === 0
+            ? "valid"
+            : "warning"}`}>
+        {disconnectedEndpoints.length === 0 &&
+            collidingPieceIds.length === 0 &&
+            boundaryViolations.length === 0 &&
+            inventoryIssues.length === 0 ? (<>
+      <strong>✓ Track layout looks valid</strong>
+      <span>
+        All required track ends are connected, no pieces overlap, and the track set contains all required pieces.
+      </span>
+    </>) : (<>
+      <strong>⚠ Track layout needs attention</strong>
+      <span>See message panel below track area</span>
+    </>)}
+    </div>
+
+    <div className="piece-controls cad-piece-toolbar">
+    <div className="piece-controls-info cad-selection-summary">
+  <strong>Editing Tools</strong>
+    </div>
+
+  <div className="piece-edit-buttons cad-tool-groups">
+    <div className="cad-tool-group cad-tool-group-edit">
+      <span className="cad-tool-group-label">Edit</span>
+      <div className="cad-tool-group-buttons">
+        <button type="button" className="history-button" onClick={undo} disabled={readOnly || undoStack.length === 0} title="Undo last change">
+          ↶
+        </button>
+
+        <button type="button" className="history-button" onClick={redo} disabled={readOnly || redoStack.length === 0} title="Redo last undone change">
+          ↷
+        </button>
+
+        <button type="button" className="delete-piece-button" onClick={deleteSelected} disabled={readOnly || selectedPieceIds.size === 0} title="Delete selected piece(s)">
+          🗑
+        </button>
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-transform">
+      <span className="cad-tool-group-label">Transform</span>
+      <div className="cad-tool-group-buttons">
+        <div className="length-buttons">
+  <button type="button" className="length-adjust-button" onClick={() => changeSelectedLength(-1)} disabled={readOnly || !selectedPiece || atSmallestLength} title="Use the next shorter available piece" aria-label="Decrease length">
+    <span aria-hidden="true">← − →</span>
+  </button>
+
+  <button type="button" className="length-adjust-button" onClick={() => changeSelectedLength(1)} disabled={readOnly || !selectedPiece || atLargestLength} title="Use the next longer available piece" aria-label="Increase length">
+    <span aria-hidden="true">← + →</span>
+  </button>
+    </div>
+
+        <div className="rotation-buttons">
+          <button type="button" onClick={() => rotateSelected(-1)} disabled={readOnly || !selectedPiece} title="Rotate anti-clockwise 45 degrees">
+            ↺ <span>45°</span>
+          </button>
+
+          <button type="button" onClick={() => rotateSelected(1)} disabled={readOnly || !selectedPiece} title="Rotate clockwise 45 degrees">
+            ↻ <span>45°</span>
+          </button>
+        </div>
+
+        <button type="button" className="duplicate-piece-button" onClick={duplicateSelected} disabled={readOnly || selectedPieceIds.size === 0} title="Duplicate selected piece(s)">
+          ⧉ <span>Duplicate</span>
+        </button>
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-measure">
+      <span className="cad-tool-group-label">Measure</span>
+      <div className="cad-tool-group-buttons">
+        <button type="button" className={`measure-button ${measureMode ? "active" : ""}`} onClick={() => {
+            setMeasureMode((current) => !current);
+            setMeasurementStart(null);
+            setMeasurementCurrent(null);
+            setMeasurementSnapPoint(null);
+        }}>
+          {measureMode ? "Exit Measure" : "Measure"}
+        </button>
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-direction">
+      <span className="cad-tool-group-label">Race Direction</span>
+      <div className="cad-tool-group-buttons">
+        <button type="button" className={`direction-arrow-button ${directionArrow ? "active" : ""}`} onClick={addDirectionArrow} disabled={readOnly} title={directionArrow ? "Select the race direction arrow" : "Add a race direction arrow"}>
+          ➜ <span>{directionArrow ? "Arrow placed" : "Add Arrow"}</span>
+        </button>
+        {directionArrow && (<>
+            <button type="button" className="direction-arrow-rotate-button" onClick={() => rotateDirectionArrow(-1)} disabled={readOnly} title="Rotate arrow anti-clockwise 45 degrees">↺</button>
+            <button type="button" className="direction-arrow-rotate-button" onClick={() => rotateDirectionArrow(1)} disabled={readOnly} title="Rotate arrow clockwise 45 degrees">↻</button>
+            <button type="button" className="direction-arrow-delete-button" onClick={deleteDirectionArrow} disabled={readOnly} title="Delete race direction arrow">🗑</button>
+          </>)}
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-lock">
+      <span className="cad-tool-group-label">Lock</span>
+      <div className="cad-tool-group-buttons">
+        <button type="button" className="lock-piece-button" onClick={toggleLockSelected} disabled={readOnly || selectedPieceIds.size === 0} title="Lock or unlock selected piece(s)">
+          {selectedPieceIds.size > 0 && selectedPieceIds.size === placedPieces.filter((piece) => selectedPieceIds.has(piece.instanceId) && piece.locked).length ? "🔓" : "🔒"}
+          <span>{selectedPieceIds.size > 0 && selectedPieceIds.size === placedPieces.filter((piece) => selectedPieceIds.has(piece.instanceId) && piece.locked).length ? "Unlock" : "Lock"}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+    </div>
+
+          <div className="canvas-scroll">
+            <div ref={canvasRef} onPointerDown={(event) => {
+            if (measureMode) {
+                const measurementPoint = getMeasurementPoint(event.clientX, event.clientY);
+                if (!measurementPoint)
+                    return;
+                if (!measurementStart) {
+                    setMeasurementStart(measurementPoint);
+                    setMeasurementCurrent(measurementPoint);
+                    return;
+                }
+                const distance = distanceBetween(measurementStart, measurementPoint);
+                recordHistory();
+                setMeasurements((current) => [
+                    ...current,
+                    {
+                        start: measurementStart,
+                        end: measurementPoint,
+                        distance,
+                    },
+                ]);
+                setMeasurementStart(null);
+                setMeasurementCurrent(null);
+                setMeasurementSnapPoint(null);
+                return;
+            }
+            if (event.target === event.currentTarget) {
+                clearSelection();
+            }
+        }} className={`track-canvas rostrum-${rostrum} ${draggingPiece ? "is-droppable" : ""}`} style={{
+            "--track-columns": safeLength,
+            "--track-rows": safeWidth,
+            aspectRatio: `${safeLength} / ${safeWidth}`,
+        }}>
+              <div className="rostrum-label">ROSTRUM</div>
+              <div className="canvas-dimensions canvas-dimensions-top">{safeLength}m</div>
+              <div className="canvas-dimensions canvas-dimensions-side">{safeWidth}m</div>
+
+        {directionArrow && (<div className="direction-arrow-overlay" style={{
+                left: `${directionArrow.x}%`,
+                top: `${directionArrow.y}%`,
+                transform: `translate(-50%, -50%) rotate(${directionArrow.rotation}deg)`,
+            }} onPointerDown={startMovingDirectionArrow} title="Race direction — drag to move, use the rotate buttons to turn" role="img" aria-label="Race direction arrow">
+    <svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="4" y1="14" x2="76" y2="14"/>
+      <polygon points="72,4 98,14 72,24"/>
+    </svg>
+  </div>)}
+
+        {placedPieces.map((piece) => {
+            const lengthPercent = piece.type === "yellow-marker" || piece.type === "red-marker"
+                ? (MARKER_DIAMETER_METRES / safeLength) * 100
+                : Math.min(100, (piece.length / safeLength) * 100);
+            const position = labelPosition(piece);
+            const labelStyle = {
+                left: position === "left"
+                    ? `calc(${piece.x}% - 3%)`
+                    : position === "right"
+                        ? `calc(${piece.x}% + 3%)`
+                        : `${piece.x}%`,
+                top: position === "above"
+                    ? `calc(${piece.y}% - 4%)`
+                    : `${piece.y}%`,
+            };
+            return (<>
+      <div key={piece.instanceId} data-instance-id={piece.instanceId} className={`placed-piece ${piece.type} ${selectedPieceIds.has(piece.instanceId) ? "selected" : ""} ${collidingPieceIds.includes(piece.instanceId) ? "collision" : ""} ${disconnectedPieceIds.has(piece.instanceId) ? "disconnected" : ""} ${boundaryViolationIds.has(piece.instanceId) ? "boundary-warning" : ""} ${piece.locked ? "locked" : ""}`} style={{
+                    left: `${piece.x}%`,
+                    top: `${piece.y}%`,
+                    width: `${lengthPercent}%`,
+                    transform: `translate(-50%, -50%) rotate(${piece.rotation}deg)`,
+                }} onPointerDown={(event) => {
+                    if (measureMode) {
+                        event.stopPropagation();
+                        const measurementPoint = getMeasurementPoint(event.clientX, event.clientY, piece);
+                        if (!measurementPoint)
+                            return;
+                        if (!measurementStart) {
+                            setMeasurementStart(measurementPoint);
+                            setMeasurementCurrent(measurementPoint);
+                            setMeasurementSnapPoint(measurementPoint);
+                            return;
+                        }
+                        const distance = distanceBetween(measurementStart, measurementPoint);
+                        recordHistory();
+                        setMeasurements((current) => [
+                            ...current,
+                            {
+                                start: measurementStart,
+                                end: measurementPoint,
+                                distance,
+                            },
+                        ]);
+                        setMeasurementStart(null);
+                        setMeasurementCurrent(null);
+                        setMeasurementSnapPoint(null);
+                        return;
+                    }
+                    startMoving(event, piece.instanceId);
+                }}>
+                {piece.locked && (<span className="piece-lock-indicator" aria-label="Locked">🔒</span>)}
+                {(piece.type === "straight" || piece.type === "oval") && (<span className="placed-line"></span>)}
+
+                {piece.type === "oval" && (<span className="placed-oval"></span>)}
+
+                {piece.type === "yellow-marker" && (<span className="placed-dot yellow-marker" style={{
+                        display: "block",
+                        width: "100%",
+                        aspectRatio: "1 / 1",
+                        borderRadius: "50%",
+                        background: "#f2c94c",
+                        border: "2px solid #d8a900",
+                        boxSizing: "border-box",
+                    }}/>)}
+
+                {piece.type === "red-marker" && (<span className="placed-dot red-marker" style={{
+                        display: "block",
+                        width: "100%",
+                        aspectRatio: "1 / 1",
+                        borderRadius: "50%",
+                        background: "#e4503b",
+                        border: "2px solid #c93427",
+                        boxSizing: "border-box",
+                    }}/>)}
+      </div>
+
+      {piece.type !== "yellow-marker" && piece.type !== "red-marker" && (<span key={`${piece.instanceId}-label`} className={`placed-length-canvas label-${position}`} style={labelStyle}>
+    {formatLength(piece.length)}
+  </span>)}
+    </>);
+        })}
+
+        {disconnectedEndpoints.map(({ instanceId, endpoint }) => {
+            const point = metresToCanvasPoint(endpoint);
+            return (<button type="button" key={`disconnected-${instanceId}-${endpoint.x}-${endpoint.y}`} className="disconnected-endpoint" style={{
+                    left: `${point.x}%`,
+                    top: `${point.y}%`,
+                }} title="Disconnected track end — click to select this piece" aria-label="Select track piece with disconnected end" onPointerDown={(event) => {
+                    event.stopPropagation();
+                    setSelectedPieceId(instanceId);
+                    setSelectedPieceIds(new Set([instanceId]));
+                }}>
+      <span>!</span>
+    </button>);
+        })}
+
+        {dragPreview && (<div className={`placed-piece drag-preview ${dragPreview.type}`} style={{
+                left: `${dragPreview.x}%`,
+                top: `${dragPreview.y}%`,
+                width: `${previewLengthPercent}%`,
+                aspectRatio: dragPreview.type === "yellow-marker" ||
+                    dragPreview.type === "red-marker"
+                    ? "1 / 1"
+                    : undefined,
+                transform: "translate(-50%, -50%)",
+            }}>
+    {(dragPreview.type === "straight" ||
+                dragPreview.type === "oval") && (<span className="placed-line"></span>)}
+
+    {dragPreview.type === "oval" && (<span className="placed-oval"></span>)}
+
+    {dragPreview.type === "yellow-marker" && (<span className="placed-dot yellow-marker" style={{
+                    display: "block",
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: "50%",
+                    background: "#f2c94c",
+                    border: "2px solid #d8a900",
+                    boxSizing: "border-box",
+                }}/>)}
+
+    {dragPreview.type === "red-marker" && (<span className="placed-dot red-marker" style={{
+                    display: "block",
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: "50%",
+                    background: "#e4503b",
+                    border: "2px solid #c93427",
+                    boxSizing: "border-box",
+                }}/>)}
+
+    {dragPreview.type !== "yellow-marker" &&
+                dragPreview.type !== "red-marker" && (<span className="placed-length label-above">
+          {formatLength(dragPreview.length)}
+        </span>)}
+  </div>)}
+
+              {snapIndicator && (<div className="snap-indicator" style={{
+                left: `${snapIndicator.x}%`,
+                top: `${snapIndicator.y}%`,
+            }}>
+    <span></span>
+  </div>)}
+
+        {measurements.map((measurement, index) => {
+            const line = getMeasurementLineStyle(measurement.start, measurement.end);
+            if (!line)
+                return null;
+            return (<div key={`measurement-${index}`} className="measurement-line" style={{
+                    left: `${line.left}%`,
+                    top: `${line.top}%`,
+                    width: `${line.width}px`,
+                    transform: `rotate(${line.angle}deg)`,
+                }}>
+      <span className="measurement-arrow measurement-arrow-start"></span>
+      <span className="measurement-arrow measurement-arrow-end"></span>
+
+      <span className="measurement-label">
+        {measurement.distance.toFixed(2)} m
+      </span>
+    </div>);
+        })}
+
+        {measureMode && measurementStart && measurementCurrent && ((() => {
+            const line = getMeasurementLineStyle(measurementStart, measurementCurrent);
+            if (!line)
+                return null;
+            return (<div className="measurement-line measurement-live" style={{
+                    left: `${line.left}%`,
+                    top: `${line.top}%`,
+                    width: `${line.width}px`,
+                    transform: `rotate(${line.angle}deg)`,
+                }}>
+        <span className="measurement-arrow measurement-arrow-start"></span>
+        <span className="measurement-arrow measurement-arrow-end"></span>
+
+        <span className="measurement-label">
+          {distanceBetween(measurementStart, measurementCurrent).toFixed(2)}{" "}
+          m
+        </span>
+      </div>);
+        })())}
+
+        {measureMode && measurementStart && (<div className="measurement-start-marker" style={{
+                left: `${(measurementStart.x / safeLength) * 100}%`,
+                top: `${(measurementStart.y / safeWidth) * 100}%`,
+            }}/>)}
+
+        {measureMode && measurementSnapPoint && ((() => {
+            const point = metresToCanvasPoint(measurementSnapPoint);
+            return (<div className="measurement-snap-marker" style={{
+                    left: `${point.x}%`,
+                    top: `${point.y}%`,
+                }}/>);
+        })())}
+              
+              {placedPieces.length === 0 && !dragPreview && (<div className="canvas-empty-message">
+                  <span>+</span>
+                  <strong>Your track design starts here</strong>
+                  <small>Drag a track piece from the left onto the grid.</small>
+                </div>)}
+            </div>
+          </div>
+
+          <section className="designer-messages" aria-label="Messages">
+            <div className="designer-messages-header">
+              <div>
+                <strong>Messages</strong>
+                <span>Validation and design information</span>
+              </div>
+              <span className={`designer-message-count ${disconnectedEndpoints.length +
+            collidingPieceIds.length +
+            boundaryViolations.length +
+            inventoryIssues.length === 0 ? "clear" : "has-issues"}`}>
+                {disconnectedEndpoints.length +
+            collidingPieceIds.length +
+            boundaryViolations.length +
+            inventoryIssues.length} {disconnectedEndpoints.length + collidingPieceIds.length + boundaryViolations.length + inventoryIssues.length === 1 ? "issue" : "issues"}
+              </span>
+            </div>
+
+            <div className="designer-message-filters" role="tablist" aria-label="Message filters">
+              <button type="button" className="active">All</button>
+              <button type="button">⚠ Errors</button>
+              <button type="button">⚠ Warnings</button>
+              <button type="button">ℹ Info</button>
+            </div>
+
+            {disconnectedEndpoints.length === 0 &&
+            collidingPieceIds.length === 0 &&
+            boundaryViolations.length === 0 &&
+            inventoryIssues.length === 0 ? (<div className="designer-message-row designer-message-success">
+                <span className="designer-message-icon">✓</span>
+                <strong>All checks passed</strong>
+                <span>The track is connected, inside the boundary, collision-free and within inventory.</span>
+              </div>) : (<div className="designer-message-list">
+                {disconnectedEndpoints.length > 0 && (<div className="designer-message-row designer-message-error">
+                    <span className="designer-message-icon">!</span>
+                    <strong>Track layout needs attention</strong>
+                    <span>{disconnectedEndpoints.length} disconnected track {disconnectedEndpoints.length === 1 ? "end" : "ends"} found.</span>
+                    <button type="button" onClick={selectNextValidationIssue}>Select next</button>
+                  </div>)}
+
+                {collidingPieceIds.length > 0 && (<div className="designer-message-row designer-message-error">
+                    <span className="designer-message-icon">!</span>
+                    <strong>Overlap detected</strong>
+                    <span>{collidingPieceIds.length} overlapping {collidingPieceIds.length === 1 ? "piece" : "pieces"}. Move the highlighted pieces apart.</span>
+                  </div>)}
+
+                {boundaryViolations.length > 0 && (<div className="designer-message-row designer-message-warning">
+                    <span className="designer-message-icon">!</span>
+                    <strong>Boundary warning</strong>
+                    <span>{boundaryViolations.length} piece{boundaryViolations.length === 1 ? "" : "s"} outside the track area.</span>
+                  </div>)}
+
+                {inventoryIssues.map((issue) => (<div className="designer-message-row designer-message-info" key={issue}>
+                    <span className="designer-message-icon">i</span>
+                    <strong>Track set inventory</strong>
+                    <span>{issue}</span>
+                  </div>))}
+              </div>)}
+          </section>
+
+          <section className={`designer-picking-list ${pickingListOpen ? "open" : ""}`}>
+            <button type="button" className="designer-picking-toggle" onClick={() => setPickingListOpen((open) => !open)} aria-expanded={pickingListOpen}>
+              <span className="designer-picking-title">
+                <span className="designer-picking-icon">▤</span>
+                <strong>Picking list</strong>
+              </span>
+              <span className="designer-picking-chevron" aria-hidden="true">⌄</span>
+            </button>
+
+            {pickingListOpen && (<div className="designer-picking-content">
+                {pickingList.length === 0 ? (<span className="designer-note">Add track pieces to build the picking list.</span>) : (<>
+                    <div className="designer-picking-grid designer-picking-head">
+                      <strong>Item</strong>
+                      <strong>Qty</strong>
+                    </div>
+                    {["Track Pieces", "Markers", "Connectors"].map((section) => {
+                    const sectionRows = pickingList.filter((row) => row.section === section);
+                    if (sectionRows.length === 0)
+                        return null;
+                    return (<div key={section} className="designer-picking-section">
+                          <strong>{section}</strong>
+                          <div className="designer-picking-grid">
+                            {sectionRows.map((row) => (<div key={row.key} className="designer-picking-row">
+                                <span>{row.label}</span>
+                                <strong>{row.quantity}</strong>
+                              </div>))}
+                          </div>
+                        </div>);
+                })}
+                  </>)}
+              </div>)}
+          </section>
+        </section>
+
+      </div>
+    </div>);
+}
