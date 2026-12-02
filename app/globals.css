@@ -4975,3 +4975,8 @@
   pointer-events:none;
   box-sizing:border-box;
 }
+
+/* Drive Track (3D / VR simulator) */
+.drive-track-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 15px;border-radius:9px;border:1px solid var(--accent-dark);background:var(--accent);color:#fff;font-weight:700;cursor:pointer;box-shadow:0 2px 5px rgba(229,75,56,.25)}
+.drive-track-button:hover{background:var(--accent-dark)}
+.drive-track-button:disabled{background:#e5e7eb;border-color:#d1d5db;color:#9ca3af;cursor:not-allowed;box-shadow:none}

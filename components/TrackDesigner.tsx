@@ -29,6 +29,12 @@ import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
 import jsPDF from "jspdf";
+import dynamic from "next/dynamic";
+
+// The 3D driving simulator (three.js + WebXR) is only loaded when opened.
+const TrackDriveSim = dynamic(() => import("@/components/drive/TrackDriveSim"), {
+  ssr: false,
+});
 
 type Piece = {
   id: string;
@@ -690,6 +696,7 @@ const [redoStack, setRedoStack] = useState<HistoryState[]>([]);
 const [validationSelectionIndex, setValidationSelectionIndex] = useState(0);
 const [angleSnapMode, setAngleSnapMode] = useState<AngleSnapMode>("45");
 const [validationEnabled, setValidationEnabled] = useState(true);
+const [driveOpen, setDriveOpen] = useState(false);
   const [trackId, setTrackId] = useState<string | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackLoadError, setTrackLoadError] = useState("");
@@ -3264,7 +3271,7 @@ useEffect(() => {
       tagName === "select" ||
       target?.isContentEditable === true;
 
-    if (isTextEntry || readOnly || movingId !== null || draggingPiece !== null) {
+    if (driveOpen || isTextEntry || readOnly || movingId !== null || draggingPiece !== null) {
       return;
     }
 
@@ -3340,6 +3347,7 @@ useEffect(() => {
     window.removeEventListener("keydown", handleKeyboardShortcut);
   };
 }, [
+  driveOpen,
   readOnly,
   movingId,
   draggingPiece,
@@ -3915,8 +3923,34 @@ setSnapIndicator(null);
     >
       ⚙ Settings
     </button>
+    <button
+      type="button"
+      className="drive-track-button"
+      onClick={() => setDriveOpen(true)}
+      disabled={placedPieces.length === 0}
+      title={
+        placedPieces.length === 0
+          ? "Add track pieces before driving"
+          : "Drive this layout in a simulated RC car (VR supported)"
+      }
+      style={{ height: "50px", boxSizing: "border-box" }}
+    >
+      🏎 Drive Track
+    </button>
   </div>
 </div>
+
+{driveOpen && (
+  <TrackDriveSim
+    pieces={placedPieces}
+    trackLength={safeLength}
+    trackWidth={safeWidth}
+    rostrum={rostrum}
+    directionArrow={directionArrow}
+    trackName={designName}
+    onClose={() => setDriveOpen(false)}
+  />
+)}
 
 {saveMessage && (
   <p className="save-design-message">
