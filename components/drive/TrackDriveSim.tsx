@@ -18,6 +18,7 @@ import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose } from "./laneLine";
 import { createTimingBoard } from "./timingBoard";
 import {
+  CAR,
   SPEED_CLASSES,
   createCarState,
   stepCar,
@@ -540,9 +541,10 @@ export default function TrackDriveSim({
       scene.add(board.group);
     }
 
+    // The menu is placed in front of the player when it opens and then stays
+    // put (it lives in the rig, the player's room, not on their head).
     const vrMenu = createVrMenu();
-    vrMenu.mesh.position.set(0, -0.05, -0.9);
-    camera.add(vrMenu.mesh);
+    rig.add(vrMenu.mesh);
 
     // Distance to the nearest barrier everywhere, for the marshal.
     const barrierField = buildDistanceField(track, trackLength, trackWidth);
@@ -765,6 +767,14 @@ export default function TrackDriveSim({
       menu.open = true;
       menu.index = 0;
       keys.clear();
+      // 0.9 m in front of where the player is looking (level), facing them.
+      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      look.y = 0;
+      if (look.lengthSq() < 1e-6) look.set(0, 0, -1);
+      look.normalize();
+      vrMenu.mesh.position.copy(camera.position).addScaledVector(look, 0.9);
+      vrMenu.mesh.position.y = camera.position.y - 0.08;
+      vrMenu.mesh.rotation.set(0, Math.atan2(-look.x, -look.z), 0);
       drawMenu();
     }
     function closeMenu() {
@@ -928,11 +938,16 @@ export default function TrackDriveSim({
     const tmpLook = new THREE.Vector3();
     const tmpPos = new THREE.Vector3();
 
+    // Where the car is drawn: between the last two physics steps, matching
+    // the moment the frame is shown (avoids up-to-one-step jitter).
+    const view = { x: 0, y: 0, heading: 0 };
+    const previous = { x: 0, y: 0, heading: 0 };
+
     const updateCamera = (dt: number) => {
       const mode = settingsRef.current.cameraMode;
-      const fx = Math.cos(car.heading);
-      const fz = Math.sin(car.heading);
-      const carPos = new THREE.Vector3(car.x, 0, car.y);
+      const fx = Math.cos(view.heading);
+      const fz = Math.sin(view.heading);
+      const carPos = new THREE.Vector3(view.x, 0, view.y);
 
       if (renderer.xr.isPresenting) {
         vrHud.mesh.visible = true;
@@ -940,7 +955,7 @@ export default function TrackDriveSim({
         if (mode === "chase" || mode === "onboard") {
           const scale = mode === "chase" ? 0.12 : 0.065;
           const back = mode === "chase" ? 0.55 : -0.22;
-          const targetYaw = -car.heading - Math.PI / 2;
+          const targetYaw = -view.heading - Math.PI / 2;
           if (!cameraState.initialised) {
             cameraState.rigYaw = targetYaw;
             cameraState.initialised = true;
@@ -948,7 +963,7 @@ export default function TrackDriveSim({
           const yawRate = mode === "chase" ? 4 : 30;
           cameraState.rigYaw += shortestAngle(cameraState.rigYaw, targetYaw) * smoothFactor(yawRate, dt);
           rig.scale.setScalar(scale);
-          rig.position.set(car.x - fx * back, 0, car.y - fz * back);
+          rig.position.set(view.x - fx * back, 0, view.y - fz * back);
           rig.rotation.set(0, cameraState.rigYaw, 0);
           vrHud.mesh.position.set(0, 0.95, -0.75);
           vrHud.mesh.rotation.x = -0.45;
@@ -990,8 +1005,8 @@ export default function TrackDriveSim({
         const distance = camera.position.distanceTo(cameraState.look);
         camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.6 / distance)), 28, 62);
       } else if (mode === "chase") {
-        tmpPos.set(car.x - fx * 0.85, 0.42, car.y - fz * 0.85);
-        tmpLook.set(car.x + fx * 0.6, 0.05, car.y + fz * 0.6);
+        tmpPos.set(view.x - fx * 0.85, 0.42, view.y - fz * 0.85);
+        tmpLook.set(view.x + fx * 0.6, 0.05, view.y + fz * 0.6);
         if (!cameraState.initialised) {
           cameraState.position.copy(tmpPos);
           cameraState.look.copy(tmpLook);
@@ -1003,8 +1018,8 @@ export default function TrackDriveSim({
         camera.lookAt(cameraState.look);
         camera.fov = 65;
       } else if (mode === "onboard") {
-        camera.position.set(car.x + fx * 0.22, 0.075, car.y + fz * 0.22);
-        camera.lookAt(car.x + fx * 2, 0.04, car.y + fz * 2);
+        camera.position.set(view.x + fx * 0.22, 0.075, view.y + fz * 0.22);
+        camera.lookAt(view.x + fx * 2, 0.04, view.y + fz * 2);
         camera.fov = 80;
       } else {
         const aspect = camera.aspect;
@@ -1104,6 +1119,9 @@ export default function TrackDriveSim({
       car.impact = 0;
       accumulator += dt;
       while (accumulator >= PHYSICS_DT) {
+        previous.x = car.x;
+        previous.y = car.y;
+        previous.heading = car.heading;
         stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, track.circles, derivedRef.current);
         simTime += PHYSICS_DT;
         updateLaps();
@@ -1114,10 +1132,23 @@ export default function TrackDriveSim({
       while (trail.length > 0 && simTime - trail[0].t > 2) trail.shift();
 
       // Car visuals.
-      carModel.root.position.set(car.x, 0, car.y);
-      carModel.root.rotation.y = -car.heading;
-      tmpWheelYaw.value = -car.steer;
-      for (const pivot of carModel.frontPivots) pivot.rotation.y = tmpWheelYaw.value;
+      const alpha = accumulator / PHYSICS_DT;
+      const jumped = Math.hypot(car.x - previous.x, car.y - previous.y) > 0.1; // reset/marshal
+      view.x = jumped ? car.x : previous.x + (car.x - previous.x) * alpha;
+      view.y = jumped ? car.y : previous.y + (car.y - previous.y) * alpha;
+      view.heading = jumped ? car.heading : previous.heading + (car.heading - previous.heading) * alpha;
+      carModel.root.position.set(view.x, 0, view.y);
+      carModel.root.rotation.y = -view.heading;
+      // Positive Ackermann: the inside wheel turns more than the outside one
+      // (25° and 18° at full lock).
+      tmpWheelYaw.value = car.steer;
+      const lockRatio = Math.abs(car.steer) / CAR.maxSteer;
+      const inner = Math.sign(car.steer) * lockRatio * CAR.maxSteerInner;
+      const outer = Math.sign(car.steer) * lockRatio * CAR.maxSteerOuter;
+      // frontPivots[0] is the right wheel, [1] the left; turning right (steer > 0)
+      // makes the right wheel the inside one.
+      carModel.frontPivots[0].rotation.y = -(car.steer > 0 ? inner : outer);
+      carModel.frontPivots[1].rotation.y = -(car.steer > 0 ? outer : inner);
       for (const spinner of carModel.spinners) spinner.rotation.z = -car.wheelSpin;
       // A touch of body roll for feel.
       const lateralG = car.yawRate * car.forwardSpeed;

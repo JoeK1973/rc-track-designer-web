@@ -597,15 +597,14 @@ export function buildEnvironment(
   keep(carpetTextures.bumpMap);
   const carpetW = trackLength + 0.9;
   const carpetD = trackWidth + 0.9;
+  // Standard (not physical/sheen) material: the carpet fills most of the
+  // view, and a cheaper shader helps hold the frame rate in VR.
   const carpetMaterial = keep(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: carpetTextures.map,
       bumpMap: carpetTextures.bumpMap,
       bumpScale: 0.6,
-      roughness: 0.92,
-      sheen: 0.6,
-      sheenRoughness: 0.7,
-      sheenColor: new THREE.Color(0x60656e),
+      roughness: 0.9,
     })
   );
   const carpet = new THREE.Mesh(

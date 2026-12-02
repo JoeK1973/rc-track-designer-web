@@ -846,7 +846,7 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     camberF: s.front.camber,
     camberR: s.rear.camber,
     caster: s.caster,
-    cornerF: 100 * Math.min(1.4, Math.max(0.65, 1 + response)),
+    cornerF: 112 * Math.min(1.4, Math.max(0.65, 1 + response)),
     cornerR: 100,
     frontLock,
     rearLock,
@@ -856,9 +856,11 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     brakeDecel: 12 * (s.brakeStrength / 100),
     dragDecel: 12 * (s.dragBrake / 100),
     steerRate: s.steeringRate / 100,
-    gripF: { mid: clampGrip(sum(fMid)), on: sum(fOn), off: sum(fOff) },
+    // Off-power (lifting or braking) the front bites harder and the rear
+    // lightens: weight moves forward and the drag brake slows all four wheels.
+    gripF: { mid: clampGrip(sum(fMid)), on: sum(fOn), off: 0.055 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
-    gripR: { mid: clampGrip(0.06 + sum(rMid)), on: sum(rOn), off: sum(rOff) },
+    gripR: { mid: clampGrip(0.025 + sum(rMid)), on: sum(rOn), off: -0.015 + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)),
     toeDrag: 0.035 * Math.max(0, s.rear.toe),

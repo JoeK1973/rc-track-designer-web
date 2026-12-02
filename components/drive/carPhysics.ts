@@ -26,8 +26,8 @@ export const SPEED_CLASSES: Record<SpeedClass, { label: string; maxSpeed: number
 
 export const CAR = {
   mass: 1.5,
-  /** Yaw moment of inertia. */
-  inertia: 0.028,
+  /** Yaw moment of inertia (mass is concentrated near the middle). */
+  inertia: 0.02,
   /** Nominal CG → front axle (for rendering). */
   a: 0.13,
   /** Nominal CG → rear axle (for rendering). */
@@ -35,7 +35,13 @@ export const CAR = {
   width: 0.19,
   length: 0.41,
   wheelRadius: 0.032,
-  maxSteer: (28 * Math.PI) / 180,
+  /**
+   * Maximum (average) front wheel angle. With positive Ackermann the inside
+   * wheel reaches 25° and the outside wheel about 18°.
+   */
+  maxSteer: (21.5 * Math.PI) / 180,
+  maxSteerInner: (25 * Math.PI) / 180,
+  maxSteerOuter: (18 * Math.PI) / 180,
   /** Roll and pitch inertia of the sprung chassis. */
   rollInertia: 0.0024,
   pitchInertia: 0.01,
