@@ -871,7 +871,8 @@ export default function TrackDriveSim({
       await renderer.xr.setSession(session);
       settingsRef.current.inVr = true;
       setInVr(true);
-      // If the headset never asks for a frame, the browser is talking to the
+      // If the headset never asks for a frame (within 15 s, as runtimes can be slow
+      // to start), the browser is talking to the
       // wrong VR runtime. Give up rather than leave the page frozen.
       const framesAtStart = xrFramesRef.current;
       window.setTimeout(() => {
@@ -881,7 +882,7 @@ export default function TrackDriveSim({
             "The headset didn't start showing the sim. If you use Virtual Desktop, set its OpenXR runtime (VDXR) or SteamVR as the active OpenXR runtime, then reload this page with the headset connected and try again."
           );
         }
-      }, 5000);
+      }, 15000);
       if (settingsRef.current.cameraMode === "top") {
         settingsRef.current.cameraMode = "rostrum";
         setCameraMode("rostrum");
