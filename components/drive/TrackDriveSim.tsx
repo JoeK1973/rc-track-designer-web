@@ -26,7 +26,7 @@ import {
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
 import { deriveSetup, loadCurrentSetup, saveCurrentSetup, type CarSetup } from "./carSetup";
-import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
+import { deviceName, loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -212,12 +212,12 @@ function createCarAudio(): CarAudio | null {
 function createVrHud() {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
-  canvas.height = 200;
+  canvas.height = 240;
   const ctx = canvas.getContext("2d")!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
-  const geometry = new THREE.PlaneGeometry(0.5, 0.195);
+  const geometry = new THREE.PlaneGeometry(0.5, 0.234);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 10;
 
@@ -232,7 +232,7 @@ function createVrHud() {
     ctx.fillText(lines[0] ?? "", 26, 66);
     ctx.font = "bold 30px Arial";
     ctx.fillStyle = "#d5dde3";
-    lines.slice(1).forEach((line, i) => ctx.fillText(line, 26, 112 + i * 38));
+    lines.slice(1).forEach((line, i) => ctx.fillText(line, 26, 112 + i * 38, canvas.width - 52));
     texture.needsUpdate = true;
   };
 
@@ -544,6 +544,16 @@ export default function TrackDriveSim({
     const deadzone = (value: number, dz = 0.08) =>
       Math.abs(value) < dz ? 0 : Math.sign(value) * ((Math.abs(value) - dz) / (1 - dz));
 
+    // A gamepad or VR controller only counts once it has been seen at rest,
+    // so a stuck trigger or drifting stick can't drive the car by itself.
+    const armed = new Set<string>();
+    const arm = (key: string, atRest: boolean) => {
+      if (atRest) armed.add(key);
+      return armed.has(key);
+    };
+    /** Where the current throttle/brake is coming from (shown in VR). */
+    let inputLabel = "";
+
     const readInput = (dt: number): CarInput => {
       // Keyboard (steering ramps in like a servo rather than snapping).
       const left = keys.has("arrowleft") || keys.has("a");
@@ -551,9 +561,25 @@ export default function TrackDriveSim({
       const target = (right ? 1 : 0) - (left ? 1 : 0);
       const rate = target === 0 ? 7 : 4;
       keyboardSteer += Math.max(-rate * dt, Math.min(rate * dt, target - keyboardSteer));
-      let throttle = keys.has("arrowup") || keys.has("w") ? 1 : 0;
-      let brake = keys.has("arrowdown") || keys.has("s") || keys.has(" ") ? 1 : 0;
+      let throttle = 0;
+      let brake = 0;
+      let throttleFrom = "";
+      let brakeFrom = "";
       let steer = keyboardSteer;
+      const addThrottle = (value: number, from: string) => {
+        if (value > throttle + 1e-3) {
+          throttle = value;
+          throttleFrom = from;
+        }
+      };
+      const addBrake = (value: number, from: string) => {
+        if (value > brake + 1e-3) {
+          brake = value;
+          brakeFrom = from;
+        }
+      };
+      addThrottle(keys.has("arrowup") || keys.has("w") ? 1 : 0, "keyboard");
+      addBrake(keys.has("arrowdown") || keys.has("s") || keys.has(" ") ? 1 : 0, "keyboard");
 
       const mergeSteer = (value: number) => {
         if (Math.abs(value) > Math.abs(steer)) steer = value;
@@ -562,24 +588,32 @@ export default function TrackDriveSim({
       // USB controllers: transmitter dongles, wheels, pedals, gamepads.
       // These also work while in VR (e.g. a transmitter on a PC streaming
       // to a headset). Ignored while the setup panel is open.
+      let usbControllerActive = false;
       if (!controllersOpenRef.current && typeof navigator.getGamepads === "function") {
         for (const pad of navigator.getGamepads()) {
           if (!pad || !pad.connected) continue;
           const binding = bindingsRef.current[pad.id];
           if (binding) {
+            usbControllerActive = true;
             const bound = readBoundInput(pad, binding);
             mergeSteer(bound.steer);
-            throttle = Math.max(throttle, bound.throttle);
-            brake = Math.max(brake, bound.brake);
+            addThrottle(bound.throttle, binding.name || "USB controller");
+            addBrake(bound.brake, binding.name || "USB controller");
             if (edge(`pad${pad.index}-reset`, bound.reset)) resetRef.current();
             if (edge(`pad${pad.index}-camera`, bound.camera)) cycleCamera();
             continue;
           }
           // Unmapped devices only work if they use the standard gamepad layout.
           if (pad.mapping !== "standard") continue;
-          mergeSteer(deadzone(pad.axes[0] ?? 0));
-          throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0, Math.max(0, -deadzone(pad.axes[3] ?? 0)));
-          brake = Math.max(brake, pad.buttons[6]?.value ?? 0, Math.max(0, deadzone(pad.axes[3] ?? 0)));
+          const rt = pad.buttons[7]?.value ?? 0;
+          const lt = pad.buttons[6]?.value ?? 0;
+          const rightY = deadzone(pad.axes[3] ?? 0);
+          const leftX = deadzone(pad.axes[0] ?? 0);
+          if (!arm(`pad:${pad.id}`, rt < 0.05 && lt < 0.05 && rightY === 0 && leftX === 0)) continue;
+          const name = `gamepad (${deviceName(pad.id)})`;
+          mergeSteer(leftX);
+          addThrottle(Math.max(rt, Math.max(0, -rightY)), name);
+          addBrake(Math.max(lt, Math.max(0, rightY)), name);
           if (edge(`pad${pad.index}-reset`, !!pad.buttons[1]?.pressed)) resetRef.current();
           if (edge(`pad${pad.index}-camera`, !!pad.buttons[3]?.pressed)) cycleCamera();
         }
@@ -590,25 +624,38 @@ export default function TrackDriveSim({
       if (session) {
         for (const source of session.inputSources) {
           const pad = source.gamepad;
-          if (!pad) continue;
+          // Tracked hands report pinches as "trigger" presses: holding a
+          // transmitter would then drive the car. Only real controllers count.
+          if (!pad || source.hand || source.profiles.some((profile) => profile.includes("hand"))) continue;
           const hand = source.handedness;
+          if (edge(`${hand}-a`, !!pad.buttons[4]?.pressed)) resetRef.current();
+          if (edge(`${hand}-b`, !!pad.buttons[5]?.pressed)) cycleCamera();
+          // With a USB controller in use (e.g. a transmitter), the VR
+          // controllers are only buttons.
+          if (usbControllerActive) continue;
           const trigger = pad.buttons[0]?.value ?? 0;
           const stickX = deadzone(pad.axes[2] ?? 0, 0.12);
           const stickY = deadzone(pad.axes[3] ?? 0, 0.12);
+          if (!arm(`xr:${hand}`, trigger < 0.05 && stickX === 0 && stickY === 0)) continue;
+          const name = `${hand} VR controller`;
           mergeSteer(stickX);
           if (hand === "left") {
-            brake = Math.max(brake, trigger);
+            addBrake(trigger, name);
           } else {
-            throttle = Math.max(throttle, trigger);
+            addThrottle(trigger, name);
             // Right stick forward/back also works as throttle/brake.
-            throttle = Math.max(throttle, Math.max(0, -stickY));
-            brake = Math.max(brake, Math.max(0, stickY));
+            addThrottle(Math.max(0, -stickY), name);
+            addBrake(Math.max(0, stickY), name);
           }
-          if (edge(`${hand}-a`, !!pad.buttons[4]?.pressed)) resetRef.current();
-          if (edge(`${hand}-b`, !!pad.buttons[5]?.pressed)) cycleCamera();
         }
       }
 
+      inputLabel =
+        throttle > 0.02
+          ? `Throttle ${Math.round(throttle * 100)}% from ${throttleFrom}`
+          : brake > 0.02
+            ? `Brake ${Math.round(brake * 100)}% from ${brakeFrom}`
+            : "";
       return { throttle, brake, steer };
     };
 
@@ -851,6 +898,7 @@ export default function TrackDriveSim({
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
               : "No start line – add a direction arrow",
             track.startLine ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}` : "A: reset  B: camera",
+            inputLabel,
           ]);
         }
       }
