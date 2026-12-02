@@ -260,6 +260,7 @@ export default function TrackDriveSim({
   const [setupOpen, setSetupOpen] = useState(false);
   /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
   const xrFramesRef = useRef(0);
+  const vrDiagnosticsRef = useRef({ contextLost: false });
   const [carSetup, setCarSetup] = useState<CarSetup>(() => loadCurrentSetup());
   const derivedRef = useRef(deriveSetup(carSetup));
   // While a panel is open, keys and controllers don't drive the car.
@@ -336,7 +337,24 @@ export default function TrackDriveSim({
 
     const track = buildTrack(pieces, trackLength, trackWidth, directionArrow);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Create the WebGL context VR-ready from the start (like the WebXR samples)
+    // rather than converting it when entering VR, which can reset the context.
+    const canvas = document.createElement("canvas");
+    const xrCapable = typeof navigator !== "undefined" && !!navigator.xr;
+    const context = canvas.getContext("webgl2", {
+      alpha: true,
+      antialias: true,
+      depth: true,
+      stencil: false,
+      powerPreference: "high-performance",
+      xrCompatible: xrCapable,
+    } as WebGLContextAttributes);
+    const renderer = context
+      ? new THREE.WebGLRenderer({ canvas, context, antialias: true })
+      : new THREE.WebGLRenderer({ antialias: true });
+    renderer.domElement.addEventListener("webglcontextlost", () => {
+      vrDiagnosticsRef.current.contextLost = true;
+    });
     rendererRef.current = renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(viewport.clientWidth, viewport.clientHeight);
@@ -862,7 +880,8 @@ export default function TrackDriveSim({
     setVrError("");
     try {
       const session = await xr.requestSession("immersive-vr", {
-        optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"],
+        // Only what the sim uses: extra features can stop some runtimes presenting.
+        optionalFeatures: ["local-floor"],
       });
       session.addEventListener("end", () => {
         setInVr(false);
@@ -879,7 +898,11 @@ export default function TrackDriveSim({
         if (renderer.xr.getSession() === session && xrFramesRef.current === framesAtStart) {
           void session.end().catch(() => undefined);
           setVrError(
-            "The headset didn't start showing the sim. If you use Virtual Desktop, set its OpenXR runtime (VDXR) or SteamVR as the active OpenXR runtime, then reload this page with the headset connected and try again."
+            `The headset didn't start showing the sim. Try reloading the page with the headset connected. (Details for support: visibility ${session.visibilityState}, layers ${
+              "createProjectionLayer" in ((globalThis as { XRWebGLBinding?: { prototype: object } }).XRWebGLBinding?.prototype ?? {}) ? "yes" : "no"
+            }, context lost ${vrDiagnosticsRef.current.contextLost ? "yes" : "no"}, features ${
+              (session as XRSession & { enabledFeatures?: string[] }).enabledFeatures?.join("/") || "none"
+            })`
           );
         }
       }, 15000);
