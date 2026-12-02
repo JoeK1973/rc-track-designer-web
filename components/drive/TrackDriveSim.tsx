@@ -5,17 +5,13 @@ import * as THREE from "three";
 import styles from "./TrackDriveSim.module.css";
 import {
   buildTrack,
-  rostrumPlacement,
-  MARKER_RADIUS,
-  OVAL_LOOP_RADIUS,
-  PIPE_RADIUS,
-  type BuiltTrack,
   type DriveDirectionArrow,
   type DrivePiece,
   type RostrumSide,
 } from "./trackGeometry";
+import { buildEnvironment, ROSTRUM_HEIGHT } from "./hallScene";
+import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import {
-  CAR,
   SPEED_CLASSES,
   createCarState,
   stepCar,
@@ -48,8 +44,7 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
 const DESKTOP_CAMERAS: CameraMode[] = ["rostrum", "chase", "onboard", "top"];
 const VR_CAMERAS: CameraMode[] = ["rostrum", "chase", "onboard"];
 
-/** Height of the rostrum deck above the floor (metres). */
-const ROSTRUM_HEIGHT = 1.6;
+const LIVERY_KEY = "rc-sim-livery";
 const PHYSICS_DT = 1 / 500;
 
 type Hud = {
@@ -77,320 +72,6 @@ function shortestAngle(from: number, to: number) {
   if (d > Math.PI) d -= Math.PI * 2;
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
-}
-
-/* ------------------------------------------------------------------ */
-/* Scene construction                                                  */
-/* ------------------------------------------------------------------ */
-
-function makeCarpetTexture(renderer: THREE.WebGLRenderer) {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#4b5f70";
-  ctx.fillRect(0, 0, size, size);
-  // Carpet fibre noise.
-  const image = ctx.getImageData(0, 0, size, size);
-  for (let i = 0; i < image.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 22;
-    image.data[i] += n;
-    image.data[i + 1] += n;
-    image.data[i + 2] += n;
-  }
-  ctx.putImageData(image, 0, 0);
-  // Faint 1 m grid, like the designer.
-  ctx.strokeStyle = "rgba(255,255,255,0.07)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(0, 0, size, size);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return texture;
-}
-
-function makeCheckerTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 16;
-  const ctx = canvas.getContext("2d")!;
-  for (let x = 0; x < 8; x += 1) {
-    for (let y = 0; y < 2; y += 1) {
-      ctx.fillStyle = (x + y) % 2 === 0 ? "#ffffff" : "#111111";
-      ctx.fillRect(x * 8, y * 8, 8, 8);
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.magFilter = THREE.NearestFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function buildEnvironment(
-  scene: THREE.Scene,
-  renderer: THREE.WebGLRenderer,
-  track: BuiltTrack,
-  trackLength: number,
-  trackWidth: number,
-  rostrumSide: RostrumSide
-) {
-  const disposables: Array<{ dispose: () => void }> = [];
-  const keep = <T extends { dispose: () => void }>(item: T) => {
-    disposables.push(item);
-    return item;
-  };
-
-  // Hall floor.
-  const floor = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(200, 200)),
-    keep(new THREE.MeshStandardMaterial({ color: 0x80878d, roughness: 0.95 }))
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(trackLength / 2, -0.002, trackWidth / 2);
-  floor.receiveShadow = true;
-  scene.add(floor);
-
-  // Carpet track surface.
-  const carpetTexture = keep(makeCarpetTexture(renderer));
-  carpetTexture.repeat.set(trackLength, trackWidth);
-  const carpet = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(trackLength + 0.5, trackWidth + 0.5)),
-    keep(new THREE.MeshStandardMaterial({ map: carpetTexture, roughness: 1 }))
-  );
-  carpet.rotation.x = -Math.PI / 2;
-  carpet.position.set(trackLength / 2, 0, trackWidth / 2);
-  carpet.receiveShadow = true;
-  scene.add(carpet);
-
-  // Perimeter boards.
-  const boardMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.7 }));
-  const boardStripe = keep(new THREE.MeshStandardMaterial({ color: 0xe54b38, roughness: 0.7 }));
-  const o = 0.25;
-  const sides: Array<[number, number, number, number]> = [
-    [trackLength / 2, -o, trackLength + 2 * o, 0],
-    [trackLength / 2, trackWidth + o, trackLength + 2 * o, 0],
-    [-o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
-    [trackLength + o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
-  ];
-  for (const [x, z, len, rot] of sides) {
-    const board = new THREE.Mesh(keep(new THREE.BoxGeometry(len, 0.22, 0.03)), boardMaterial);
-    board.position.set(x, 0.11, z);
-    board.rotation.y = rot;
-    board.castShadow = true;
-    board.receiveShadow = true;
-    scene.add(board);
-    const stripe = new THREE.Mesh(keep(new THREE.BoxGeometry(len, 0.04, 0.032)), boardStripe);
-    stripe.position.set(x, 0.19, z);
-    stripe.rotation.y = rot;
-    scene.add(stripe);
-  }
-
-  // Track pieces: round border pipes with dark connectors at each end.
-  const pipeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.45 }));
-  const jointMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x24303a, roughness: 0.6 }));
-  const jointGeometry = keep(new THREE.SphereGeometry(PIPE_RADIUS * 1.18, 14, 10));
-  const loopGeometry = keep(new THREE.TorusGeometry(OVAL_LOOP_RADIUS, PIPE_RADIUS, 10, 28));
-
-  for (const pipe of track.pipes) {
-    const dx = pipe.b.x - pipe.a.x;
-    const dz = pipe.b.y - pipe.a.y;
-    const length = Math.hypot(dx, dz);
-    if (length < 0.01) continue;
-    const angle = Math.atan2(dz, dx);
-
-    const geometry = keep(new THREE.CylinderGeometry(PIPE_RADIUS, PIPE_RADIUS, length, 16));
-    const mesh = new THREE.Mesh(geometry, pipeMaterial);
-    mesh.rotation.z = Math.PI / 2; // lie along X
-    const holder = new THREE.Group();
-    holder.add(mesh);
-    holder.position.set((pipe.a.x + pipe.b.x) / 2, PIPE_RADIUS, (pipe.a.y + pipe.b.y) / 2);
-    holder.rotation.y = -angle;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    scene.add(holder);
-
-    for (const end of pipe.oval ? [pipe.a] : [pipe.a, pipe.b]) {
-      const joint = new THREE.Mesh(jointGeometry, jointMaterial);
-      joint.position.set(end.x, PIPE_RADIUS, end.y);
-      joint.castShadow = true;
-      scene.add(joint);
-    }
-
-    if (pipe.oval) {
-      const loop = new THREE.Mesh(loopGeometry, pipeMaterial);
-      loop.rotation.x = Math.PI / 2;
-      loop.position.set(pipe.b.x, PIPE_RADIUS, pipe.b.y);
-      loop.castShadow = true;
-      scene.add(loop);
-    }
-  }
-
-  // Floor markers.
-  const markerGeometry = keep(new THREE.CylinderGeometry(MARKER_RADIUS * 0.85, MARKER_RADIUS, 0.035, 32));
-  const markerMaterials = {
-    yellow: keep(new THREE.MeshStandardMaterial({ color: 0xf2c94c, roughness: 0.5 })),
-    red: keep(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })),
-  };
-  for (const marker of track.markers) {
-    const mesh = new THREE.Mesh(markerGeometry, markerMaterials[marker.colour]);
-    mesh.position.set(marker.c.x, 0.0175, marker.c.y);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
-  }
-
-  // Start / finish line and a direction chevron.
-  if (track.startLine) {
-    const { a, b, dir, centre } = track.startLine;
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    const checker = keep(makeCheckerTexture());
-    checker.repeat.set(Math.max(1, len / 0.16), 1);
-    const line = new THREE.Mesh(
-      keep(new THREE.PlaneGeometry(len, 0.08)),
-      keep(new THREE.MeshStandardMaterial({ map: checker, roughness: 0.9 }))
-    );
-    line.rotation.x = -Math.PI / 2;
-    const holder = new THREE.Group();
-    holder.add(line);
-    holder.position.set((a.x + b.x) / 2, 0.003, (a.y + b.y) / 2);
-    holder.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-    line.receiveShadow = true;
-    scene.add(holder);
-
-    const shape = new THREE.Shape();
-    shape.moveTo(0.22, 0);
-    shape.lineTo(-0.05, 0.16);
-    shape.lineTo(0.02, 0);
-    shape.lineTo(-0.05, -0.16);
-    shape.closePath();
-    const chevron = new THREE.Mesh(
-      keep(new THREE.ShapeGeometry(shape)),
-      keep(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }))
-    );
-    chevron.rotation.x = -Math.PI / 2;
-    const chevronHolder = new THREE.Group();
-    chevronHolder.add(chevron);
-    chevronHolder.position.set(centre.x + dir.x * 0.6, 0.003, centre.y + dir.y * 0.6);
-    chevronHolder.rotation.y = -Math.atan2(dir.y, dir.x);
-    scene.add(chevronHolder);
-  }
-
-  // Rostrum (driver stand).
-  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth);
-  const rostrum = new THREE.Group();
-  rostrum.position.set(placement.x, 0, placement.y);
-  rostrum.rotation.y = -placement.facing;
-  const deckMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3a4652, roughness: 0.8 }));
-  const railMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xe54b38, roughness: 0.5, metalness: 0.2 }));
-  const deck = new THREE.Mesh(keep(new THREE.BoxGeometry(1.2, 0.08, placement.span)), deckMaterial);
-  deck.position.y = ROSTRUM_HEIGHT - 0.04;
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  rostrum.add(deck);
-  const legGeometry = keep(new THREE.BoxGeometry(0.06, ROSTRUM_HEIGHT, 0.06));
-  for (const lx of [-0.55, 0.55]) {
-    for (const lz of [-placement.span / 2 + 0.05, 0, placement.span / 2 - 0.05]) {
-      const leg = new THREE.Mesh(legGeometry, deckMaterial);
-      leg.position.set(lx, ROSTRUM_HEIGHT / 2, lz);
-      leg.castShadow = true;
-      rostrum.add(leg);
-    }
-  }
-  const rail = new THREE.Mesh(keep(new THREE.BoxGeometry(0.05, 0.05, placement.span)), railMaterial);
-  rail.position.set(0.57, ROSTRUM_HEIGHT + 0.95, 0);
-  rostrum.add(rail);
-  const postGeometry = keep(new THREE.BoxGeometry(0.04, 0.95, 0.04));
-  const posts = Math.max(2, Math.round(placement.span / 1.2) + 1);
-  for (let i = 0; i < posts; i += 1) {
-    const post = new THREE.Mesh(postGeometry, railMaterial);
-    post.position.set(0.57, ROSTRUM_HEIGHT + 0.475, -placement.span / 2 + (placement.span * i) / (posts - 1));
-    rostrum.add(post);
-  }
-  scene.add(rostrum);
-
-  return {
-    rostrum: placement,
-    dispose: () => disposables.forEach((item) => item.dispose()),
-  };
-}
-
-type CarModel = {
-  root: THREE.Group;
-  frontPivots: THREE.Group[];
-  spinners: THREE.Group[];
-  dispose: () => void;
-};
-
-function buildCarModel(): CarModel {
-  const disposables: Array<{ dispose: () => void }> = [];
-  const keep = <T extends { dispose: () => void }>(item: T) => {
-    disposables.push(item);
-    return item;
-  };
-
-  const root = new THREE.Group();
-  const bodyMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xe54b38, roughness: 0.25, metalness: 0.1 }));
-  const darkMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1b232b, roughness: 0.6 }));
-  const glassMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x14202b, roughness: 0.1, metalness: 0.4 }));
-  const whiteMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.4 }));
-  const tyreMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 }));
-  const rimMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xd0d4d8, roughness: 0.3, metalness: 0.6 }));
-
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(keep(geometry), material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    root.add(mesh);
-    return mesh;
-  };
-
-  add(new THREE.BoxGeometry(0.36, 0.006, 0.17), darkMaterial, 0, 0.012, 0); // chassis
-  add(new THREE.BoxGeometry(0.4, 0.04, 0.19), bodyMaterial, 0, 0.045, 0); // lower body
-  const nose = add(new THREE.BoxGeometry(0.09, 0.03, 0.188), bodyMaterial, 0.17, 0.068, 0);
-  nose.rotation.z = -0.25;
-  add(new THREE.BoxGeometry(0.17, 0.04, 0.15), glassMaterial, -0.01, 0.085, 0); // cabin
-  add(new THREE.BoxGeometry(0.11, 0.008, 0.14), bodyMaterial, -0.02, 0.107, 0); // roof
-  add(new THREE.BoxGeometry(0.4, 0.012, 0.03), whiteMaterial, 0, 0.066, 0); // racing stripe
-  // Rear wing.
-  add(new THREE.BoxGeometry(0.05, 0.005, 0.19), darkMaterial, -0.19, 0.11, 0);
-  add(new THREE.BoxGeometry(0.03, 0.04, 0.005), darkMaterial, -0.185, 0.088, 0.06);
-  add(new THREE.BoxGeometry(0.03, 0.04, 0.005), darkMaterial, -0.185, 0.088, -0.06);
-  // Headlight stickers.
-  add(new THREE.BoxGeometry(0.004, 0.012, 0.035), whiteMaterial, 0.2, 0.05, 0.06);
-  add(new THREE.BoxGeometry(0.004, 0.012, 0.035), whiteMaterial, 0.2, 0.05, -0.06);
-
-  const tyreGeometry = keep(new THREE.CylinderGeometry(CAR.wheelRadius, CAR.wheelRadius, 0.026, 22));
-  const rimGeometry = keep(new THREE.BoxGeometry(CAR.wheelRadius * 1.5, CAR.wheelRadius * 0.35, 0.028));
-
-  const frontPivots: THREE.Group[] = [];
-  const spinners: THREE.Group[] = [];
-  const track = 0.085;
-  for (const [x, z, front] of [
-    [CAR.a, track, true],
-    [CAR.a, -track, true],
-    [-CAR.b, track, false],
-    [-CAR.b, -track, false],
-  ] as Array<[number, number, boolean]>) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, CAR.wheelRadius, z);
-    const spinner = new THREE.Group();
-    const tyre = new THREE.Mesh(tyreGeometry, tyreMaterial);
-    tyre.rotation.x = Math.PI / 2;
-    tyre.castShadow = true;
-    const rim = new THREE.Mesh(rimGeometry, rimMaterial);
-    spinner.add(tyre, rim);
-    pivot.add(spinner);
-    root.add(pivot);
-    spinners.push(spinner);
-    if (front) frontPivots.push(pivot);
-  }
-
-  return { root, frontPivots, spinners, dispose: () => disposables.forEach((d) => d.dispose()) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -560,6 +241,12 @@ export default function TrackDriveSim({
   const [cameraMode, setCameraMode] = useState<CameraMode>("rostrum");
   const [speedClass, setSpeedClass] = useState<SpeedClass>("club");
   const [soundOn, setSoundOn] = useState(true);
+  const [livery, setLivery] = useState<LiveryId>(() => {
+    if (typeof window === "undefined") return "blaze";
+    const saved = window.localStorage.getItem(LIVERY_KEY) as LiveryId | null;
+    return saved && saved in LIVERIES ? saved : "blaze";
+  });
+  const liveryRef = useRef<(id: LiveryId) => void>(() => undefined);
   const [vrSupported, setVrSupported] = useState(false);
   const [inVr, setInVr] = useState(false);
   const [vrError, setVrError] = useState("");
@@ -579,8 +266,8 @@ export default function TrackDriveSim({
     lapValid: true,
   });
 
-  const settingsRef = useRef({ cameraMode, speedClass, soundOn, inVr });
-  settingsRef.current = { cameraMode, speedClass, soundOn, inVr };
+  const settingsRef = useRef({ cameraMode, speedClass, soundOn, inVr, livery });
+  settingsRef.current = { cameraMode, speedClass, soundOn, inVr, livery };
   onCloseRef.current = onClose;
 
   const hasLapTiming = directionArrow !== null;
@@ -588,6 +275,15 @@ export default function TrackDriveSim({
   useEffect(() => {
     audioRef.current?.setEnabled(soundOn);
   }, [soundOn]);
+
+  useEffect(() => {
+    liveryRef.current(livery);
+    try {
+      window.localStorage.setItem(LIVERY_KEY, livery);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [livery]);
 
   useEffect(() => {
     let cancelled = false;
@@ -633,41 +329,70 @@ export default function TrackDriveSim({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.15;
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType("local-floor");
     viewport.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x9fb0bd);
-    scene.fog = new THREE.Fog(0x9fb0bd, 25, 90);
+    scene.background = new THREE.Color(0xc9ccd0);
 
     const camera = new THREE.PerspectiveCamera(55, viewport.clientWidth / viewport.clientHeight, 0.02, 300);
     const rig = new THREE.Group();
     rig.add(camera);
     scene.add(rig);
 
-    // Lighting.
-    scene.add(new THREE.HemisphereLight(0xe8eef3, 0x5d6166, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    // Lighting: soft hall fill, plus an overhead key light for shadows. Most
+    // of the look comes from the hall itself, captured as an environment map.
+    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x6b5a44, 0.9));
+    const overhead = new THREE.DirectionalLight(0xfff6ea, 1.9);
     const span = Math.max(trackLength, trackWidth);
-    sun.position.set(trackLength / 2 + span * 0.3, span * 1.2, trackWidth / 2 + span * 0.4);
-    sun.target.position.set(trackLength / 2, 0, trackWidth / 2);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const shadowExtent = span / 2 + 2.5;
-    sun.shadow.camera.left = -shadowExtent;
-    sun.shadow.camera.right = shadowExtent;
-    sun.shadow.camera.top = shadowExtent;
-    sun.shadow.camera.bottom = -shadowExtent;
-    sun.shadow.camera.near = 0.5;
-    sun.shadow.camera.far = span * 4;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.01;
-    scene.add(sun, sun.target);
+    overhead.position.set(trackLength / 2 + span * 0.12, 12, trackWidth / 2 + span * 0.18);
+    overhead.target.position.set(trackLength / 2, 0, trackWidth / 2);
+    overhead.castShadow = true;
+    // Standalone headsets and phones get a lighter shadow map.
+    const lowPower = /OculusBrowser|Quest|Pico|Android|iPhone|iPad/i.test(navigator.userAgent);
+    overhead.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
+    const shadowExtent = span / 2 + 1.5;
+    overhead.shadow.camera.left = -shadowExtent;
+    overhead.shadow.camera.right = shadowExtent;
+    overhead.shadow.camera.top = shadowExtent;
+    overhead.shadow.camera.bottom = -shadowExtent;
+    overhead.shadow.camera.near = 1;
+    overhead.shadow.camera.far = 30;
+    overhead.shadow.bias = -0.0003;
+    overhead.shadow.normalBias = 0.004;
+    overhead.shadow.radius = 4;
+    scene.add(overhead, overhead.target);
 
-    const environment = buildEnvironment(scene, renderer, track, trackLength, trackWidth, rostrum);
-    const carModel = buildCarModel();
+    const environment = buildEnvironment(
+      scene,
+      renderer,
+      track,
+      trackLength,
+      trackWidth,
+      rostrum,
+      trackName?.trim() ? trackName.trim().toUpperCase() : "RC TRACK SIM"
+    );
+
+    // Reflections and ambient light from the hall itself.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const hallBounds = environment.bounds;
+    const envTarget = pmrem.fromScene(scene, 0.02, 0.05, 200, {
+      size: 256,
+      position: new THREE.Vector3(
+        (hallBounds.minX + hallBounds.maxX) / 2,
+        1.2,
+        (hallBounds.minZ + hallBounds.maxZ) / 2
+      ),
+    });
+    pmrem.dispose();
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.9;
+
+    const carModel = buildCarModel(renderer, settingsRef.current.livery);
+    liveryRef.current = carModel.setLivery;
     scene.add(carModel.root);
 
     const vrHud = createVrHud();
@@ -966,6 +691,12 @@ export default function TrackDriveSim({
       previousSide = side;
     };
 
+    // Development-only hook for inspecting the scene from the browser console.
+    const debug = { freeCamera: false };
+    if (process.env.NODE_ENV !== "production") {
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel };
+    }
+
     // Main loop ---------------------------------------------------------
     let lastTime: number | null = null;
     let hudTimer = 0;
@@ -1007,7 +738,7 @@ export default function TrackDriveSim({
       const lateralG = car.yawRate * car.forwardSpeed;
       carModel.root.rotation.x = THREE.MathUtils.clamp(lateralG * 0.004, -0.06, 0.06);
 
-      updateCamera(dt);
+      if (!debug.freeCamera) updateCamera(dt);
 
       audio?.update(car.forwardSpeed, SPEED_CLASSES[speedClassNow].maxSpeed, lastThrottle, car.slip, car.impact);
 
@@ -1072,7 +803,9 @@ export default function TrackDriveSim({
       audio?.dispose();
       audioRef.current = null;
       environment.dispose();
+      envTarget.dispose();
       carModel.dispose();
+      liveryRef.current = () => undefined;
       vrHud.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -1168,6 +901,18 @@ export default function TrackDriveSim({
             {(Object.keys(SPEED_CLASSES) as SpeedClass[]).map((key) => (
               <option key={key} value={key}>
                 🏎 {SPEED_CLASSES[key].label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={styles.select}
+            value={livery}
+            onChange={(event) => setLivery(event.target.value as LiveryId)}
+            aria-label="Car livery"
+          >
+            {(Object.keys(LIVERIES) as LiveryId[]).map((key) => (
+              <option key={key} value={key}>
+                🎨 {LIVERIES[key].label}
               </option>
             ))}
           </select>

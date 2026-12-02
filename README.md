@@ -51,6 +51,10 @@ designer. It opens the current layout in a three.js scene with a simulated 1/10
 touring car.
 
 - Code: `components/drive/` (`TrackDriveSim.tsx`, `carPhysics.ts`, `trackGeometry.ts`)
+- Graphics: `hallScene.ts` builds an indoor sports hall (blockwork walls, wooden
+  floor, lights, race carpet, foil-wrapped barrier pipes, rostrum) and
+  `carModel.ts` builds the touring car body with selectable liveries. All textures
+  are drawn in code, so nothing is downloaded
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
 - Lap timing uses the race-direction arrow as the start/finish line
 - Controls: keyboard (W/A/S/D or arrows, `R` reset, `Esc` exit), gamepads, and

@@ -1,0 +1,854 @@
+// The indoor venue for the driving simulator: a sports hall with blockwork
+// walls, a varnished wooden floor and overhead lighting, with dark race
+// carpet, foil-wrapped barrier pipes, rubber corner markers and a driver
+// rostrum. All textures are drawn procedurally, so nothing is downloaded.
+
+import * as THREE from "three";
+import {
+  rostrumPlacement,
+  MARKER_RADIUS,
+  OVAL_LOOP_RADIUS,
+  PIPE_RADIUS,
+  type BuiltTrack,
+  type RostrumSide,
+} from "./trackGeometry";
+
+/** Height of the rostrum deck above the floor (metres). */
+export const ROSTRUM_HEIGHT = 1.6;
+const HALL_HEIGHT = 7.5;
+
+type Keep = <T extends { dispose: () => void }>(item: T) => T;
+
+/* ------------------------------------------------------------------ */
+/* Procedural textures                                                 */
+/* ------------------------------------------------------------------ */
+
+function canvas(width: number, height: number) {
+  const element = document.createElement("canvas");
+  element.width = width;
+  element.height = height;
+  return { element, ctx: element.getContext("2d")! };
+}
+
+/** Seeded random so the hall looks the same every time. */
+function seededRandom(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function toTexture(element: HTMLCanvasElement, renderer: THREE.WebGLRenderer, colour = true) {
+  const texture = new THREE.CanvasTexture(element);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  if (colour) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return texture;
+}
+
+/** Draws a soft blob that wraps around the tile edges (for seamless noise). */
+function wrappedBlob(ctx: CanvasRenderingContext2D, size: number, x: number, y: number, r: number, colour: string) {
+  for (const ox of [-size, 0, size]) {
+    for (const oy of [-size, 0, size]) {
+      const cx = x + ox;
+      const cy = y + oy;
+      if (cx + r < 0 || cy + r < 0 || cx - r > size || cy - r > size) continue;
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      gradient.addColorStop(0, colour);
+      gradient.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+  }
+}
+
+function addPixelNoise(ctx: CanvasRenderingContext2D, size: number, amount: number, random: () => number) {
+  const image = ctx.getImageData(0, 0, size, size);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const n = (random() - 0.5) * amount;
+    image.data[i] += n;
+    image.data[i + 1] += n;
+    image.data[i + 2] += n;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+/** Dark needle-punch race carpet. One tile covers CARPET_TILE metres. */
+const CARPET_TILE = 3;
+function makeCarpetTextures(renderer: THREE.WebGLRenderer) {
+  const size = 1024;
+  const random = seededRandom(7);
+  const { element, ctx } = canvas(size, size);
+  ctx.fillStyle = "#2a2c30";
+  ctx.fillRect(0, 0, size, size);
+  // Large soft mottling (wear and pile direction).
+  for (let i = 0; i < 260; i += 1) {
+    const light = random() > 0.5;
+    wrappedBlob(
+      ctx,
+      size,
+      random() * size,
+      random() * size,
+      20 + random() * 120,
+      light ? "rgba(120,124,132,0.05)" : "rgba(0,0,0,0.08)"
+    );
+  }
+  // Fibre flecks.
+  for (let i = 0; i < 26000; i += 1) {
+    const x = random() * size;
+    const y = random() * size;
+    const shade = random();
+    ctx.fillStyle =
+      shade > 0.97 ? "rgba(170,172,178,0.5)" : shade > 0.5 ? "rgba(95,98,106,0.35)" : "rgba(10,10,12,0.4)";
+    const angle = random() * Math.PI;
+    const length = 1 + random() * 3;
+    ctx.fillRect(x, y, Math.cos(angle) * length + 1, Math.sin(angle) * length + 1);
+  }
+  addPixelNoise(ctx, size, 26, random);
+  const map = toTexture(element, renderer);
+
+  // Bump: fine fibre noise only.
+  const bump = canvas(256, 256);
+  const bumpImage = bump.ctx.createImageData(256, 256);
+  for (let i = 0; i < bumpImage.data.length; i += 4) {
+    const v = 110 + random() * 120;
+    bumpImage.data[i] = v;
+    bumpImage.data[i + 1] = v;
+    bumpImage.data[i + 2] = v;
+    bumpImage.data[i + 3] = 255;
+  }
+  bump.ctx.putImageData(bumpImage, 0, 0);
+  const bumpMap = toTexture(bump.element, renderer, false);
+  return { map, bumpMap };
+}
+
+/** Varnished maple sports floor. One tile covers FLOOR_TILE metres. */
+const FLOOR_TILE = 2;
+function makeFloorTexture(renderer: THREE.WebGLRenderer) {
+  const size = 1024;
+  const random = seededRandom(21);
+  const { element, ctx } = canvas(size, size);
+  const stripPx = size / (FLOOR_TILE / 0.065); // 65 mm strips
+  for (let row = 0; row * stripPx < size; row += 1) {
+    let x = -random() * 400;
+    while (x < size) {
+      const length = 280 + random() * 520;
+      const hue = 30 + random() * 8;
+      const light = 58 + random() * 12;
+      ctx.fillStyle = `hsl(${hue}, ${48 + random() * 12}%, ${light}%)`;
+      ctx.fillRect(x, row * stripPx, length, stripPx);
+      // Grain.
+      for (let g = 0; g < 14; g += 1) {
+        ctx.fillStyle = `rgba(120,70,20,${0.04 + random() * 0.08})`;
+        const gy = row * stripPx + random() * stripPx;
+        ctx.fillRect(x, gy, length, 0.6 + random() * 1.2);
+      }
+      // End joint.
+      ctx.fillStyle = "rgba(70,40,10,0.35)";
+      ctx.fillRect(x, row * stripPx, 1.5, stripPx);
+      x += length;
+    }
+    ctx.fillStyle = "rgba(70,40,10,0.25)";
+    ctx.fillRect(0, row * stripPx, size, 1);
+  }
+  addPixelNoise(ctx, size, 10, random);
+  return toTexture(element, renderer);
+}
+
+/** Painted concrete blockwork (440 × 215 mm blocks). One tile = 10 × 20 blocks. */
+const BLOCK_W = 0.44;
+const BLOCK_H = 0.215;
+function makeBlockTextures(renderer: THREE.WebGLRenderer) {
+  const width = 1024;
+  const height = 1024;
+  const random = seededRandom(5);
+  const { element, ctx } = canvas(width, height);
+  const bump = canvas(width, height);
+  ctx.fillStyle = "#a99877";
+  ctx.fillRect(0, 0, width, height);
+  bump.ctx.fillStyle = "#202020";
+  bump.ctx.fillRect(0, 0, width, height);
+  const bw = width / 10;
+  const bh = height / 20;
+  const mortar = 3;
+  for (let row = 0; row < 20; row += 1) {
+    const offset = row % 2 === 0 ? 0 : bw / 2;
+    for (let col = -1; col < 11; col += 1) {
+      const x = col * bw + offset;
+      const y = row * bh;
+      const l = 70 + random() * 5;
+      ctx.fillStyle = `hsl(${38 + random() * 4}, ${30 + random() * 6}%, ${l}%)`;
+      ctx.fillRect(x + mortar / 2, y + mortar / 2, bw - mortar, bh - mortar);
+      bump.ctx.fillStyle = "#d0d0d0";
+      bump.ctx.fillRect(x + mortar / 2, y + mortar / 2, bw - mortar, bh - mortar);
+      // Porous speckle.
+      for (let s = 0; s < 90; s += 1) {
+        ctx.fillStyle = random() > 0.5 ? "rgba(90,75,50,0.18)" : "rgba(255,250,235,0.18)";
+        ctx.fillRect(x + random() * bw, y + random() * bh, 1.5, 1.5);
+      }
+    }
+  }
+  addPixelNoise(ctx, width, 8, random);
+  addPixelNoise(bump.ctx, width, 40, random);
+  return { map: toTexture(element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
+}
+
+/** Crinkled aluminium tape wrapped around the foam barrier pipes. */
+function makeFoilTextures(renderer: THREE.WebGLRenderer) {
+  const size = 256;
+  const random = seededRandom(11);
+  const colour = canvas(size, size);
+  const bump = canvas(size, size);
+  colour.ctx.fillStyle = "#eceef0";
+  colour.ctx.fillRect(0, 0, size, size);
+  bump.ctx.fillStyle = "#808080";
+  bump.ctx.fillRect(0, 0, size, size);
+  // Crinkles: many small facets of slightly different brightness.
+  for (let i = 0; i < 1400; i += 1) {
+    const x = random() * size;
+    const y = random() * size;
+    const r = 3 + random() * 10;
+    const v = Math.floor(random() * 255);
+    bump.ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    bump.ctx.beginPath();
+    bump.ctx.moveTo(x, y);
+    for (let k = 0; k < 3; k += 1) bump.ctx.lineTo(x + (random() - 0.5) * r * 2, y + (random() - 0.5) * r * 2);
+    bump.ctx.fill();
+    const c = 215 + Math.floor(random() * 40);
+    colour.ctx.fillStyle = `rgba(${c},${c + 2},${c + 4},0.25)`;
+    colour.ctx.fillRect(x, y, r * 0.6, r * 0.6);
+  }
+  // Tape wraps: overlapping bands running diagonally around the pipe.
+  for (let i = -4; i < 12; i += 1) {
+    const y = i * 26;
+    bump.ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    bump.ctx.lineWidth = 2;
+    bump.ctx.beginPath();
+    bump.ctx.moveTo(0, y);
+    bump.ctx.lineTo(size, y + 40);
+    bump.ctx.stroke();
+    colour.ctx.strokeStyle = "rgba(120,124,130,0.35)";
+    colour.ctx.lineWidth = 1.2;
+    colour.ctx.beginPath();
+    colour.ctx.moveTo(0, y);
+    colour.ctx.lineTo(size, y + 40);
+    colour.ctx.stroke();
+  }
+  return { map: toTexture(colour.element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
+}
+
+function makeCheckerTexture() {
+  const { element, ctx } = canvas(64, 16);
+  for (let x = 0; x < 8; x += 1) {
+    for (let y = 0; y < 2; y += 1) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? "#f4f4f4" : "#111111";
+      ctx.fillRect(x * 8, y * 8, 8, 8);
+    }
+  }
+  const texture = new THREE.CanvasTexture(element);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.magFilter = THREE.NearestFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function makeBackboardTexture() {
+  const { element, ctx } = canvas(256, 150);
+  ctx.fillStyle = "#f7f7f5";
+  ctx.fillRect(0, 0, 256, 150);
+  ctx.strokeStyle = "#d9481c";
+  ctx.lineWidth = 7;
+  ctx.strokeRect(6, 6, 244, 138);
+  ctx.strokeRect(88, 64, 80, 62);
+  const texture = new THREE.CanvasTexture(element);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function makeBannerTexture(text: string) {
+  const { element, ctx } = canvas(1024, 128);
+  ctx.fillStyle = "#f4d21c";
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.strokeStyle = "#1a1a1a";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 1008, 112);
+  ctx.fillStyle = "#151515";
+  ctx.font = "bold 64px Arial, Helvetica, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 512, 68, 960);
+  const texture = new THREE.CanvasTexture(element);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function makeExitSignTexture() {
+  const { element, ctx } = canvas(128, 48);
+  ctx.fillStyle = "#16a34a";
+  ctx.fillRect(0, 0, 128, 48);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 26px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("EXIT", 70, 25);
+  ctx.fillRect(10, 20, 22, 8);
+  const texture = new THREE.CanvasTexture(element);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Scales a geometry's UVs so a shared tiling texture keeps a fixed real-world size. */
+function scaleUv(geometry: THREE.BufferGeometry, su: number, sv: number) {
+  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  uv.needsUpdate = true;
+  return geometry;
+}
+
+/* ------------------------------------------------------------------ */
+/* Building blocks                                                     */
+/* ------------------------------------------------------------------ */
+
+function box(
+  keep: Keep,
+  parent: THREE.Object3D,
+  material: THREE.Material,
+  size: [number, number, number],
+  position: [number, number, number],
+  options: { cast?: boolean; receive?: boolean; rotationY?: number } = {}
+) {
+  const mesh = new THREE.Mesh(keep(new THREE.BoxGeometry(...size)), material);
+  mesh.position.set(...position);
+  if (options.rotationY) mesh.rotation.y = options.rotationY;
+  mesh.castShadow = options.cast ?? false;
+  mesh.receiveShadow = options.receive ?? false;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A tube between two points. */
+function tube(
+  keep: Keep,
+  parent: THREE.Object3D,
+  material: THREE.Material,
+  radius: number,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  cast = false
+) {
+  const direction = new THREE.Vector3().subVectors(b, a);
+  const length = direction.length();
+  const mesh = new THREE.Mesh(keep(new THREE.CylinderGeometry(radius, radius, length, 10)), material);
+  mesh.position.copy(a).addScaledVector(direction, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.castShadow = cast;
+  parent.add(mesh);
+  return mesh;
+}
+
+export type HallBounds = { minX: number; maxX: number; minZ: number; maxZ: number; height: number };
+
+/* ------------------------------------------------------------------ */
+/* The venue                                                           */
+/* ------------------------------------------------------------------ */
+
+export function buildEnvironment(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  track: BuiltTrack,
+  trackLength: number,
+  trackWidth: number,
+  rostrumSide: RostrumSide,
+  bannerText: string
+) {
+  const disposables: Array<{ dispose: () => void }> = [];
+  const keep: Keep = (item) => {
+    disposables.push(item);
+    return item;
+  };
+  const random = seededRandom(99);
+  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth);
+
+  // Hall size: the track plus a run-off margin, always containing the rostrum.
+  const margin = 3.2;
+  const bounds: HallBounds = {
+    minX: Math.min(-margin, placement.x - 2.6),
+    maxX: Math.max(trackLength + margin, placement.x + 2.6),
+    minZ: Math.min(-margin, placement.y - 2.6),
+    maxZ: Math.max(trackWidth + margin, placement.y + 2.6),
+    height: HALL_HEIGHT,
+  };
+  const hallW = bounds.maxX - bounds.minX;
+  const hallD = bounds.maxZ - bounds.minZ;
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cz = (bounds.minZ + bounds.maxZ) / 2;
+  const hall = new THREE.Group();
+  scene.add(hall);
+
+  // Wooden sports floor -------------------------------------------------
+  const floorMap = keep(makeFloorTexture(renderer));
+  const floor = new THREE.Mesh(
+    keep(scaleUv(new THREE.PlaneGeometry(hallW, hallD), hallW / FLOOR_TILE, hallD / FLOOR_TILE)),
+    keep(new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.32, metalness: 0 }))
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(cx, -0.003, cz);
+  floor.receiveShadow = true;
+  hall.add(floor);
+
+  // Court markings on the wood (only the parts outside the carpet show).
+  const lineMaterials = [
+    keep(new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.4 })),
+    keep(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 })),
+    keep(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })),
+  ];
+  const courtRect = (inset: number, material: THREE.Material, y: number) => {
+    const x0 = bounds.minX + inset;
+    const x1 = bounds.maxX - inset;
+    const z0 = bounds.minZ + inset;
+    const z1 = bounds.maxZ - inset;
+    const w = 0.05;
+    const add = (sx: number, sz: number, px: number, pz: number) => {
+      const line = new THREE.Mesh(keep(new THREE.PlaneGeometry(sx, sz)), material);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(px, y, pz);
+      line.receiveShadow = true;
+      hall.add(line);
+    };
+    add(x1 - x0, w, (x0 + x1) / 2, z0);
+    add(x1 - x0, w, (x0 + x1) / 2, z1);
+    add(w, z1 - z0, x0, (z0 + z1) / 2);
+    add(w, z1 - z0, x1, (z0 + z1) / 2);
+  };
+  courtRect(0.9, lineMaterials[0], -0.002);
+  courtRect(1.6, lineMaterials[1], -0.0021);
+  courtRect(2.2, lineMaterials[2], -0.0022);
+
+  // Walls ---------------------------------------------------------------
+  const blocks = makeBlockTextures(renderer);
+  keep(blocks.map);
+  keep(blocks.bumpMap);
+  const wallMaterial = keep(
+    new THREE.MeshStandardMaterial({ map: blocks.map, bumpMap: blocks.bumpMap, bumpScale: 1.2, roughness: 0.85 })
+  );
+  const tileW = BLOCK_W * 10;
+  const tileH = BLOCK_H * 20;
+  const walls: Array<{ length: number; x: number; z: number; rot: number }> = [
+    { length: hallW, x: cx, z: bounds.minZ, rot: 0 },
+    { length: hallW, x: cx, z: bounds.maxZ, rot: Math.PI },
+    { length: hallD, x: bounds.minX, z: cz, rot: Math.PI / 2 },
+    { length: hallD, x: bounds.maxX, z: cz, rot: -Math.PI / 2 },
+  ];
+  const skirtingMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.7 }));
+  for (const wall of walls) {
+    const mesh = new THREE.Mesh(
+      keep(scaleUv(new THREE.PlaneGeometry(wall.length, HALL_HEIGHT), wall.length / tileW, HALL_HEIGHT / tileH)),
+      wallMaterial
+    );
+    mesh.position.set(wall.x, HALL_HEIGHT / 2, wall.z);
+    mesh.rotation.y = wall.rot;
+    mesh.receiveShadow = true;
+    hall.add(mesh);
+    const skirting = new THREE.Mesh(keep(new THREE.PlaneGeometry(wall.length, 0.12)), skirtingMaterial);
+    skirting.position.set(wall.x, 0.06, wall.z);
+    skirting.rotation.y = wall.rot;
+    skirting.translateZ(0.005);
+    hall.add(skirting);
+  }
+
+  // High windows along one long wall and an end wall.
+  const windowMaterial = keep(
+    new THREE.MeshStandardMaterial({ color: 0xdfe8f0, emissive: 0xe8f0f8, emissiveIntensity: 1.4, roughness: 0.2 })
+  );
+  const frameMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5b6168, roughness: 0.5, metalness: 0.4 }));
+  const windowCount = Math.max(2, Math.floor(hallW / 3.2));
+  for (let i = 0; i < windowCount; i += 1) {
+    const x = bounds.minX + (hallW * (i + 0.5)) / windowCount;
+    box(keep, hall, frameMaterial, [2.3, 1.5, 0.06], [x, 5.6, bounds.minZ + 0.03]);
+    box(keep, hall, windowMaterial, [2.1, 1.3, 0.02], [x, 5.6, bounds.minZ + 0.07]);
+    box(keep, hall, frameMaterial, [0.05, 1.3, 0.03], [x, 5.6, bounds.minZ + 0.085]);
+  }
+  box(keep, hall, frameMaterial, [0.06, 1.8, 4.6], [bounds.maxX - 0.03, 5.8, cz]);
+  box(keep, hall, windowMaterial, [0.02, 1.6, 4.4], [bounds.maxX - 0.07, 5.8, cz]);
+
+  // Ceiling, steel roof beams and light fittings ------------------------
+  const ceiling = new THREE.Mesh(
+    keep(new THREE.PlaneGeometry(hallW, hallD)),
+    // Lit by bounce light from the floor, which the scene doesn't simulate.
+    keep(new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.9, emissive: 0x9a9da2, emissiveIntensity: 0.55 }))
+  );
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(cx, HALL_HEIGHT, cz);
+  hall.add(ceiling);
+  const beamMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x6b7480, roughness: 0.6, metalness: 0.5 }));
+  const beamCount = Math.max(2, Math.round(hallW / 5));
+  for (let i = 0; i <= beamCount; i += 1) {
+    const x = bounds.minX + (hallW * i) / beamCount;
+    box(keep, hall, beamMaterial, [0.22, 0.55, hallD], [x, HALL_HEIGHT - 0.28, cz]);
+  }
+  const lampMaterial = keep(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 6 })
+  );
+  const lampHousing = keep(new THREE.MeshStandardMaterial({ color: 0x9aa1a8, roughness: 0.4, metalness: 0.6 }));
+  const lampsX = Math.max(2, Math.round(hallW / 4.5));
+  const lampsZ = Math.max(2, Math.round(hallD / 4.5));
+  for (let i = 0; i < lampsX; i += 1) {
+    for (let j = 0; j < lampsZ; j += 1) {
+      const x = bounds.minX + (hallW * (i + 0.5)) / lampsX;
+      const z = bounds.minZ + (hallD * (j + 0.5)) / lampsZ;
+      box(keep, hall, lampHousing, [0.7, 0.1, 0.7], [x, HALL_HEIGHT - 0.9, z]);
+      box(keep, hall, lampMaterial, [0.6, 0.02, 0.6], [x, HALL_HEIGHT - 0.96, z]);
+      tube(keep, hall, lampHousing, 0.01, new THREE.Vector3(x, HALL_HEIGHT - 0.85, z), new THREE.Vector3(x, HALL_HEIGHT - 0.3, z));
+    }
+  }
+
+  // Basketball backboards on the end walls -------------------------------
+  const backboardTexture = keep(makeBackboardTexture());
+  const backboardMaterial = keep(new THREE.MeshStandardMaterial({ map: backboardTexture, roughness: 0.3 }));
+  const rimMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xe0531f, roughness: 0.4, metalness: 0.5 }));
+  const netMaterial = keep(
+    new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.6 })
+  );
+  for (const [wallX, dir] of [
+    [bounds.minX, 1],
+    [bounds.maxX, -1],
+  ] as Array<[number, number]>) {
+    const group = new THREE.Group();
+    group.position.set(wallX, 0, cz);
+    group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // In the group's frame +z points into the hall.
+    box(keep, group, backboardMaterial, [1.8, 1.05, 0.03], [0, 3.45, 1.2]);
+    box(keep, group, beamMaterial, [0.08, 0.08, 1.2], [0.5, 3.6, 0.6]);
+    box(keep, group, beamMaterial, [0.08, 0.08, 1.2], [-0.5, 3.6, 0.6]);
+    const rim = new THREE.Mesh(keep(new THREE.TorusGeometry(0.23, 0.01, 8, 32)), rimMaterial);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 3.05, 1.2 + 0.25);
+    group.add(rim);
+    const net = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.23, 0.14, 0.4, 12, 3, true)), netMaterial);
+    net.position.set(0, 2.85, 1.45);
+    group.add(net);
+    hall.add(group);
+  }
+
+  // Fire doors and exit sign on one end wall.
+  const doorMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb3201c, roughness: 0.45 }));
+  const exitTexture = keep(makeExitSignTexture());
+  const exitMaterial = keep(
+    new THREE.MeshStandardMaterial({ map: exitTexture, emissive: 0xffffff, emissiveMap: exitTexture, emissiveIntensity: 1.2 })
+  );
+  const doorZ = bounds.minZ + Math.min(3, hallD * 0.2);
+  box(keep, hall, frameMaterial, [0.08, 2.25, 1.95], [bounds.minX + 0.04, 1.12, doorZ]);
+  box(keep, hall, doorMaterial, [0.05, 2.1, 0.88], [bounds.minX + 0.09, 1.05, doorZ - 0.45]);
+  box(keep, hall, doorMaterial, [0.05, 2.1, 0.88], [bounds.minX + 0.09, 1.05, doorZ + 0.45]);
+  box(keep, hall, exitMaterial, [0.04, 0.16, 0.42], [bounds.minX + 0.08, 2.5, doorZ]);
+
+  // Blue crash mats against the far long wall.
+  const matMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1d3f9e, roughness: 0.8 }));
+  for (let i = 0; i < 2; i += 1) {
+    box(keep, hall, matMaterial, [2, 1.2, 0.12], [bounds.maxX - 2.5 - i * 2.2, 0.6, bounds.maxZ - 0.07], {
+      receive: true,
+    });
+  }
+
+  // Pit tables along the long wall away from the rostrum.
+  const tableTop = keep(new THREE.MeshStandardMaterial({ color: 0xe7e7e2, roughness: 0.6 }));
+  const tableLeg = keep(new THREE.MeshStandardMaterial({ color: 0x4b5058, roughness: 0.4, metalness: 0.6 }));
+  const boxColours = [0xe11d48, 0x111827, 0x2563eb, 0xf59e0b, 0x16a34a, 0x9ca3af].map((c) =>
+    keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }))
+  );
+  const pitZ = rostrumSide === "top" ? bounds.maxZ - 0.6 : bounds.minZ + 0.6;
+  const pitFacing = rostrumSide === "top" ? -1 : 1;
+  const tables = Math.max(2, Math.floor((hallW - 4) / 2.2));
+  for (let i = 0; i < tables; i += 1) {
+    const x = bounds.minX + 2 + i * 2.2 + 1;
+    if (x > bounds.maxX - 2) break;
+    box(keep, hall, tableTop, [1.8, 0.04, 0.75], [x, 0.74, pitZ], { cast: true, receive: true });
+    for (const lx of [-0.8, 0.8]) {
+      for (const lz of [-0.3, 0.3]) box(keep, hall, tableLeg, [0.035, 0.72, 0.035], [x + lx, 0.36, pitZ + lz]);
+    }
+    // Pit boxes, chargers and a car on a stand.
+    for (let k = 0; k < 3; k += 1) {
+      const w = 0.25 + random() * 0.3;
+      const h = 0.08 + random() * 0.22;
+      box(
+        keep,
+        hall,
+        boxColours[Math.floor(random() * boxColours.length)],
+        [w, h, 0.3],
+        [x - 0.6 + k * 0.6, 0.76 + h / 2, pitZ - pitFacing * (0.1 - random() * 0.15)],
+        { cast: true }
+      );
+    }
+    // Chair.
+    box(keep, hall, tableLeg, [0.45, 0.04, 0.45], [x, 0.45, pitZ + pitFacing * 0.75], { cast: true });
+    box(keep, hall, tableLeg, [0.45, 0.45, 0.04], [x, 0.7, pitZ + pitFacing * 0.98]);
+  }
+
+  // Race carpet ----------------------------------------------------------
+  const carpetTextures = makeCarpetTextures(renderer);
+  keep(carpetTextures.map);
+  keep(carpetTextures.bumpMap);
+  const carpetW = trackLength + 0.9;
+  const carpetD = trackWidth + 0.9;
+  const carpetMaterial = keep(
+    new THREE.MeshPhysicalMaterial({
+      map: carpetTextures.map,
+      bumpMap: carpetTextures.bumpMap,
+      bumpScale: 0.6,
+      roughness: 0.92,
+      sheen: 0.6,
+      sheenRoughness: 0.7,
+      sheenColor: new THREE.Color(0x60656e),
+    })
+  );
+  const carpet = new THREE.Mesh(
+    keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
+    carpetMaterial
+  );
+  carpet.rotation.x = -Math.PI / 2;
+  carpet.position.set(trackLength / 2, 0, trackWidth / 2);
+  carpet.receiveShadow = true;
+  hall.add(carpet);
+  // Separate fine-scale bump repeat (the bump texture is a smaller tile).
+  carpetTextures.bumpMap.repeat.set(CARPET_TILE / 0.35, CARPET_TILE / 0.35);
+
+  // Taped carpet seams: the carpet comes in 2 m rolls running lengthways.
+  const tapeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5f636a, roughness: 0.7 }));
+  const tapeGeometry = keep(new THREE.PlaneGeometry(0.14, 0.045));
+  const tapePositions: Array<[number, number, number]> = [];
+  for (let z = 2; z < carpetD - 0.45; z += 2) {
+    for (let x = 0.3; x < carpetW - 0.6; x += 0.55 + random() * 0.5) {
+      tapePositions.push([x - 0.45, z - 0.45 + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
+    }
+  }
+  const tapes = new THREE.InstancedMesh(tapeGeometry, tapeMaterial, tapePositions.length);
+  const tmp = new THREE.Object3D();
+  tapePositions.forEach(([x, z, rot], i) => {
+    tmp.position.set(x, 0.0012, z);
+    tmp.rotation.set(-Math.PI / 2, 0, rot);
+    tmp.updateMatrix();
+    tapes.setMatrixAt(i, tmp.matrix);
+  });
+  tapes.receiveShadow = true;
+  hall.add(tapes);
+
+  // Low black edging boards around the carpet.
+  const boardMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.55 }));
+  const capMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.35, metalness: 0.7 }));
+  const o = 0.25;
+  const sides: Array<[number, number, number, number]> = [
+    [trackLength / 2, -o, trackLength + 2 * o, 0],
+    [trackLength / 2, trackWidth + o, trackLength + 2 * o, 0],
+    [-o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
+    [trackLength + o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
+  ];
+  for (const [x, z, len, rot] of sides) {
+    box(keep, hall, boardMaterial, [len, 0.18, 0.025], [x, 0.09, z], { rotationY: rot, cast: true, receive: true });
+    box(keep, hall, capMaterial, [len, 0.012, 0.035], [x, 0.186, z], { rotationY: rot });
+  }
+
+  // Barrier pipes ---------------------------------------------------------
+  const foil = makeFoilTextures(renderer);
+  keep(foil.map);
+  keep(foil.bumpMap);
+  const pipeMaterial = keep(
+    new THREE.MeshStandardMaterial({
+      map: foil.map,
+      bumpMap: foil.bumpMap,
+      bumpScale: 0.7,
+      color: 0xffffff,
+      metalness: 0.3,
+      roughness: 0.3,
+    })
+  );
+  const bandMaterial = keep(
+    new THREE.MeshStandardMaterial({ map: foil.map, color: 0xb7bcc2, metalness: 0.5, roughness: 0.5 })
+  );
+  const jointGeometry = keep(new THREE.SphereGeometry(PIPE_RADIUS, 20, 12));
+  const bandGeometry = keep(new THREE.CylinderGeometry(PIPE_RADIUS * 1.05, PIPE_RADIUS * 1.05, 0.05, 24));
+  const loopGeometry = keep(new THREE.TorusGeometry(OVAL_LOOP_RADIUS, PIPE_RADIUS, 14, 36));
+  const FOIL_TILE = 0.3;
+
+  for (const pipe of track.pipes) {
+    const dx = pipe.b.x - pipe.a.x;
+    const dz = pipe.b.y - pipe.a.y;
+    const length = Math.hypot(dx, dz);
+    if (length < 0.01) continue;
+    const angle = Math.atan2(dz, dx);
+
+    const holder = new THREE.Group();
+    holder.position.set((pipe.a.x + pipe.b.x) / 2, PIPE_RADIUS, (pipe.a.y + pipe.b.y) / 2);
+    holder.rotation.y = -angle;
+    hall.add(holder);
+
+    const geometry = keep(scaleUv(new THREE.CylinderGeometry(PIPE_RADIUS, PIPE_RADIUS, length, 24, 1), 1, length / FOIL_TILE));
+    const mesh = new THREE.Mesh(geometry, pipeMaterial);
+    mesh.rotation.z = Math.PI / 2; // lie along X
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    holder.add(mesh);
+
+    // Joining tape at the piece ends.
+    for (const end of pipe.oval ? [-1] : [-1, 1]) {
+      const band = new THREE.Mesh(bandGeometry, bandMaterial);
+      band.rotation.z = Math.PI / 2;
+      band.position.x = end * (length / 2 - 0.03);
+      band.castShadow = true;
+      holder.add(band);
+    }
+
+    for (const end of pipe.oval ? [pipe.a] : [pipe.a, pipe.b]) {
+      const joint = new THREE.Mesh(jointGeometry, pipeMaterial);
+      joint.position.set(end.x, PIPE_RADIUS, end.y);
+      joint.castShadow = true;
+      hall.add(joint);
+    }
+
+    if (pipe.oval) {
+      const loop = new THREE.Mesh(loopGeometry, pipeMaterial);
+      loop.rotation.x = Math.PI / 2;
+      loop.position.set(pipe.b.x, PIPE_RADIUS, pipe.b.y);
+      loop.castShadow = true;
+      loop.receiveShadow = true;
+      hall.add(loop);
+    }
+  }
+
+  // Rubber corner markers: flat bevelled discs.
+  const discProfile = [
+    new THREE.Vector2(0, 0),
+    new THREE.Vector2(MARKER_RADIUS, 0),
+    new THREE.Vector2(MARKER_RADIUS, 0.004),
+    new THREE.Vector2(MARKER_RADIUS - 0.008, 0.011),
+    new THREE.Vector2(MARKER_RADIUS * 0.3, 0.012),
+    new THREE.Vector2(MARKER_RADIUS * 0.22, 0.016),
+    new THREE.Vector2(0, 0.017),
+  ];
+  const markerGeometry = keep(new THREE.LatheGeometry(discProfile, 40));
+  const markerMaterials = {
+    yellow: keep(new THREE.MeshStandardMaterial({ color: 0xf2c218, roughness: 0.55 })),
+    red: keep(new THREE.MeshStandardMaterial({ color: 0xd9531e, roughness: 0.55 })),
+  };
+  for (const marker of track.markers) {
+    const mesh = new THREE.Mesh(markerGeometry, markerMaterials[marker.colour]);
+    mesh.position.set(marker.c.x, 0.0005, marker.c.y);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    hall.add(mesh);
+  }
+
+  // Start / finish line and a direction chevron --------------------------
+  if (track.startLine) {
+    const { a, b, dir, centre } = track.startLine;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const checker = keep(makeCheckerTexture());
+    checker.repeat.set(Math.max(1, len / 0.16), 1);
+    const line = new THREE.Mesh(
+      keep(new THREE.PlaneGeometry(len, 0.08)),
+      keep(new THREE.MeshStandardMaterial({ map: checker, roughness: 0.9 }))
+    );
+    line.rotation.x = -Math.PI / 2;
+    line.receiveShadow = true;
+    const holder = new THREE.Group();
+    holder.add(line);
+    holder.position.set((a.x + b.x) / 2, 0.002, (a.y + b.y) / 2);
+    holder.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+    hall.add(holder);
+
+    const shape = new THREE.Shape();
+    shape.moveTo(0.22, 0);
+    shape.lineTo(-0.05, 0.16);
+    shape.lineTo(0.02, 0);
+    shape.lineTo(-0.05, -0.16);
+    shape.closePath();
+    const chevron = new THREE.Mesh(
+      keep(new THREE.ShapeGeometry(shape)),
+      keep(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.9 }))
+    );
+    chevron.rotation.x = -Math.PI / 2;
+    const chevronHolder = new THREE.Group();
+    chevronHolder.add(chevron);
+    chevronHolder.position.set(centre.x + dir.x * 0.6, 0.002, centre.y + dir.y * 0.6);
+    chevronHolder.rotation.y = -Math.atan2(dir.y, dir.x);
+    hall.add(chevronHolder);
+  }
+
+  // Driver rostrum: aluminium staging with handrails and a club banner ----
+  const rostrum = new THREE.Group();
+  rostrum.position.set(placement.x, 0, placement.y);
+  rostrum.rotation.y = -placement.facing;
+  // Local frame: +x faces the track, z runs along the rostrum.
+  const aluminium = keep(new THREE.MeshStandardMaterial({ color: 0xc4c9cf, roughness: 0.35, metalness: 0.8 }));
+  const deckMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3d3f42, roughness: 0.9 }));
+  const span = placement.span;
+  box(keep, rostrum, deckMaterial, [1.3, 0.06, span], [0, ROSTRUM_HEIGHT - 0.03, 0], { cast: true, receive: true });
+  box(keep, rostrum, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, span / 2]);
+  box(keep, rostrum, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, -span / 2]);
+  const legs = Math.max(2, Math.round(span / 1.5) + 1);
+  for (let i = 0; i < legs; i += 1) {
+    const z = -span / 2 + 0.05 + ((span - 0.1) * i) / (legs - 1);
+    for (const x of [-0.6, 0.6]) {
+      tube(keep, rostrum, aluminium, 0.024, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, ROSTRUM_HEIGHT - 0.06, z), true);
+    }
+    // Cross bracing.
+    tube(keep, rostrum, aluminium, 0.012, new THREE.Vector3(-0.6, 0.15, z), new THREE.Vector3(0.6, ROSTRUM_HEIGHT - 0.15, z));
+  }
+  // Handrails (front and back) with posts.
+  const posts = Math.max(2, Math.round(span / 1.2) + 1);
+  for (const x of [0.62, -0.62]) {
+    for (const h of [0.5, 1.0]) {
+      tube(
+        keep,
+        rostrum,
+        aluminium,
+        0.02,
+        new THREE.Vector3(x, ROSTRUM_HEIGHT + h, -span / 2),
+        new THREE.Vector3(x, ROSTRUM_HEIGHT + h, span / 2)
+      );
+    }
+    for (let i = 0; i < posts; i += 1) {
+      const z = -span / 2 + (span * i) / (posts - 1);
+      tube(keep, rostrum, aluminium, 0.02, new THREE.Vector3(x, ROSTRUM_HEIGHT, z), new THREE.Vector3(x, ROSTRUM_HEIGHT + 1.0, z));
+    }
+  }
+  // Banner on the front rail.
+  const bannerTexture = keep(makeBannerTexture(bannerText));
+  const banner = new THREE.Mesh(
+    keep(new THREE.PlaneGeometry(Math.min(span * 0.6, 3.2), 0.42)),
+    keep(new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.7, side: THREE.DoubleSide }))
+  );
+  banner.position.set(0.645, ROSTRUM_HEIGHT + 0.72, 0);
+  banner.rotation.y = Math.PI / 2;
+  rostrum.add(banner);
+  // Steps at one end.
+  const stepCount = 8;
+  for (let i = 0; i < stepCount; i += 1) {
+    const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
+    box(keep, rostrum, deckMaterial, [0.9, 0.04, 0.26], [-0.1, h - 0.02, span / 2 + 0.2 + (stepCount - i) * 0.24], {
+      cast: true,
+    });
+  }
+  tube(
+    keep,
+    rostrum,
+    aluminium,
+    0.018,
+    new THREE.Vector3(0.36, 0.9, span / 2 + 0.2 + stepCount * 0.24),
+    new THREE.Vector3(0.36, ROSTRUM_HEIGHT + 0.9, span / 2 + 0.2)
+  );
+  hall.add(rostrum);
+
+  return {
+    rostrum: placement,
+    bounds,
+    dispose: () => {
+      disposables.forEach((item) => item.dispose());
+      tapes.dispose();
+    },
+  };
+}
