@@ -675,3 +675,23 @@ input.sheetInput::-webkit-inner-spin-button {
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
+.linkList {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.linkList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #aeb9c2;
+}
+.linkList li[data-status="connected"] span:last-child {
+  color: #6fe08a;
+}
+.linkList li[data-status="failed"] span:last-child {
+  color: #ff9b8f;
+}

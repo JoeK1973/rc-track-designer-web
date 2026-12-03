@@ -2,7 +2,7 @@
 // from their state packets), the shared race clock, and the lobby -> countdown
 // -> race -> results flow. The connection itself is lib/online/room.ts.
 
-import { RoomConnection, type RoomTrack } from "@/lib/online/room";
+import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
 import { LIVERIES, type LiveryId } from "./carModel";
 
 export type Player = { id: string; name: string; livery: LiveryId; index: number };
@@ -26,6 +26,8 @@ export type OnlineSnapshot = {
   laps: number;
   standings: Standing[];
   message: string;
+  /** Connection progress per link (guest: the host; host: each guest). */
+  links: Array<{ id: string; name: string; status: LinkStatus }>;
 };
 
 export type CarPose = {
@@ -84,6 +86,7 @@ export class OnlineRace {
       laps: 5,
       standings: [],
       message: "",
+      links: [],
     };
     if (connection.role === "host") {
       this.players.set(self.id, { ...self, index: connection.assignIndex(self.id) });
@@ -142,6 +145,19 @@ export class OnlineRace {
 
   handleError(message: string) {
     this.emit({ message });
+  }
+
+  private linkInfo = new Map<string, { name: string; status: LinkStatus }>();
+
+  handleStatus(peerId: string, status: LinkStatus, name?: string) {
+    const previous = this.linkInfo.get(peerId);
+    const label = name ?? previous?.name ?? (this.connection.role === "guest" ? "Host" : "A driver");
+    this.linkInfo.set(peerId, { name: label, status });
+    const patch: Partial<OnlineSnapshot> = {
+      links: [...this.linkInfo].map(([id, info]) => ({ id, ...info })),
+    };
+    if (status === "connected" && this.snapshot.message.startsWith("Couldn't")) patch.message = "";
+    this.emit(patch);
   }
 
   handleControl(fromId: string, raw: unknown) {

@@ -64,14 +64,23 @@ async function driverName(user: User) {
 /** Events for a connection whose race object is created once it exists. */
 function deferredEvents() {
   let race: OnlineRace | null = null;
+  // Statuses can arrive before the race object exists: replay them.
+  const early: Array<Parameters<NonNullable<ConnectionEvents["onStatus"]>>> = [];
   const events: ConnectionEvents = {
     onOpen: (id) => race?.handleOpen(id),
     onClose: (id) => race?.handleClose(id),
     onControl: (id, message) => race?.handleControl(id, message),
     onState: (id, packet) => race?.handleState(id, packet),
     onError: (message) => race?.handleError(message),
+    onStatus: (...args) => (race ? race.handleStatus(...args) : early.push(args)),
   };
-  return { events, attach: (next: OnlineRace) => (race = next) };
+  return {
+    events,
+    attach: (next: OnlineRace) => {
+      race = next;
+      for (const args of early.splice(0)) next.handleStatus(...args);
+    },
+  };
 }
 
 /** A small floating name label for another driver's car. */

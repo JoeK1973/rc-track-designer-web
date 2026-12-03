@@ -21,6 +21,14 @@ type Props = {
 
 const LAP_OPTIONS = [3, 5, 10, 15, 20];
 
+const LINK_LABELS = {
+  waiting: "waiting for the host to answer…",
+  answering: "answering…",
+  connecting: "connecting…",
+  connected: "connected ✓",
+  failed: "couldn't connect ✕",
+} as const;
+
 function formatRaceTime(seconds: number | null) {
   if (seconds === null || !Number.isFinite(seconds)) return "--";
   const minutes = Math.floor(seconds / 60);
@@ -119,7 +127,19 @@ export default function OnlinePanel({
                 {copied ? "Copied" : "Copy link"}
               </button>
             </div>
-            {!snapshot.connected && snapshot.role === "guest" && <p className={styles.modalHint}>Connecting to the host…</p>}
+            {snapshot.links.length > 0 && (
+              <ul className={styles.linkList}>
+                {snapshot.links.map((link) => (
+                  <li key={link.id} data-status={link.status}>
+                    <span>{link.name}</span>
+                    <span>{LINK_LABELS[link.status]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {snapshot.role === "host" && snapshot.links.length === 0 && (
+              <p className={styles.modalHint}>Waiting for someone to open the invite link…</p>
+            )}
 
             <h3 className={styles.onlineHeading}>Drivers ({snapshot.players.length})</h3>
             <ul className={styles.playerList}>

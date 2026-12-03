@@ -39,7 +39,26 @@ export type RoomInfo = { code: string; hostUid: string; hostName: string; track:
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  // Optional relay for networks that block direct links (set in Vercel's env).
+  ...(process.env.NEXT_PUBLIC_TURN_URL
+    ? [
+        {
+          urls: process.env.NEXT_PUBLIC_TURN_URL.split(","),
+          username: process.env.NEXT_PUBLIC_TURN_USERNAME ?? "",
+          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL ?? "",
+        },
+      ]
+    : []),
 ];
+/** Give up on a link that hasn't connected after this long. */
+const CONNECT_TIMEOUT_MS = 20000;
+
+/** Which kinds of route a description offers: host (local network), srflx (internet via STUN), relay (TURN). */
+function candidateKinds(sdp: string) {
+  const kinds = new Set<string>();
+  for (const match of sdp.matchAll(/a=candidate:\S+ \d+ \S+ \d+ \S+ \d+ typ (\w+)/g)) kinds.add(match[1]);
+  return [...kinds].sort().join("+") || "none";
+}
 /** Rooms are ignored (and may be reused) after this long. */
 const ROOM_LIFETIME_MS = 8 * 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -91,7 +110,11 @@ export type ConnectionEvents = {
   /** A car state packet; `fromId` is the car it describes (the host passes others' on). */
   onState: (fromId: string, packet: ArrayBuffer) => void;
   onError?: (message: string) => void;
+  /** How a link is getting on, for the panel: `name` is the guest's name when known. */
+  onStatus?: (peerId: string, status: LinkStatus, name?: string) => void;
 };
+
+export type LinkStatus = "waiting" | "answering" | "connecting" | "connected" | "failed";
 
 type Link = {
   peerId: string;
@@ -193,7 +216,12 @@ export class RoomConnection {
             if (typeof data.offer !== "string" || data.answer) continue;
             const existing = this.links.get(guestId);
             if (existing && existing.offerSdp === data.offer) continue;
-            void this.answerGuest(guestId, data.offer);
+            const name = typeof data.name === "string" ? data.name : "A driver";
+            this.events.onStatus?.(guestId, "answering", name);
+            this.answerGuest(guestId, data.offer).catch((error) => {
+              this.events.onStatus?.(guestId, "failed", name);
+              this.events.onError?.(`Couldn't answer ${name}: ${error instanceof Error ? error.message : String(error)}`);
+            });
           }
         },
         (error) => this.events.onError?.(error.message)
@@ -212,7 +240,10 @@ export class RoomConnection {
     await pc.setLocalDescription(await pc.createAnswer());
     await gathered(pc);
     if (this.closed || this.links.get(guestId) !== link) return;
-    await updateDoc(doc(db, "rooms", this.code, "peers", guestId), { answer: pc.localDescription?.sdp ?? "" });
+    const answer = pc.localDescription?.sdp ?? "";
+    console.info(`[room] answering ${guestId.slice(0, 6)}: guest offers ${candidateKinds(offerSdp)}, we offer ${candidateKinds(answer)}`);
+    await updateDoc(doc(db, "rooms", this.code, "peers", guestId), { answer });
+    this.events.onStatus?.(guestId, "connecting");
   }
 
   // --- guest -------------------------------------------------------------------
@@ -220,6 +251,11 @@ export class RoomConnection {
   private async connectToHost(name: string) {
     const room = await loadRoom(this.code);
     if (!room) throw new Error("That room doesn't exist or has closed.");
+    if (room.hostUid === this.selfId) {
+      throw new Error(
+        "You're signed in as this room's host. Each driver needs their own account: sign in with a different one to join."
+      );
+    }
     const hostId = room.hostUid;
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     const link: Link = { peerId: hostId, pc, state: null, ctl: null, offerSdp: "" };
@@ -231,13 +267,17 @@ export class RoomConnection {
     await gathered(pc);
     link.offerSdp = pc.localDescription?.sdp ?? "";
     const peerDoc = doc(db, "rooms", this.code, "peers", this.selfId);
+    console.info(`[room] joining ${this.code}: we offer ${candidateKinds(link.offerSdp)}`);
     await setDoc(peerDoc, { name, offer: link.offerSdp, answer: null, createdAt: serverTimestamp() });
+    this.events.onStatus?.(hostId, "waiting");
     this.unsubscribers.push(
       onSnapshot(
         peerDoc,
         (snapshot) => {
           const answer = snapshot.data()?.answer;
           if (typeof answer === "string" && answer && !pc.currentRemoteDescription) {
+            console.info(`[room] host answered, offering ${candidateKinds(answer)}`);
+            this.events.onStatus?.(hostId, "connecting");
             void pc.setRemoteDescription({ type: "answer", sdp: answer }).catch((error) =>
               this.events.onError?.(String(error))
             );
@@ -251,14 +291,36 @@ export class RoomConnection {
   // --- links -------------------------------------------------------------------
 
   private watchConnection(link: Link) {
+    const fail = (why: string) => {
+      if (this.closed || this.links.get(link.peerId) !== link) return;
+      console.warn(`[room] link to ${link.peerId.slice(0, 6)} failed: ${why}`);
+      this.events.onStatus?.(link.peerId, "failed");
+      this.events.onError?.(
+        "Couldn't make a direct connection between you (one of your networks is blocking it). " +
+          "Try both being on home Wi-Fi rather than mobile data or a work network."
+      );
+      this.dropLink(link.peerId);
+    };
+    // Only start the clock once there's something to connect to.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const armTimer = () => {
+      if (!timer) timer = setTimeout(() => fail("timed out"), CONNECT_TIMEOUT_MS);
+    };
+    if (this.role === "host") armTimer();
+    link.pc.onsignalingstatechange = () => {
+      if (link.pc.signalingState === "stable") armTimer();
+    };
+    link.pc.oniceconnectionstatechange = () => console.info(`[room] ice ${link.pc.iceConnectionState}`);
     link.pc.onconnectionstatechange = () => {
       const state = link.pc.connectionState;
-      if (state === "failed" || state === "closed") {
-        if (state === "failed") {
-          this.events.onError?.(
-            "Couldn't connect directly to that player (a strict network can block it). Try another network or Wi-Fi."
-          );
-        }
+      if (state === "connected") {
+        if (timer) clearTimeout(timer);
+        this.events.onStatus?.(link.peerId, "connected");
+      } else if (state === "failed") {
+        if (timer) clearTimeout(timer);
+        fail("ICE failed");
+      } else if (state === "closed") {
+        if (timer) clearTimeout(timer);
         if (this.links.get(link.peerId) === link) this.dropLink(link.peerId);
       }
     };
