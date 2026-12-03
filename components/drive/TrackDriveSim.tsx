@@ -519,22 +519,31 @@ export default function TrackDriveSim({
     }
 
     // Soft contact shadows on the floor and carpet from everything standing
-    // on them, baked once on the GPU.
-    try {
-      const b = environment.bounds;
-      const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
-      const occlusion = bakeGroundOcclusion(renderer, [environment.hall, board.group], groundBounds);
-      groundOcclusion = occlusion;
-      for (const mesh of environment.ground) {
-        setGroundUv1(mesh, groundBounds);
-        const material = mesh.material as THREE.MeshStandardMaterial;
-        material.aoMap = occlusion;
-        material.aoMapIntensity = 1;
-        material.needsUpdate = true;
+    // on them, baked on the GPU now and again once the detailed props load.
+    const bakeGround = () => {
+      try {
+        const b = environment.bounds;
+        const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
+        const occlusion = bakeGroundOcclusion(renderer, [environment.hall, board.group], groundBounds);
+        const previous = groundOcclusion;
+        groundOcclusion = occlusion;
+        for (const mesh of environment.ground) {
+          if (!mesh.geometry.getAttribute("uv1")) setGroundUv1(mesh, groundBounds);
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          material.aoMap = occlusion;
+          material.aoMapIntensity = 1;
+          material.needsUpdate = true;
+        }
+        (previous?.userData as { target?: THREE.WebGLRenderTarget } | undefined)?.target?.dispose();
+      } catch (error) {
+        console.warn("Ground lighting bake failed", error);
       }
-    } catch (error) {
-      console.warn("Ground lighting bake failed", error);
-    }
+    };
+    bakeGround();
+    let simClosed = false;
+    void environment.propsReady.then((loaded) => {
+      if (loaded && !simClosed) bakeGround();
+    });
 
     // Reflections and ambient light from the hall itself.
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1266,6 +1275,7 @@ export default function TrackDriveSim({
       liveryRef.current = () => undefined;
       vrHud.dispose();
       vrMenu.dispose();
+      simClosed = true;
       board.dispose();
       (groundOcclusion?.userData as { target?: THREE.WebGLRenderTarget } | undefined)?.target?.dispose();
       renderer.dispose();

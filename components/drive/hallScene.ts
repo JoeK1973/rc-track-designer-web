@@ -4,6 +4,7 @@
 // rostrum. All textures are drawn procedurally, so nothing is downloaded.
 
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   rostrumPlacement,
   MARKER_RADIUS,
@@ -679,12 +680,16 @@ export function buildEnvironment(
   const pitZ = rostrumSide === "top" ? bounds.maxZ - 0.6 : bounds.minZ + 0.6;
   const pitFacing = rostrumSide === "top" ? -1 : 1;
   const tables = Math.max(2, Math.floor((hallW - 4) / 2.2));
+  const pits = new THREE.Group();
+  hall.add(pits);
+  const pitSpots: number[] = [];
   for (let i = 0; i < tables; i += 1) {
     const x = bounds.minX + 2 + i * 2.2 + 1;
     if (x > bounds.maxX - 2) break;
-    box(keep, hall, tableTop, [1.8, 0.04, 0.75], [x, 0.74, pitZ], { cast: true, receive: true });
+    pitSpots.push(x);
+    box(keep, pits, tableTop, [1.8, 0.04, 0.75], [x, 0.74, pitZ], { cast: true, receive: true });
     for (const lx of [-0.8, 0.8]) {
-      for (const lz of [-0.3, 0.3]) box(keep, hall, tableLeg, [0.035, 0.72, 0.035], [x + lx, 0.36, pitZ + lz]);
+      for (const lz of [-0.3, 0.3]) box(keep, pits, tableLeg, [0.035, 0.72, 0.035], [x + lx, 0.36, pitZ + lz]);
     }
     // Pit boxes, chargers and a car on a stand.
     for (let k = 0; k < 3; k += 1) {
@@ -692,7 +697,7 @@ export function buildEnvironment(
       const h = 0.08 + random() * 0.22;
       box(
         keep,
-        hall,
+        pits,
         boxColours[Math.floor(random() * boxColours.length)],
         [w, h, 0.3],
         [x - 0.6 + k * 0.6, 0.76 + h / 2, pitZ - pitFacing * (0.1 - random() * 0.15)],
@@ -700,8 +705,8 @@ export function buildEnvironment(
       );
     }
     // Chair.
-    box(keep, hall, tableLeg, [0.45, 0.04, 0.45], [x, 0.45, pitZ + pitFacing * 0.75], { cast: true });
-    box(keep, hall, tableLeg, [0.45, 0.45, 0.04], [x, 0.7, pitZ + pitFacing * 0.98]);
+    box(keep, pits, tableLeg, [0.45, 0.04, 0.45], [x, 0.45, pitZ + pitFacing * 0.75], { cast: true });
+    box(keep, pits, tableLeg, [0.45, 0.45, 0.04], [x, 0.7, pitZ + pitFacing * 0.98]);
   }
 
   // Race carpet ----------------------------------------------------------
@@ -930,17 +935,19 @@ export function buildEnvironment(
   const aluminium = keep(new THREE.MeshStandardMaterial({ color: 0xc4c9cf, roughness: 0.35, metalness: 0.8 }));
   const deckMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3d3f42, roughness: 0.9 }));
   const span = placement.span;
-  box(keep, rostrum, deckMaterial, [1.3, 0.06, span], [0, ROSTRUM_HEIGHT - 0.03, 0], { cast: true, receive: true });
-  box(keep, rostrum, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, span / 2]);
-  box(keep, rostrum, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, -span / 2]);
+  const rostrumFrame = new THREE.Group();
+  rostrum.add(rostrumFrame);
+  box(keep, rostrumFrame, deckMaterial, [1.3, 0.06, span], [0, ROSTRUM_HEIGHT - 0.03, 0], { cast: true, receive: true });
+  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, span / 2]);
+  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, -span / 2]);
   const legs = Math.max(2, Math.round(span / 1.5) + 1);
   for (let i = 0; i < legs; i += 1) {
     const z = -span / 2 + 0.05 + ((span - 0.1) * i) / (legs - 1);
     for (const x of [-0.6, 0.6]) {
-      tube(keep, rostrum, aluminium, 0.024, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, ROSTRUM_HEIGHT - 0.06, z), true);
+      tube(keep, rostrumFrame, aluminium, 0.024, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, ROSTRUM_HEIGHT - 0.06, z), true);
     }
     // Cross bracing.
-    tube(keep, rostrum, aluminium, 0.012, new THREE.Vector3(-0.6, 0.15, z), new THREE.Vector3(0.6, ROSTRUM_HEIGHT - 0.15, z));
+    tube(keep, rostrumFrame, aluminium, 0.012, new THREE.Vector3(-0.6, 0.15, z), new THREE.Vector3(0.6, ROSTRUM_HEIGHT - 0.15, z));
   }
   // Handrails (front and back) with posts.
   const posts = Math.max(2, Math.round(span / 1.2) + 1);
@@ -948,7 +955,7 @@ export function buildEnvironment(
     for (const h of [0.5, 1.0]) {
       tube(
         keep,
-        rostrum,
+        rostrumFrame,
         aluminium,
         0.02,
         new THREE.Vector3(x, ROSTRUM_HEIGHT + h, -span / 2),
@@ -957,7 +964,7 @@ export function buildEnvironment(
     }
     for (let i = 0; i < posts; i += 1) {
       const z = -span / 2 + (span * i) / (posts - 1);
-      tube(keep, rostrum, aluminium, 0.02, new THREE.Vector3(x, ROSTRUM_HEIGHT, z), new THREE.Vector3(x, ROSTRUM_HEIGHT + 1.0, z));
+      tube(keep, rostrumFrame, aluminium, 0.02, new THREE.Vector3(x, ROSTRUM_HEIGHT, z), new THREE.Vector3(x, ROSTRUM_HEIGHT + 1.0, z));
     }
   }
   // Banner on the front rail.
@@ -981,13 +988,13 @@ export function buildEnvironment(
   const stepCount = Math.max(3, Math.round(ROSTRUM_HEIGHT / 0.2));
   for (let i = 0; i < stepCount; i += 1) {
     const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
-    box(keep, rostrum, deckMaterial, [0.9, 0.04, 0.26], [-0.1, h - 0.02, span / 2 + 0.2 + (stepCount - i) * 0.24], {
+    box(keep, rostrumFrame, deckMaterial, [0.9, 0.04, 0.26], [-0.1, h - 0.02, span / 2 + 0.2 + (stepCount - i) * 0.24], {
       cast: true,
     });
   }
   tube(
     keep,
-    rostrum,
+    rostrumFrame,
     aluminium,
     0.018,
     new THREE.Vector3(0.36, 0.9, span / 2 + 0.2 + stepCount * 0.24),
@@ -995,12 +1002,73 @@ export function buildEnvironment(
   );
   hall.add(rostrum);
 
+  // Detailed pit set-ups and rostrum staging modelled in Blender
+  // (tools/blender/build_props.py) replace the simple versions once loaded.
+  let disposed = false;
+  const propsReady = new Promise<boolean>((resolve) => {
+    new GLTFLoader().load(
+      "/models/props.glb",
+      (gltf) => {
+        if (disposed) return resolve(false);
+        gltf.scene.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          keep(mesh.geometry);
+          (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => {
+            keep(m);
+            // Fully metallic tubes mirror the dark carpet; real staging reads as silver.
+            if (m.name === "Aluminium" || m.name === "Steel") {
+              const metal = m as THREE.MeshStandardMaterial;
+              metal.metalness = 0.55;
+              metal.roughness = 0.38;
+            }
+          });
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+        });
+        const find = (name: string) => gltf.scene.getObjectByName(name);
+        const pitModels = [find("PitA"), find("PitB")].filter(Boolean) as THREE.Object3D[];
+        const bay = find("RostrumBay");
+        const steps = find("RostrumSteps");
+        if (pitModels.length) {
+          pits.clear();
+          pitSpots.forEach((x, i) => {
+            const pit = pitModels[i % pitModels.length].clone();
+            pit.position.set(x, 0, pitZ);
+            pit.rotation.set(0, pitFacing > 0 ? 0 : Math.PI, 0);
+            pits.add(pit);
+          });
+        }
+        if (bay && steps) {
+          rostrumFrame.clear();
+          const bayLength = 1.5;
+          const count = Math.max(1, Math.ceil(span / bayLength - 0.15));
+          for (let i = 0; i < count; i += 1) {
+            const section = bay.clone();
+            section.position.set(0, 0, -span / 2 + ((i + 0.5) * span) / count);
+            section.scale.set(1, 1, span / (count * bayLength));
+            rostrumFrame.add(section);
+          }
+          const stairs = steps.clone();
+          stairs.position.set(-0.1, 0, span / 2);
+          stairs.rotation.set(0, Math.PI, 0);
+          rostrumFrame.add(stairs);
+        }
+        resolve(true);
+      },
+      undefined,
+      () => resolve(false)
+    );
+  });
+
   return {
+    propsReady,
     rostrum: placement,
     bounds,
     hall,
     ground: [floor, carpet],
     dispose: () => {
+      disposed = true;
       disposables.forEach((item) => item.dispose());
       tapes.dispose();
     },
