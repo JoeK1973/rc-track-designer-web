@@ -81,7 +81,7 @@ function addPixelNoise(ctx: CanvasRenderingContext2D, size: number, amount: numb
 }
 
 /** Dark needle-punch race carpet. One tile covers CARPET_TILE metres. */
-const CARPET_TILE = 3;
+const CARPET_TILE = 2;
 function makeCarpetTextures(renderer: THREE.WebGLRenderer) {
   const size = 1024;
   const random = seededRandom(7);
@@ -321,6 +321,39 @@ function makeExitSignTexture() {
   return texture;
 }
 
+/** Loads a tiling texture from /public. */
+function loadTexture(renderer: THREE.WebGLRenderer, keep: Keep, path: string, colour: boolean) {
+  return new Promise<THREE.Texture>((resolve, reject) =>
+    new THREE.TextureLoader().load(
+      path,
+      (texture) => {
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        if (colour) texture.colorSpace = THREE.SRGBColorSpace;
+        resolve(keep(texture));
+      },
+      undefined,
+      reject
+    )
+  );
+}
+
+/** Multiplies an ambient-occlusion image into a colour image (both the same size). */
+function multiplyAo(colour: THREE.Texture, ao: THREE.Texture) {
+  const image = colour.image as HTMLImageElement;
+  const { element, ctx } = canvas(image.width, image.height);
+  ctx.drawImage(image, 0, 0);
+  ctx.globalCompositeOperation = "multiply";
+  ctx.drawImage(ao.image as HTMLImageElement, 0, 0);
+  const texture = new THREE.CanvasTexture(element);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = colour.anisotropy;
+  return texture;
+}
+
 /** Scales a geometry's UVs so a shared tiling texture keeps a fixed real-world size. */
 function scaleUv(geometry: THREE.BufferGeometry, su: number, sv: number) {
   const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
@@ -498,6 +531,19 @@ export function buildEnvironment(
       aoMapIntensity: 1,
     })
   );
+  void Promise.all([
+    loadTexture(renderer, keep, "/textures/wall/wall_diff.jpg", true),
+    loadTexture(renderer, keep, "/textures/wall/wall_ao.jpg", false),
+    loadTexture(renderer, keep, "/textures/wall/wall_nor_gl.jpg", false),
+  ])
+    .then(([colour, ao, normal]) => {
+      wallMaterial.map = keep(multiplyAo(colour, ao));
+      wallMaterial.normalMap = normal;
+      wallMaterial.bumpMap = null;
+      wallMaterial.color.setRGB(1.3, 1.27, 1.2); // lighter, warmer paint
+      wallMaterial.needsUpdate = true;
+    })
+    .catch(() => undefined);
   const tileW = BLOCK_W * 10;
   const tileH = BLOCK_H * 20;
   const walls: Array<{ length: number; x: number; z: number; rot: number }> = [
@@ -682,8 +728,19 @@ export function buildEnvironment(
   carpet.position.set(trackLength / 2, 0, trackWidth / 2);
   carpet.receiveShadow = true;
   hall.add(carpet);
-  // Separate fine-scale bump repeat (the bump texture is a smaller tile).
-  carpetTextures.bumpMap.repeat.set(CARPET_TILE / 0.35, CARPET_TILE / 0.35);
+  void Promise.all([
+    loadTexture(renderer, keep, "/textures/carpet/carpet_diff.jpg", true),
+    loadTexture(renderer, keep, "/textures/carpet/carpet_nor_gl.jpg", false),
+  ])
+    .then(([colour, normal]) => {
+      carpetMaterial.map = colour;
+      carpetMaterial.normalMap = normal;
+      carpetMaterial.normalScale.set(0.8, 0.8);
+      carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
+      carpetMaterial.bumpMap = null;
+      carpetMaterial.needsUpdate = true;
+    })
+    .catch(() => undefined);
 
   // Taped carpet seams: the carpet comes in 2 m rolls running lengthways.
   const tapeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5f636a, roughness: 0.7 }));
@@ -737,6 +794,25 @@ export function buildEnvironment(
   const bandMaterial = keep(
     new THREE.MeshStandardMaterial({ map: foil.map, color: 0xb7bcc2, metalness: 0.5, roughness: 0.5 })
   );
+  void Promise.all([
+    loadTexture(renderer, keep, "/textures/foil/foil_diff.jpg", true),
+    loadTexture(renderer, keep, "/textures/foil/foil_nor_gl.jpg", false),
+    loadTexture(renderer, keep, "/textures/foil/foil_rough.jpg", false),
+  ])
+    .then(([colour, normal, rough]) => {
+      pipeMaterial.map = colour;
+      pipeMaterial.normalMap = normal;
+      pipeMaterial.roughnessMap = rough;
+      pipeMaterial.roughness = 1;
+      pipeMaterial.metalness = 0.3;
+      pipeMaterial.color.setScalar(1.25);
+      pipeMaterial.bumpMap = null;
+      pipeMaterial.needsUpdate = true;
+      bandMaterial.map = colour;
+      bandMaterial.normalMap = normal;
+      bandMaterial.needsUpdate = true;
+    })
+    .catch(() => undefined);
   const jointGeometry = keep(new THREE.SphereGeometry(PIPE_RADIUS, 20, 12));
   const bandGeometry = keep(new THREE.CylinderGeometry(PIPE_RADIUS * 1.05, PIPE_RADIUS * 1.05, 0.05, 24));
   const loopGeometry = keep(new THREE.TorusGeometry(OVAL_LOOP_RADIUS, PIPE_RADIUS, 14, 36));
