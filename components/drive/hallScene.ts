@@ -358,7 +358,9 @@ function beamGeometry(length: number) {
     });
   }
   const n = section.length;
-  for (let i = 0; i < n - 1; i += 1) indices.push(i, i + 1, n + i, n + i, i + 1, n + i + 1);
+  // Wound so the faces point outwards (inward-facing sides showed the beam's
+  // base, which then fought with the carpet and flickered).
+  for (let i = 0; i < n - 1; i += 1) indices.push(i, n + i, i + 1, i + 1, n + i, n + i + 1);
   // End caps.
   for (const [end, flip] of [[-1, true], [1, false]] as Array<[number, boolean]>) {
     const start = positions.length / 3;
