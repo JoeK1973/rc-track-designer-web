@@ -3,6 +3,7 @@
 // Local frame: +x forward, +y up, +z to the car's right.
 
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR } from "./carPhysics";
 
 export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst";
@@ -543,6 +544,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   };
 
   // Chassis plate, front splitter and body posts.
+  const firstExtra = root.children.length;
   const carbon = keep(new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.45, metalness: 0.3 }));
   add(new THREE.BoxGeometry(0.37, 0.0032, 0.165), carbon, [0, 0.006, 0]);
   add(new THREE.BoxGeometry(0.035, 0.0025, 0.17), carbon, [0.205, 0.011, 0]);
@@ -556,6 +558,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       add(new THREE.TorusGeometry(0.0035, 0.0008, 6, 12), postMaterial, [x, top - 0.004, z], [Math.PI / 2, 0, 0]);
     }
   }
+
+  const proceduralExtras = root.children.slice(firstExtra);
 
   // Clear Lexan rear wing.
   const wingMaterial = keep(
@@ -596,6 +600,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
 
   const frontPivots: THREE.Group[] = [];
   const spinners: THREE.Group[] = [];
+  const wheelGroups: THREE.Group[] = [];
   for (const [x, z, front] of [
     [CAR.a, WHEEL_TRACK, true],
     [CAR.a, -WHEEL_TRACK, true],
@@ -618,6 +623,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       wheel.add(mesh);
     }
     spinner.add(wheel);
+    wheelGroups.push(wheel);
     pivot.add(spinner);
     root.add(pivot);
     spinners.push(spinner);
@@ -637,11 +643,72 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   shadow.renderOrder = 1;
   root.add(shadow);
 
+  // The detailed Blender model (tools/blender/build_car.py) replaces the
+  // code-built body, wing, chassis and wheels once it has loaded. The body
+  // keeps the livery material (same UV layout); baked shading comes in as
+  // vertex colours.
+  let disposed = false;
+  new GLTFLoader().load(
+    "/models/car.glb",
+    (gltf) => {
+      if (disposed) {
+        gltf.scene.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (mesh.isMesh) mesh.geometry.dispose();
+        });
+        return;
+      }
+      const model = gltf.scene;
+      model.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        keep(mesh.geometry);
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        materials.forEach((material) => keep(material));
+        mesh.castShadow = true;
+      });
+      const find = (name: string) => model.getObjectByName(name);
+      const modelBody = find("Body") as THREE.Mesh | undefined;
+      const modelWing = find("Wing");
+      const modelChassis = find("Chassis");
+      const modelWheel = find("Wheel");
+      if (!modelBody || !modelWing || !modelChassis || !modelWheel) return;
+
+      bodyMaterial.vertexColors = true;
+      bodyMaterial.side = THREE.FrontSide;
+      bodyMaterial.needsUpdate = true;
+      modelBody.material = bodyMaterial;
+      modelWing.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.material = wingMaterial;
+        mesh.castShadow = false;
+        mesh.renderOrder = 2;
+      });
+
+      body.visible = false;
+      wing.visible = false;
+      for (const extra of proceduralExtras) extra.visible = false;
+      root.add(modelBody, modelWing, modelChassis);
+
+      modelWheel.position.set(0, 0, 0);
+      for (const group of wheelGroups) {
+        for (const child of [...group.children]) group.remove(child);
+        group.add(modelWheel.clone());
+      }
+    },
+    undefined,
+    () => undefined // keep the code-built car if the model can't load
+  );
+
   return {
     root,
     frontPivots,
     spinners,
     setLivery,
-    dispose: () => disposables.forEach((item) => item.dispose()),
+    dispose: () => {
+      disposed = true;
+      disposables.forEach((item) => item.dispose());
+    },
   };
 }
