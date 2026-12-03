@@ -34,20 +34,21 @@ WHEEL_TRACK = 0.082
 ARCHES = [CAR_A, -CAR_B]
 
 KEYS = [
-    (-0.206, 0.07, 0.072, 0.086, 0.07),
-    (-0.198, 0.083, 0.086, 0.092, 0.078),
-    (-0.17, 0.087, 0.09, 0.095, 0.08),
-    (-0.135, 0.088, 0.093, 0.095, 0.074),
-    (-0.1, 0.089, 0.108, 0.095, 0.066),
-    (-0.065, 0.089, 0.121, 0.095, 0.06),
-    (-0.02, 0.089, 0.124, 0.095, 0.06),
-    (0.01, 0.088, 0.119, 0.095, 0.062),
-    (0.055, 0.087, 0.1, 0.095, 0.066),
-    (0.1, 0.086, 0.083, 0.095, 0.07),
-    (0.15, 0.083, 0.073, 0.095, 0.07),
-    (0.185, 0.073, 0.063, 0.094, 0.068),
-    (0.203, 0.058, 0.053, 0.089, 0.064),
-    (0.213, 0.042, 0.04, 0.08, 0.056),
+    (-0.208, 0.066, 0.068, 0.084, 0.068),
+    (-0.199, 0.079, 0.081, 0.091, 0.074),
+    (-0.18, 0.083, 0.085, 0.093, 0.072),
+    (-0.15, 0.085, 0.09, 0.093, 0.066),
+    (-0.105, 0.085, 0.103, 0.092, 0.058),
+    (-0.06, 0.084, 0.113, 0.091, 0.051),
+    (-0.025, 0.083, 0.116, 0.091, 0.049),
+    (0.005, 0.082, 0.113, 0.091, 0.05),
+    (0.035, 0.08, 0.102, 0.091, 0.054),
+    (0.065, 0.078, 0.086, 0.092, 0.06),
+    (0.1, 0.076, 0.071, 0.093, 0.065),
+    (0.14, 0.074, 0.063, 0.094, 0.065),
+    (0.17, 0.067, 0.057, 0.094, 0.065),
+    (0.195, 0.053, 0.047, 0.09, 0.061),
+    (0.212, 0.033, 0.031, 0.082, 0.055),
 ]
 X0 = KEYS[0][0]
 X1 = KEYS[-1][0]
@@ -77,21 +78,21 @@ def station_at(x):
     f = [catmull(k0[j], k1[j], k2[j], k3[j], t) for j in range(5)]
     flare = 0.0
     for ax in ARCHES:
-        d = abs(x - ax) / 0.065
+        d = abs(x - ax) / 0.07
         if d < 1:
             flare = max(flare, 0.5 + 0.5 * math.cos(d * math.pi))
-    return {"ys": f[1], "yr": f[2], "wb": f[3] + flare * 0.0035, "wr": f[4]}
+    return {"ys": f[1], "yr": f[2], "wb": f[3] + flare * 0.0055, "wr": f[4]}
 
 
 def bottom_at(x):
-    y = 0.017
+    y = 0.013
     if x > 0.19:
         y -= ((x - 0.19) / (X1 - 0.19)) * 0.004
-    arch_r = 0.043
+    arch_r = 0.04
     for ax in ARCHES:
         dx = x - ax
         if abs(dx) < arch_r:
-            y = max(y, 0.026 + math.sqrt(arch_r * arch_r - dx * dx))
+            y = max(y, 0.028 + math.sqrt(arch_r * arch_r - dx * dx))
     return y
 
 
@@ -101,8 +102,8 @@ def section(x, side_n, top_n):
     side = []
     for i in range(side_n + 1):
         t = i / side_n
-        p0 = (s["wb"] - 0.004, yb)
-        c = (s["wb"] + 0.0015, (yb + s["ys"]) / 2)
+        p0 = (s["wb"] - 0.009, yb)
+        c = (s["wb"] + 0.002, yb + (s["ys"] - yb) * 0.62)
         p1 = (s["wb"], s["ys"])
         u = 1 - t
         side.append((u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1], t))
@@ -381,10 +382,25 @@ def build_wing():
         mod = obj.modifiers.new("Solidify", "SOLIDIFY")
         mod.thickness = 0.0012
         parts.append(obj)
+    # Two stands from the boot up to the wing (black plastic).
+    stand_mat = principled("WingStand", (0.03, 0.03, 0.035), 0.5)
+    for side in (-1, 1):
+        stand = bpy.data.meshes.new("Stand")
+        bm = bmesh.new()
+        outline = [(0.012, -0.036), (-0.004, -0.036), (-0.008, 0.0), (0.006, 0.002)]
+        verts = [bm.verts.new(sim(x, y, side * 0.045)) for x, y in outline]
+        bm.faces.new(verts)
+        bm.to_mesh(stand)
+        bm.free()
+        obj = link(bpy.data.objects.new("Stand", stand))
+        obj.data.materials.append(stand_mat)
+        mod = obj.modifiers.new("Solidify", "SOLIDIFY")
+        mod.thickness = 0.003
+        parts.append(obj)
     wing = join("Wing", parts)
-    # Mount on the boot lip, trailing edge up.
-    wing.location = sim(-0.192, 0.106, 0)
-    wing.rotation_euler = (0, 0.14, 0)
+    # Up on its stands at roof height, trailing edge up, overhanging the tail.
+    wing.location = sim(-0.2, 0.128, 0)
+    wing.rotation_euler = (0, 0.12, 0)
     bpy.ops.object.select_all(action="DESELECT")
     wing.select_set(True)
     bpy.context.view_layer.objects.active = wing
@@ -424,7 +440,7 @@ def build_chassis():
             parts.append(spring("Spring", 0.0068, 0.0007, mid, bottom, 6, spring_mat))
             parts.append(cylinder("Axle", 0.0022, (axle_x, WHEEL_RADIUS, z_hub), (axle_x, WHEEL_RADIUS, side * WHEEL_TRACK), alu, vertices=10))
     # Body posts with clips.
-    for x, top_y in ((0.142, 0.09), (-0.158, 0.1)):
+    for x, top_y in ((0.142, 0.076), (-0.158, 0.096)):
         for side in (-1, 1):
             parts.append(cylinder("Post", 0.0026, (x, 0.01, side * 0.026), (x, top_y, side * 0.026), black, vertices=10))
             bpy.ops.mesh.primitive_torus_add(major_radius=0.0036, minor_radius=0.0008, location=sim(x, top_y - 0.004, side * 0.026))

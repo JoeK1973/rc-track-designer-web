@@ -37,20 +37,21 @@ type Station = { x: number; ys: number; yr: number; wb: number; wr: number };
 // Side profile keyframes (metres): shoulder height ys, centreline top yr,
 // body half-width wb and half-width of the top surface wr.
 const KEYS: Station[] = [
-  { x: -0.206, ys: 0.07, yr: 0.072, wb: 0.086, wr: 0.07 },
-  { x: -0.198, ys: 0.083, yr: 0.086, wb: 0.092, wr: 0.078 },
-  { x: -0.17, ys: 0.087, yr: 0.09, wb: 0.095, wr: 0.08 },
-  { x: -0.135, ys: 0.088, yr: 0.093, wb: 0.095, wr: 0.074 },
-  { x: -0.1, ys: 0.089, yr: 0.108, wb: 0.095, wr: 0.066 },
-  { x: -0.065, ys: 0.089, yr: 0.121, wb: 0.095, wr: 0.06 },
-  { x: -0.02, ys: 0.089, yr: 0.124, wb: 0.095, wr: 0.06 },
-  { x: 0.01, ys: 0.088, yr: 0.119, wb: 0.095, wr: 0.062 },
-  { x: 0.055, ys: 0.087, yr: 0.1, wb: 0.095, wr: 0.066 },
-  { x: 0.1, ys: 0.086, yr: 0.083, wb: 0.095, wr: 0.07 },
-  { x: 0.15, ys: 0.083, yr: 0.073, wb: 0.095, wr: 0.07 },
-  { x: 0.185, ys: 0.073, yr: 0.063, wb: 0.094, wr: 0.068 },
-  { x: 0.203, ys: 0.058, yr: 0.053, wb: 0.089, wr: 0.064 },
-  { x: 0.213, ys: 0.042, yr: 0.04, wb: 0.08, wr: 0.056 },
+  { x: -0.208, ys: 0.066, yr: 0.068, wb: 0.084, wr: 0.068 },
+  { x: -0.199, ys: 0.079, yr: 0.081, wb: 0.091, wr: 0.074 },
+  { x: -0.18, ys: 0.083, yr: 0.085, wb: 0.093, wr: 0.072 },
+  { x: -0.15, ys: 0.085, yr: 0.09, wb: 0.093, wr: 0.066 },
+  { x: -0.105, ys: 0.085, yr: 0.103, wb: 0.092, wr: 0.058 },
+  { x: -0.06, ys: 0.084, yr: 0.113, wb: 0.091, wr: 0.051 },
+  { x: -0.025, ys: 0.083, yr: 0.116, wb: 0.091, wr: 0.049 },
+  { x: 0.005, ys: 0.082, yr: 0.113, wb: 0.091, wr: 0.05 },
+  { x: 0.035, ys: 0.08, yr: 0.102, wb: 0.091, wr: 0.054 },
+  { x: 0.065, ys: 0.078, yr: 0.086, wb: 0.092, wr: 0.06 },
+  { x: 0.1, ys: 0.076, yr: 0.071, wb: 0.093, wr: 0.065 },
+  { x: 0.14, ys: 0.074, yr: 0.063, wb: 0.094, wr: 0.065 },
+  { x: 0.17, ys: 0.067, yr: 0.057, wb: 0.094, wr: 0.065 },
+  { x: 0.195, ys: 0.053, yr: 0.047, wb: 0.09, wr: 0.061 },
+  { x: 0.212, ys: 0.033, yr: 0.031, wb: 0.082, wr: 0.055 },
 ];
 const X0 = KEYS[0].x;
 const X1 = KEYS[KEYS.length - 1].x;
@@ -76,20 +77,20 @@ function stationAt(x: number): Station {
   // Fender flares over the wheels.
   let flare = 0;
   for (const ax of ARCHES) {
-    const d = Math.abs(x - ax) / 0.065;
+    const d = Math.abs(x - ax) / 0.07;
     if (d < 1) flare = Math.max(flare, 0.5 + 0.5 * Math.cos(d * Math.PI));
   }
-  return { x, ys: f("ys"), yr: f("yr"), wb: f("wb") + flare * 0.0035, wr: f("wr") };
+  return { x, ys: f("ys"), yr: f("yr"), wb: f("wb") + flare * 0.0055, wr: f("wr") };
 }
 
 /** Bottom edge of the body side, with the wheel arches cut out. */
 function bottomAt(x: number) {
-  let y = 0.017;
+  let y = 0.013;
   if (x > 0.19) y -= ((x - 0.19) / (X1 - 0.19)) * 0.004; // front splitter lip
-  const archR = 0.043;
+  const archR = 0.04;
   for (const ax of ARCHES) {
     const dx = x - ax;
-    if (Math.abs(dx) < archR) y = Math.max(y, 0.026 + Math.sqrt(archR * archR - dx * dx));
+    if (Math.abs(dx) < archR) y = Math.max(y, 0.028 + Math.sqrt(archR * archR - dx * dx));
   }
   return y;
 }
@@ -105,8 +106,8 @@ function sectionPoints(x: number) {
   for (let i = 0; i <= SIDE_SEGMENTS; i += 1) {
     const t = i / SIDE_SEGMENTS;
     // Quadratic: slight tuck-under at the sill, bulging out to the shoulder.
-    const p0: [number, number] = [s.wb - 0.004, yb];
-    const c: [number, number] = [s.wb + 0.0015, (yb + s.ys) / 2];
+    const p0: [number, number] = [s.wb - 0.009, yb];
+    const c: [number, number] = [s.wb + 0.002, yb + (s.ys - yb) * 0.62];
     const p1: [number, number] = [s.wb, s.ys];
     const u = 1 - t;
     side.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]]);
@@ -281,10 +282,10 @@ function paintHalf(ctx: CanvasRenderingContext2D, livery: Livery) {
   poly(
     ctx,
     [
-      [px(-0.07), topRow(0.6)],
-      [px(0.006), topRow(0.6)],
-      [px(0.006), topRow(1) + 4],
-      [px(-0.07), topRow(1) + 4],
+      [px(-0.06), topRow(0.6)],
+      [px(0.0), topRow(0.6)],
+      [px(0.0), topRow(1) + 4],
+      [px(-0.06), topRow(1) + 4],
     ],
     livery.roof
   );
@@ -298,44 +299,44 @@ function paintHalf(ctx: CanvasRenderingContext2D, livery: Livery) {
   poly(
     ctx,
     [
-      [px(-0.112), topRow(0.13)],
-      [px(0.074), topRow(0.13)],
-      [px(0.03), topRow(0.4)],
-      [px(0.008), topRow(0.56)],
-      [px(-0.075), topRow(0.56)],
-      [px(-0.1), topRow(0.4)],
+      [px(-0.135), topRow(0.14)],
+      [px(0.06), topRow(0.14)],
+      [px(0.03), topRow(0.38)],
+      [px(0.0), topRow(0.56)],
+      [px(-0.06), topRow(0.56)],
+      [px(-0.112), topRow(0.36)],
     ],
     "#0e141b"
   );
   ctx.fillStyle = livery.base;
-  ctx.fillRect(px(-0.03), topRow(0.1), px(-0.022) - px(-0.03), topRow(0.6) - topRow(0.1));
+  ctx.fillRect(px(-0.045), topRow(0.1), px(-0.037) - px(-0.045), topRow(0.6) - topRow(0.1));
   // Windscreen.
   poly(
     ctx,
     [
-      [px(0.094), topRow(0.38)],
-      [px(0.094), topRow(1) + 4],
-      [px(0.01), topRow(1) + 4],
-      [px(0.012), topRow(0.66)],
-      [px(0.04), topRow(0.5)],
+      [px(0.064), topRow(0.36)],
+      [px(0.064), topRow(1) + 4],
+      [px(0.002), topRow(1) + 4],
+      [px(0.004), topRow(0.64)],
+      [px(0.03), topRow(0.48)],
     ],
     "#0e141b"
   );
   ctx.fillStyle = glass;
   ctx.globalAlpha = 0.6;
-  ctx.fillRect(px(0.03), topRow(0.55), px(0.09) - px(0.03), topRow(1) - topRow(0.55));
+  ctx.fillRect(px(0.012), topRow(0.55), px(0.06) - px(0.012), topRow(1) - topRow(0.55));
   ctx.globalAlpha = 1;
   // Sun strip across the top of the windscreen.
   ctx.fillStyle = "#101010";
-  ctx.fillRect(px(0.008), topRow(0.62), px(0.024) - px(0.008), topRow(1) + 4 - topRow(0.62));
+  ctx.fillRect(px(0.0), topRow(0.62), px(0.014) - px(0.0), topRow(1) + 4 - topRow(0.62));
   // Rear window.
   poly(
     ctx,
     [
-      [px(-0.122), topRow(0.45)],
-      [px(-0.075), topRow(0.62)],
-      [px(-0.075), topRow(1) + 4],
-      [px(-0.125), topRow(1) + 4],
+      [px(-0.148), topRow(0.42)],
+      [px(-0.062), topRow(0.6)],
+      [px(-0.062), topRow(1) + 4],
+      [px(-0.15), topRow(1) + 4],
     ],
     "#0e141b"
   );
@@ -550,8 +551,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   add(new THREE.BoxGeometry(0.035, 0.0025, 0.17), carbon, [0.205, 0.011, 0]);
   const postMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: 0.5 }));
   for (const [x, top] of [
-    [0.142, 0.09],
-    [-0.158, 0.1],
+    [0.142, 0.076],
+    [-0.158, 0.096],
   ]) {
     for (const z of [-0.026, 0.026]) {
       add(new THREE.CylinderGeometry(0.0026, 0.0026, top - 0.01, 8), postMaterial, [x, (top + 0.01) / 2, z]);
@@ -574,7 +575,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     })
   );
   const wing = new THREE.Group();
-  wing.position.set(-0.192, 0.106, 0);
+  wing.position.set(-0.2, 0.128, 0);
   wing.rotation.z = -0.14;
   root.add(wing);
   add(new THREE.BoxGeometry(0.05, 0.0012, 0.188), wingMaterial, [0, 0, 0], [0, 0, 0], wing);
@@ -681,9 +682,13 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       modelWing.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.material = wingMaterial;
-        mesh.castShadow = false;
-        mesh.renderOrder = 2;
+        // The clear Lexan parts get the sim's transparent material; the
+        // stands keep their black plastic.
+        if ((mesh.material as THREE.Material).name.startsWith("WingLexan")) {
+          mesh.material = wingMaterial;
+          mesh.castShadow = false;
+          mesh.renderOrder = 2;
+        }
       });
 
       body.visible = false;
