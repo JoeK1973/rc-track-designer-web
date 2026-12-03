@@ -17,6 +17,7 @@ const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose } from "./laneLine";
 import { createTimingBoard } from "./timingBoard";
+import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
   SPEED_CLASSES,
@@ -469,8 +470,8 @@ export default function TrackDriveSim({
 
     // Lighting: soft hall fill, plus an overhead key light for shadows. Most
     // of the look comes from the hall itself, captured as an environment map.
-    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x6b5a44, 0.9));
-    const overhead = new THREE.DirectionalLight(0xfff6ea, 1.9);
+    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x6b5a44, 0.8));
+    const overhead = new THREE.DirectionalLight(0xfff6ea, 1.1);
     const span = Math.max(trackLength, trackWidth);
     overhead.position.set(trackLength / 2 + span * 0.12, 12, trackWidth / 2 + span * 0.18);
     overhead.target.position.set(trackLength / 2, 0, trackWidth / 2);
@@ -490,6 +491,7 @@ export default function TrackDriveSim({
     overhead.shadow.radius = 4;
     scene.add(overhead, overhead.target);
 
+    let groundOcclusion: THREE.Texture | null = null;
     const environment = buildEnvironment(
       scene,
       renderer,
@@ -499,31 +501,6 @@ export default function TrackDriveSim({
       rostrum,
       trackName?.trim() ? trackName.trim().toUpperCase() : "RC TRACK SIM"
     );
-
-    // Reflections and ambient light from the hall itself.
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const hallBounds = environment.bounds;
-    const envTarget = pmrem.fromScene(scene, 0.02, 0.05, 200, {
-      size: 256,
-      position: new THREE.Vector3(
-        (hallBounds.minX + hallBounds.maxX) / 2,
-        1.2,
-        (hallBounds.minZ + hallBounds.maxZ) / 2
-      ),
-    });
-    pmrem.dispose();
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.9;
-
-    const carModel = buildCarModel(renderer, settingsRef.current.livery);
-    liveryRef.current = carModel.setLivery;
-    scene.add(carModel.root);
-
-    const vrHud = createVrHud();
-    vrHud.mesh.position.set(0, 0.95, -0.75);
-    vrHud.mesh.rotation.x = -0.45;
-    vrHud.mesh.visible = false;
-    rig.add(vrHud.mesh);
 
     // LED timing board just off the right-hand edge of the track, as seen
     // from the rostrum, angled to face the drivers.
@@ -540,6 +517,50 @@ export default function TrackDriveSim({
       board.group.rotation.y = Math.atan2(r.x - bx, r.y - bz);
       scene.add(board.group);
     }
+
+    // Soft contact shadows on the floor and carpet from everything standing
+    // on them, baked once on the GPU.
+    try {
+      const b = environment.bounds;
+      const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
+      const occlusion = bakeGroundOcclusion(renderer, [environment.hall, board.group], groundBounds);
+      groundOcclusion = occlusion;
+      for (const mesh of environment.ground) {
+        setGroundUv1(mesh, groundBounds);
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        material.aoMap = occlusion;
+        material.aoMapIntensity = 1;
+        material.needsUpdate = true;
+      }
+    } catch (error) {
+      console.warn("Ground lighting bake failed", error);
+    }
+
+    // Reflections and ambient light from the hall itself.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const hallBounds = environment.bounds;
+    const envTarget = pmrem.fromScene(scene, 0.02, 0.05, 200, {
+      size: 256,
+      position: new THREE.Vector3(
+        (hallBounds.minX + hallBounds.maxX) / 2,
+        1.2,
+        (hallBounds.minZ + hallBounds.maxZ) / 2
+      ),
+    });
+    pmrem.dispose();
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 1.3;
+
+    const carModel = buildCarModel(renderer, settingsRef.current.livery);
+    liveryRef.current = carModel.setLivery;
+    scene.add(carModel.root);
+
+    const vrHud = createVrHud();
+    vrHud.mesh.position.set(0, 0.95, -0.75);
+    vrHud.mesh.rotation.x = -0.45;
+    vrHud.mesh.visible = false;
+    rig.add(vrHud.mesh);
+
 
     // The menu is placed in front of the player when it opens and then stays
     // put (it lives in the rig, the player's room, not on their head).
@@ -1246,6 +1267,7 @@ export default function TrackDriveSim({
       vrHud.dispose();
       vrMenu.dispose();
       board.dispose();
+      (groundOcclusion?.userData as { target?: THREE.WebGLRenderTarget } | undefined)?.target?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       rendererRef.current = null;

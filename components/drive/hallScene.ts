@@ -129,8 +129,8 @@ function makeCarpetTextures(renderer: THREE.WebGLRenderer) {
   return { map, bumpMap };
 }
 
-/** Varnished maple sports floor. One tile covers FLOOR_TILE metres. */
-const FLOOR_TILE = 2;
+/** Wooden floor texture tile size (the photo texture covers 1.7 m). */
+const FLOOR_TILE = 1.7;
 function makeFloorTexture(renderer: THREE.WebGLRenderer) {
   const size = 1024;
   const random = seededRandom(21);
@@ -242,6 +242,23 @@ function makeFoilTextures(renderer: THREE.WebGLRenderer) {
     colour.ctx.stroke();
   }
   return { map: toTexture(colour.element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
+}
+
+/** Vertical shading for the walls: darker where they meet the floor and ceiling. */
+function makeWallShadeTexture() {
+  const { element, ctx } = canvas(4, 256);
+  const gradient = ctx.createLinearGradient(0, 256, 0, 0); // bottom (v=0) to top (v=1)
+  gradient.addColorStop(0, "rgb(120,120,120)");
+  gradient.addColorStop(0.03, "rgb(185,185,185)");
+  gradient.addColorStop(0.12, "rgb(238,238,238)");
+  gradient.addColorStop(0.3, "rgb(255,255,255)");
+  gradient.addColorStop(0.88, "rgb(250,250,250)");
+  gradient.addColorStop(1, "rgb(170,170,170)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 4, 256);
+  const texture = new THREE.CanvasTexture(element);
+  texture.channel = 1;
+  return texture;
 }
 
 function makeCheckerTexture() {
@@ -392,11 +409,46 @@ export function buildEnvironment(
   const hall = new THREE.Group();
   scene.add(hall);
 
-  // Wooden sports floor -------------------------------------------------
-  const floorMap = keep(makeFloorTexture(renderer));
+  // Wooden sports floor: photo textures (Poly Haven "Wood Floor", CC0), with
+  // the generated floor shown until they've loaded.
+  const floorMaterial = keep(
+    new THREE.MeshStandardMaterial({ map: keep(makeFloorTexture(renderer)), roughness: 0.32, metalness: 0 })
+  );
+  const loader = new THREE.TextureLoader();
+  const photo = (file: string, colour: boolean) =>
+    new Promise<THREE.Texture>((resolve, reject) =>
+      loader.load(
+        `/textures/wood_floor/${file}`,
+        (texture) => {
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          if (colour) texture.colorSpace = THREE.SRGBColorSpace;
+          resolve(keep(texture));
+        },
+        undefined,
+        reject
+      )
+    );
+  void Promise.all([
+    photo("wood_floor_diff_2k.jpg", true),
+    photo("wood_floor_nor_gl_2k.jpg", false),
+    photo("wood_floor_arm_2k.jpg", false),
+  ])
+    .then(([diffuse, normal, arm]) => {
+      floorMaterial.map = diffuse;
+      floorMaterial.normalMap = normal;
+      floorMaterial.normalScale.set(0.6, 0.6);
+      // Varnished: the texture's roughness (green channel), scaled down.
+      floorMaterial.roughnessMap = arm;
+      floorMaterial.roughness = 0.55;
+      floorMaterial.color.set(0xfff4e6);
+      floorMaterial.needsUpdate = true;
+    })
+    .catch(() => undefined);
   const floor = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(hallW, hallD), hallW / FLOOR_TILE, hallD / FLOOR_TILE)),
-    keep(new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.32, metalness: 0 }))
+    floorMaterial
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(cx, -0.003, cz);
@@ -435,8 +487,16 @@ export function buildEnvironment(
   const blocks = makeBlockTextures(renderer);
   keep(blocks.map);
   keep(blocks.bumpMap);
+  const wallShade = keep(makeWallShadeTexture());
   const wallMaterial = keep(
-    new THREE.MeshStandardMaterial({ map: blocks.map, bumpMap: blocks.bumpMap, bumpScale: 1.2, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({
+      map: blocks.map,
+      bumpMap: blocks.bumpMap,
+      bumpScale: 1.2,
+      roughness: 0.85,
+      aoMap: wallShade,
+      aoMapIntensity: 1,
+    })
   );
   const tileW = BLOCK_W * 10;
   const tileH = BLOCK_H * 20;
@@ -455,6 +515,12 @@ export function buildEnvironment(
     mesh.position.set(wall.x, HALL_HEIGHT / 2, wall.z);
     mesh.rotation.y = wall.rot;
     mesh.receiveShadow = true;
+    mesh.userData.noBake = true;
+    // uv1: height up the wall, for the shading gradient.
+    const position = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const uv1 = new Float32Array(position.count * 2);
+    for (let i = 0; i < position.count; i += 1) uv1[i * 2 + 1] = (position.getY(i) + HALL_HEIGHT / 2) / HALL_HEIGHT;
+    mesh.geometry.setAttribute("uv1", new THREE.BufferAttribute(uv1, 2));
     hall.add(mesh);
     const skirting = new THREE.Mesh(keep(new THREE.PlaneGeometry(wall.length, 0.12)), skirtingMaterial);
     skirting.position.set(wall.x, 0.06, wall.z);
@@ -471,12 +537,12 @@ export function buildEnvironment(
   const windowCount = Math.max(2, Math.floor(hallW / 3.2));
   for (let i = 0; i < windowCount; i += 1) {
     const x = bounds.minX + (hallW * (i + 0.5)) / windowCount;
-    box(keep, hall, frameMaterial, [2.3, 1.5, 0.06], [x, 5.6, bounds.minZ + 0.03]);
-    box(keep, hall, windowMaterial, [2.1, 1.3, 0.02], [x, 5.6, bounds.minZ + 0.07]);
-    box(keep, hall, frameMaterial, [0.05, 1.3, 0.03], [x, 5.6, bounds.minZ + 0.085]);
+    box(keep, hall, frameMaterial, [2.3, 1.5, 0.06], [x, 5.6, bounds.minZ + 0.03]).userData.noBake = true;
+    box(keep, hall, windowMaterial, [2.1, 1.3, 0.02], [x, 5.6, bounds.minZ + 0.07]).userData.noBake = true;
+    box(keep, hall, frameMaterial, [0.05, 1.3, 0.03], [x, 5.6, bounds.minZ + 0.085]).userData.noBake = true;
   }
-  box(keep, hall, frameMaterial, [0.06, 1.8, 4.6], [bounds.maxX - 0.03, 5.8, cz]);
-  box(keep, hall, windowMaterial, [0.02, 1.6, 4.4], [bounds.maxX - 0.07, 5.8, cz]);
+  box(keep, hall, frameMaterial, [0.06, 1.8, 4.6], [bounds.maxX - 0.03, 5.8, cz]).userData.noBake = true;
+  box(keep, hall, windowMaterial, [0.02, 1.6, 4.4], [bounds.maxX - 0.07, 5.8, cz]).userData.noBake = true;
 
   // Ceiling, steel roof beams and light fittings ------------------------
   const ceiling = new THREE.Mesh(
@@ -486,12 +552,13 @@ export function buildEnvironment(
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(cx, HALL_HEIGHT, cz);
+  ceiling.userData.noBake = true;
   hall.add(ceiling);
   const beamMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x6b7480, roughness: 0.6, metalness: 0.5 }));
   const beamCount = Math.max(2, Math.round(hallW / 5));
   for (let i = 0; i <= beamCount; i += 1) {
     const x = bounds.minX + (hallW * i) / beamCount;
-    box(keep, hall, beamMaterial, [0.22, 0.55, hallD], [x, HALL_HEIGHT - 0.28, cz]);
+    box(keep, hall, beamMaterial, [0.22, 0.55, hallD], [x, HALL_HEIGHT - 0.28, cz]).userData.noBake = true;
   }
   const lampMaterial = keep(
     new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 6 })
@@ -503,9 +570,9 @@ export function buildEnvironment(
     for (let j = 0; j < lampsZ; j += 1) {
       const x = bounds.minX + (hallW * (i + 0.5)) / lampsX;
       const z = bounds.minZ + (hallD * (j + 0.5)) / lampsZ;
-      box(keep, hall, lampHousing, [0.7, 0.1, 0.7], [x, HALL_HEIGHT - 0.9, z]);
-      box(keep, hall, lampMaterial, [0.6, 0.02, 0.6], [x, HALL_HEIGHT - 0.96, z]);
-      tube(keep, hall, lampHousing, 0.01, new THREE.Vector3(x, HALL_HEIGHT - 0.85, z), new THREE.Vector3(x, HALL_HEIGHT - 0.3, z));
+      box(keep, hall, lampHousing, [0.7, 0.1, 0.7], [x, HALL_HEIGHT - 0.9, z]).userData.noBake = true;
+      box(keep, hall, lampMaterial, [0.6, 0.02, 0.6], [x, HALL_HEIGHT - 0.96, z]).userData.noBake = true;
+      tube(keep, hall, lampHousing, 0.01, new THREE.Vector3(x, HALL_HEIGHT - 0.85, z), new THREE.Vector3(x, HALL_HEIGHT - 0.3, z)).userData.noBake = true;
     }
   }
 
@@ -855,6 +922,8 @@ export function buildEnvironment(
   return {
     rostrum: placement,
     bounds,
+    hall,
+    ground: [floor, carpet],
     dispose: () => {
       disposables.forEach((item) => item.dispose());
       tapes.dispose();
