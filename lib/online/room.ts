@@ -37,19 +37,26 @@ export type RoomTrack = {
 
 export type RoomInfo = { code: string; hostUid: string; hostName: string; track: RoomTrack };
 
-const ICE_SERVERS: RTCIceServer[] = [
+const STUN_SERVERS: RTCIceServer[] = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-  // Optional relay for networks that block direct links (set in Vercel's env).
-  ...(process.env.NEXT_PUBLIC_TURN_URL
-    ? [
-        {
-          urls: process.env.NEXT_PUBLIC_TURN_URL.split(","),
-          username: process.env.NEXT_PUBLIC_TURN_USERNAME ?? "",
-          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL ?? "",
-        },
-      ]
-    : []),
 ];
+
+/** STUN, plus a TURN relay when the site has one set up (see app/api/turn/route.ts). */
+let iceCache: { at: number; servers: RTCIceServer[]; relay: boolean } | null = null;
+async function iceServers() {
+  if (iceCache && Date.now() - iceCache.at < 60 * 60 * 1000) return iceCache;
+  let relayServers: RTCIceServer[] = [];
+  try {
+    const response = await fetch("/api/turn", { cache: "no-store" });
+    const data = (await response.json()) as { iceServers?: RTCIceServer[] };
+    relayServers = Array.isArray(data.iceServers) ? data.iceServers : [];
+  } catch {
+    /* no relay: direct connections only */
+  }
+  iceCache = { at: Date.now(), servers: [...STUN_SERVERS, ...relayServers], relay: relayServers.length > 0 };
+  console.info(`[room] relay ${iceCache.relay ? "available" : "not set up"}`);
+  return iceCache;
+}
 /** Give up on a link that hasn't connected after this long. */
 const CONNECT_TIMEOUT_MS = 20000;
 
@@ -231,7 +238,7 @@ export class RoomConnection {
 
   private async answerGuest(guestId: string, offerSdp: string) {
     this.dropLink(guestId);
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: (await iceServers()).servers });
     const link: Link = { peerId: guestId, pc, state: null, ctl: null, offerSdp };
     this.links.set(guestId, link);
     pc.ondatachannel = (event) => this.attachChannel(link, event.channel);
@@ -257,7 +264,7 @@ export class RoomConnection {
       );
     }
     const hostId = room.hostUid;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: (await iceServers()).servers });
     const link: Link = { peerId: hostId, pc, state: null, ctl: null, offerSdp: "" };
     this.links.set(hostId, link);
     this.attachChannel(link, pc.createDataChannel("state", { ordered: false, maxRetransmits: 0 }));
@@ -296,8 +303,10 @@ export class RoomConnection {
       console.warn(`[room] link to ${link.peerId.slice(0, 6)} failed: ${why}`);
       this.events.onStatus?.(link.peerId, "failed");
       this.events.onError?.(
-        "Couldn't make a direct connection between you (one of your networks is blocking it). " +
-          "Try both being on home Wi-Fi rather than mobile data or a work network."
+        iceCache?.relay
+          ? "Couldn't connect, even through the relay. Check both of you are online and try again."
+          : "Couldn't make a direct connection between you (one of your networks is blocking it). " +
+              "Try both being on home Wi-Fi rather than mobile data or a work network."
       );
       this.dropLink(link.peerId);
     };
