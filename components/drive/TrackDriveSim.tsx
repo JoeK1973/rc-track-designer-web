@@ -478,15 +478,25 @@ export default function TrackDriveSim({
   useEffect(() => {
     let cancelled = false;
     const xr = typeof navigator !== "undefined" ? navigator.xr : undefined;
-    if (xr) {
+    if (!xr) return;
+    // The headset may connect (Virtual Desktop / SteamVR started) after the
+    // page opened, so check again when devices change and every few seconds.
+    const check = () => {
       xr.isSessionSupported("immersive-vr")
         .then((supported) => {
           if (!cancelled) setVrSupported(supported);
         })
         .catch(() => undefined);
-    }
+    };
+    check();
+    xr.addEventListener("devicechange", check);
+    window.addEventListener("focus", check);
+    const timer = window.setInterval(check, 5000);
     return () => {
       cancelled = true;
+      xr.removeEventListener("devicechange", check);
+      window.removeEventListener("focus", check);
+      window.clearInterval(timer);
     };
   }, []);
 
