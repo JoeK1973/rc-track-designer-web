@@ -310,6 +310,13 @@ function multiplyAo(colour: THREE.Texture, ao: THREE.Texture) {
   return texture;
 }
 
+/**
+ * Material settings for things painted or stuck flat onto a surface (lines,
+ * tape, start line): pulled towards the camera in the depth test so they
+ * never flicker against the surface underneath.
+ */
+const DECAL = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 } as const;
+
 /** Barrier beam cross-section (m): square foam wrapped in tape. */
 const BEAM_W = 0.064;
 const BEAM_H = 0.05;
@@ -511,9 +518,9 @@ export function buildEnvironment(
 
   // Court markings on the wood (only the parts outside the carpet show).
   const lineMaterials = [
-    keep(new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.4 })),
-    keep(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 })),
-    keep(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })),
+    keep(new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.4, ...DECAL })),
+    keep(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4, ...DECAL })),
+    keep(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, ...DECAL })),
   ];
   const courtRect = (inset: number, material: THREE.Material, y: number) => {
     const x0 = bounds.minX + inset;
@@ -768,7 +775,7 @@ export function buildEnvironment(
     .catch(() => undefined);
 
   // Taped carpet seams: the carpet comes in 2 m rolls running lengthways.
-  const tapeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5f636a, roughness: 0.7 }));
+  const tapeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5f636a, roughness: 0.7, ...DECAL }));
   const tapeGeometry = keep(new THREE.PlaneGeometry(0.14, 0.045));
   const tapePositions: Array<[number, number, number]> = [];
   for (let z = 2; z < carpetD - 0.45; z += 2) {
@@ -813,7 +820,7 @@ export function buildEnvironment(
     .then(([colour, normal]) => {
       barrierMaterial.map = colour;
       barrierMaterial.normalMap = normal;
-      barrierMaterial.normalScale.set(0.7, 0.7);
+      barrierMaterial.normalScale.set(0.35, 0.35); // fine fibre detail shimmers at a distance if stronger
       barrierMaterial.color.setScalar(1.35);
       barrierMaterial.needsUpdate = true;
     })
@@ -835,6 +842,32 @@ export function buildEnvironment(
   const fixings: THREE.Matrix4[] = [];
   const fixing = new THREE.Object3D();
 
+  // Where piece ends meet, and in which directions the pieces leave.
+  const endKey = (p: { x: number; y: number }) => `${Math.round(p.x * 200)},${Math.round(p.y * 200)}`;
+  const ends = new Map<string, Array<{ x: number; y: number }>>();
+  for (const pipe of track.pipes) {
+    const len = Math.hypot(pipe.b.x - pipe.a.x, pipe.b.y - pipe.a.y);
+    if (len < 0.01) continue;
+    const d = { x: (pipe.b.x - pipe.a.x) / len, y: (pipe.b.y - pipe.a.y) / len };
+    for (const [p, dir] of [[pipe.a, d], [pipe.b, { x: -d.x, y: -d.y }]] as const) {
+      const list = ends.get(endKey(p)) ?? [];
+      list.push(dir);
+      ends.set(endKey(p), list);
+    }
+  }
+  /**
+   * How far to extend a beam past its end point: enough to close up an
+   * angled corner, but not at all where pieces carry on in a straight line
+   * (overlapping, coplanar faces there flicker as they fight to be drawn).
+   */
+  const extension = (p: { x: number; y: number }, outward: { x: number; y: number }) => {
+    const others = (ends.get(endKey(p)) ?? []).filter((dir) => Math.abs(dir.x + outward.x) + Math.abs(dir.y + outward.y) > 1e-6);
+    if (others.length === 0) return 0;
+    const straightOn = others.some((dir) => dir.x * outward.x + dir.y * outward.y > 0.985);
+    return straightOn ? 0 : BEAM_W * 0.35;
+  };
+  let beamIndex = 0;
+
   for (const pipe of track.pipes) {
     const dx = pipe.b.x - pipe.a.x;
     const dz = pipe.b.y - pipe.a.y;
@@ -845,9 +878,10 @@ export function buildEnvironment(
     const angle = Math.atan2(dz, dx);
     // Square beams overlap a little at the ends so corners close up; an oval
     // piece's beam stops where its strap loop begins.
-    const startX = pipe.a.x - ux * BEAM_W * 0.35;
-    const startZ = pipe.a.y - uz * BEAM_W * 0.35;
-    const endTrim = pipe.oval ? OVAL_LOOP_RADIUS * 0.75 : -BEAM_W * 0.35;
+    const startExtend = extension(pipe.a, { x: -ux, y: -uz });
+    const startX = pipe.a.x - ux * startExtend;
+    const startZ = pipe.a.y - uz * startExtend;
+    const endTrim = pipe.oval ? OVAL_LOOP_RADIUS * 0.75 : -extension(pipe.b, { x: ux, y: uz });
     const endX = pipe.b.x - ux * endTrim;
     const endZ = pipe.b.y - uz * endTrim;
     const length = Math.hypot(endX - startX, endZ - startZ);
@@ -855,6 +889,11 @@ export function buildEnvironment(
     const beam = new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
     beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
     beam.rotation.y = -angle;
+    // Alternate beams are a fraction of a millimetre bigger, so any faces
+    // that still touch never sit exactly on top of each other.
+    const grow = beamIndex % 2 === 0 ? 1 : 1.012;
+    beam.scale.set(1, grow, grow);
+    beamIndex += 1;
     beam.castShadow = true;
     beam.receiveShadow = true;
     hall.add(beam);
@@ -921,7 +960,7 @@ export function buildEnvironment(
     checker.repeat.set(Math.max(1, len / 0.16), 1);
     const line = new THREE.Mesh(
       keep(new THREE.PlaneGeometry(len, 0.08)),
-      keep(new THREE.MeshStandardMaterial({ map: checker, roughness: 0.9 }))
+      keep(new THREE.MeshStandardMaterial({ map: checker, roughness: 0.9, ...DECAL }))
     );
     line.rotation.x = -Math.PI / 2;
     line.receiveShadow = true;
@@ -939,7 +978,7 @@ export function buildEnvironment(
     shape.closePath();
     const chevron = new THREE.Mesh(
       keep(new THREE.ShapeGeometry(shape)),
-      keep(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.9 }))
+      keep(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.9, ...DECAL }))
     );
     chevron.rotation.x = -Math.PI / 2;
     const chevronHolder = new THREE.Group();

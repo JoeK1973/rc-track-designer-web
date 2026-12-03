@@ -636,7 +636,15 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const shadow = new THREE.Mesh(
     keep(new THREE.PlaneGeometry(0.62, 0.36)),
     keep(
-      new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false, toneMapped: false })
+      new THREE.MeshBasicMaterial({
+        map: shadowTexture,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+      })
     )
   );
   shadow.rotation.x = -Math.PI / 2;
