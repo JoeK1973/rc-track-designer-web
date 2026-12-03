@@ -408,6 +408,132 @@ function paintStickers(ctx: CanvasRenderingContext2D, livery: Livery, rightSide:
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Livery for the converted body (tools/blender/convert_tripo_body.py)  */
+/* ------------------------------------------------------------------ */
+
+// Atlas layout, matching the converter: every face is projected from the
+// side, top, front or back. Coordinates below are car metres: x forward,
+// y up, z to the car's right.
+const ATLAS = 2048;
+const AX0 = -0.205;
+const AX1 = 0.235;
+const AH = 0.125;
+const AHW = 0.1;
+const acol = (x: number) => ((x - AX0) / (AX1 - AX0)) * ATLAS;
+const aSideRow = (y: number, left: boolean) => (left ? 600 : 0) + ((AH - y) / AH) * 600;
+const topRowA = (z: number) => 1200 + ((z + AHW) / (2 * AHW)) * 600;
+const endCol = (z: number, back: boolean) => (back ? 1024 : 0) + ((z + AHW) / (2 * AHW)) * 1024;
+const endRow = (y: number) => 1800 + ((AH - y) / AH) * 248;
+
+function paintBodyAtlas(target: HTMLCanvasElement, livery: Livery) {
+  const ctx = target.getContext("2d")!;
+  const shape = (points: Array<[number, number]>, colour: string) => {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    points.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.closePath();
+    ctx.fill();
+  };
+  /** A shape in side view (x, y), painted on both sides. */
+  const side = (points: Array<[number, number]>, colour: string) => {
+    for (const left of [false, true]) shape(points.map(([x, y]) => [acol(x), aSideRow(y, left)]), colour);
+  };
+  /** A shape seen from above (x, z). */
+  const top = (points: Array<[number, number]>, colour: string) => shape(points.map(([x, z]) => [acol(x), topRowA(z)]), colour);
+  /** A shape on the front or back (z, y). */
+  const end = (back: boolean, points: Array<[number, number]>, colour: string) =>
+    shape(points.map(([z, y]) => [endCol(z, back), endRow(y)]), colour);
+  const mirrored = (points: Array<[number, number]>) => [points, points.map(([a, b]) => [-a, b] as [number, number])];
+
+  ctx.fillStyle = livery.base;
+  ctx.fillRect(0, 0, ATLAS, ATLAS);
+
+  // Lower-front sweep.
+  side(
+    [
+      [0.24, -0.01], [0.24, 0.065], [0.205, 0.06], [0.165, 0.074], [0.13, 0.074], [0.095, 0.052],
+      [0.055, 0.04], [0.01, 0.046], [-0.03, 0.022], [-0.06, 0.028], [-0.09, -0.01],
+    ],
+    livery.sweep
+  );
+  top([[0.19, -0.11], [0.25, -0.11], [0.25, 0.11], [0.19, 0.11]], livery.sweep);
+  end(false, [[-0.11, 0.13], [0.11, 0.13], [0.11, -0.01], [-0.11, -0.01]], livery.sweep);
+
+  // Zigzag flash along the sides, and over the bonnet.
+  side(
+    [
+      [0.215, 0.05], [0.165, 0.08], [0.115, 0.066], [0.065, 0.084], [0.005, 0.068], [-0.055, 0.084],
+      [-0.15, 0.07], [-0.085, 0.058], [-0.025, 0.054], [0.035, 0.066], [0.085, 0.048], [0.14, 0.06],
+    ],
+    livery.accent
+  );
+  top([[0.23, -0.03], [0.165, -0.05], [0.135, 0], [0.165, 0.05], [0.23, 0.03], [0.2, 0]], livery.accent);
+
+  // Roof panel.
+  top([[-0.055, -0.05], [0.0275, -0.05], [0.0275, 0.05], [-0.055, 0.05]], livery.roof);
+
+  // Glass, painted dark as on a Lexan shell.
+  const glass = "#0e141b";
+  top([[0.03, -0.056], [0.122, -0.05], [0.122, 0.05], [0.03, 0.056]], glass);
+  top([[0.03, -0.056], [0.045, -0.056], [0.045, 0.056], [0.03, 0.056]], "#101010"); // sun strip
+  top([[-0.107, -0.052], [-0.055, -0.054], [-0.055, 0.054], [-0.107, 0.052]], glass);
+  side(
+    [
+      [-0.098, 0.082], [-0.07, 0.099], [-0.03, 0.106], [0.03, 0.107], [0.075, 0.098], [0.112, 0.084],
+      [0.105, 0.077], [-0.095, 0.079],
+    ],
+    glass
+  );
+  side([[-0.019, 0.075], [-0.012, 0.075], [-0.012, 0.11], [-0.019, 0.11]], livery.base); // B-pillar
+
+  // Lights, grille, diffuser.
+  for (const pts of mirrored([[0.195, 0.05], [0.225, 0.052], [0.225, 0.085], [0.2, 0.08]])) top(pts, "#e6ebef");
+  for (const pts of mirrored([[0.05, 0.05], [0.085, 0.05], [0.085, 0.036], [0.05, 0.036]])) end(false, pts, "#e6ebef");
+  end(false, [[-0.045, 0.034], [0.045, 0.034], [0.045, 0.01], [-0.045, 0.01]], "#111317");
+  end(false, [[-0.11, 0.01], [0.11, 0.01], [0.11, -0.01], [-0.11, -0.01]], "#111317");
+  for (const pts of mirrored([[0.045, 0.08], [0.09, 0.08], [0.09, 0.065], [0.045, 0.065]])) end(true, pts, "#b3121a");
+  end(true, [[-0.11, 0.035], [0.11, 0.035], [0.11, -0.01], [-0.11, -0.01]], "#121417");
+
+  // Wing: clear/white Lexan.
+  const wing = "#e9edf0";
+  side([[-0.21, 0.09], [-0.155, 0.09], [-0.155, 0.13], [-0.21, 0.13]], wing);
+  top([[-0.21, -0.11], [-0.155, -0.11], [-0.155, 0.11], [-0.21, 0.11]], wing);
+  end(true, [[-0.11, 0.13], [0.11, 0.13], [0.11, 0.09], [-0.11, 0.09]], wing);
+
+  // Number roundel and lettering, readable from both sides.
+  const sticker = (x: number, y: number, draw: () => void) => {
+    for (const left of [false, true]) {
+      ctx.save();
+      ctx.translate(acol(x), aSideRow(y, left));
+      if (left) ctx.scale(-1, 1);
+      draw();
+      ctx.restore();
+    }
+  };
+  sticker(-0.005, 0.05, () => {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, 0, 78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = "#111";
+    ctx.stroke();
+    ctx.fillStyle = "#111";
+    ctx.font = "bold 104px Arial, Helvetica, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(livery.number, 0, 6);
+  });
+  sticker(0.13, 0.03, () => {
+    ctx.fillStyle = "#111";
+    ctx.font = "italic bold 70px Arial, Helvetica, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("RC SIM", 0, 0);
+  });
+}
+
 function paintLivery(target: HTMLCanvasElement, livery: Livery) {
   const ctx = target.getContext("2d")!;
   const half = document.createElement("canvas");
@@ -520,12 +646,36 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   body.castShadow = true;
   root.add(body);
 
+  // Livery atlas for the converted body.
+  const atlasCanvas = document.createElement("canvas");
+  atlasCanvas.width = ATLAS;
+  atlasCanvas.height = ATLAS;
+  const atlasTexture = keep(new THREE.CanvasTexture(atlasCanvas));
+  atlasTexture.colorSpace = THREE.SRGBColorSpace;
+  atlasTexture.flipY = false;
+  atlasTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const atlasMaterial = keep(
+    new THREE.MeshPhysicalMaterial({
+      map: atlasTexture,
+      roughness: 0.32,
+      metalness: 0.05,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+    })
+  );
+
   const setLivery = (id: LiveryId) => {
     const livery = LIVERIES[id] ?? LIVERIES.blaze;
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
-    bodyMaterial.metalness = livery.metallic ? 0.55 : 0.05;
-    bodyMaterial.roughness = livery.metallic ? 0.38 : 0.32;
+    paintBodyAtlas(atlasCanvas, livery);
+    atlasTexture.needsUpdate = true;
+    for (const material of [bodyMaterial, atlasMaterial]) {
+      material.metalness = livery.metallic ? 0.55 : 0.05;
+      material.roughness = livery.metallic ? 0.38 : 0.32;
+    }
   };
   setLivery(liveryId);
 
@@ -657,6 +807,33 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // keeps the livery material (same UV layout); baked shading comes in as
   // vertex colours.
   let disposed = false;
+  // The converted body (public/models/car_body.glb) is preferred; the
+  // Blender-built car supplies the wheels and stands in if it's missing.
+  let builtParts: THREE.Object3D[] = [];
+  let convertedBody: THREE.Object3D | null = null;
+  new GLTFLoader().load(
+    "/models/car_body.glb",
+    (gltf) => {
+      const model = gltf.scene.getObjectByName("Body");
+      if (disposed || !model) return;
+      model.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        keep(mesh.geometry);
+        (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => keep(m));
+        mesh.material = atlasMaterial;
+        mesh.castShadow = true;
+      });
+      convertedBody = model;
+      body.visible = false;
+      wing.visible = false;
+      for (const extra of proceduralExtras) extra.visible = false;
+      for (const part of builtParts) part.visible = false;
+      root.add(model);
+    },
+    undefined,
+    () => undefined
+  );
   new GLTFLoader().load(
     "/models/car.glb",
     (gltf) => {
@@ -702,6 +879,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       body.visible = false;
       wing.visible = false;
       for (const extra of proceduralExtras) extra.visible = false;
+      builtParts = [modelBody, modelWing, modelChassis];
+      for (const part of builtParts) part.visible = !convertedBody;
       root.add(modelBody, modelWing, modelChassis);
 
       modelWheel.position.set(0, 0, 0);
