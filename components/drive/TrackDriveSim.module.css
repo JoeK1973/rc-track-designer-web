@@ -561,3 +561,117 @@ input.sheetInput::-webkit-inner-spin-button {
   width: min(460px, 100%);
   text-align: center;
 }
+
+/* Online race */
+.link {
+  color: #ff8a78;
+  font-weight: 700;
+}
+.onlineActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.onlineJoin {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.onlineJoin input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: #0f151b;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.roomCode {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 6px 0;
+}
+.roomCode span {
+  color: #aeb9c2;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.roomCode strong {
+  font-size: 34px;
+  letter-spacing: 0.18em;
+  color: #fff;
+}
+.onlineHeading {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #ff8a78;
+}
+.playerList,
+.resultsList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.resultsList {
+  list-style: decimal inside;
+}
+.playerList li,
+.resultsList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  background: #0f151b;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #e6ecf0;
+}
+.playerList small {
+  color: #f2b632;
+  font-weight: 700;
+}
+.selfRow {
+  outline: 1px solid #f2b632;
+}
+.onlineError {
+  color: #ff9b8f;
+  font-size: 13px;
+}
+.standings {
+  position: absolute;
+  left: 14px;
+  bottom: 110px;
+  min-width: 200px;
+  font-size: 13px;
+  color: #e6ecf0;
+}
+.standings ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.standings li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.countdown {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  font-size: 96px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}

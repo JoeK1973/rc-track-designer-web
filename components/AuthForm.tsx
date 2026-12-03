@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   createUserWithEmailAndPassword,
@@ -18,6 +18,13 @@ import { ensureUserProfile } from "@/lib/userProfile";
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 
+/** Where to go after signing in: a same-site `?next=` path (e.g. a race invite), else the account page. */
+function afterSignIn() {
+  if (typeof window === "undefined") return "/account";
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/account";
+}
+
 type AuthFormProps = {
   mode: "login" | "register";
 };
@@ -33,6 +40,12 @@ export default function AuthForm({ mode }: AuthFormProps) {
   const [loading, setLoading] = useState(false);
 
   const isLogin = mode === "login";
+  // Keep a race invite (?next=) when switching between login and register.
+  const [nextQuery, setNextQuery] = useState("");
+  useEffect(() => {
+    const next = afterSignIn();
+    setNextQuery(next === "/account" ? "" : `?next=${encodeURIComponent(next)}`);
+  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -124,7 +137,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
         await sendEmailVerification(userCredential.user);
       }
 
-      router.push("/account");
+      router.push(afterSignIn());
     } catch (error) {
       if (error instanceof Error) {
         setErrorMessage(error.message.replace("Firebase: ", ""));
@@ -147,7 +160,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
       await ensureUserProfile(result.user);
 
-      router.push("/account");
+      router.push(afterSignIn());
     } catch (error) {
       if (error instanceof Error) {
         setErrorMessage(error.message.replace("Firebase: ", ""));
@@ -292,7 +305,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
       <p className="auth-switch">
         {isLogin ? "Don't have an account?" : "Already have an account?"}{" "}
-        <Link href={isLogin ? "/register" : "/login"}>
+        <Link href={(isLogin ? "/register" : "/login") + nextQuery}>
           {isLogin ? "Register" : "Login"}
         </Link>
       </p>

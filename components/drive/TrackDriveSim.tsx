@@ -31,6 +31,13 @@ import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
 import { deriveSetup, loadCurrentSetup, saveCurrentSetup, type CarSetup } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { ensureUserProfile } from "@/lib/userProfile";
+import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
+import { OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
+import type { CircleCollider } from "./trackGeometry";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -40,7 +47,62 @@ export type TrackDriveSimProps = {
   directionArrow: DriveDirectionArrow | null;
   trackName?: string;
   onClose: () => void;
+  /** Join this private room as soon as the driver is signed in (the /race invite page). */
+  joinRoom?: string;
 };
+
+/** The name other drivers see. */
+async function driverName(user: User) {
+  try {
+    const profile = await ensureUserProfile(user);
+    return (profile.username || profile.displayName || user.email?.split("@")[0] || "Driver").slice(0, 24);
+  } catch {
+    return (user.displayName || "Driver").slice(0, 24);
+  }
+}
+
+/** Events for a connection whose race object is created once it exists. */
+function deferredEvents() {
+  let race: OnlineRace | null = null;
+  const events: ConnectionEvents = {
+    onOpen: (id) => race?.handleOpen(id),
+    onClose: (id) => race?.handleClose(id),
+    onControl: (id, message) => race?.handleControl(id, message),
+    onState: (id, packet) => race?.handleState(id, packet),
+    onError: (message) => race?.handleError(message),
+  };
+  return { events, attach: (next: OnlineRace) => (race = next) };
+}
+
+/** A small floating name label for another driver's car. */
+function makeNameTag(name: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "rgba(10, 14, 18, 0.72)";
+  ctx.beginPath();
+  ctx.roundRect(4, 8, 248, 48, 24);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 30px Arial, Helvetica, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(name, 128, 33, 230);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(0.36, 0.09, 1);
+  sprite.position.set(0, 0.3, 0);
+  return {
+    sprite,
+    dispose: () => {
+      texture.dispose();
+      material.dispose();
+    },
+  };
+}
 
 type CameraMode = "rostrum" | "chase" | "onboard" | "top";
 
@@ -326,6 +388,7 @@ export default function TrackDriveSim({
   directionArrow,
   trackName,
   onClose,
+  joinRoom,
 }: TrackDriveSimProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -351,6 +414,22 @@ export default function TrackDriveSim({
   const [unconfiguredPad, setUnconfiguredPad] = useState("");
   const bindingsRef = useRef<BindingMap>({});
   const [setupOpen, setSetupOpen] = useState(false);
+  // Online rooms.
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [onlineOpen, setOnlineOpen] = useState(!!joinRoom);
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [onlineError, setOnlineError] = useState("");
+  const [online, setOnline] = useState<OnlineRace | null>(null);
+  const [onlineSnap, setOnlineSnap] = useState<OnlineSnapshot | null>(null);
+  const [countdown, setCountdown] = useState("");
+  const onlineRef = useRef<OnlineRace | null>(null);
+  onlineRef.current = online;
+  const raceHooksRef = useRef({
+    start: (slot: number, startAtLocal: number, laps: number) => void [slot, startAtLocal, laps],
+    lobby: () => undefined as void,
+  });
+  const autoJoinedRef = useRef(false);
   /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
   const xrFramesRef = useRef(0);
   const vrDiagnosticsRef = useRef({ contextLost: false });
@@ -358,7 +437,7 @@ export default function TrackDriveSim({
   const derivedRef = useRef(deriveSetup(carSetup));
   // While a panel is open, keys and controllers don't drive the car.
   const controllersOpenRef = useRef(false);
-  controllersOpenRef.current = controllersOpen || setupOpen;
+  controllersOpenRef.current = controllersOpen || setupOpen || onlineOpen;
   const [hud, setHud] = useState<Hud>({
     speedKmh: 0,
     currentLap: null,
@@ -407,6 +486,133 @@ export default function TrackDriveSim({
     bindingsRef.current = saved;
     setBindings(saved);
   }, []);
+
+  // --- online rooms ---------------------------------------------------------
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (next) => {
+        setUser(next);
+        setAuthReady(true);
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (!online) {
+      setOnlineSnap(null);
+      return;
+    }
+    setOnlineSnap(online.getSnapshot());
+    const unsubscribe = online.subscribe(() => setOnlineSnap(online.getSnapshot()));
+    return () => {
+      unsubscribe();
+    };
+  }, [online]);
+
+  useEffect(() => {
+    online?.setLivery(livery);
+  }, [online, livery]);
+
+  // Show the results when a race ends.
+  const phase = onlineSnap?.phase;
+  useEffect(() => {
+    if (phase === "results") setOnlineOpen(true);
+  }, [phase]);
+
+  // Leave the room when the sim closes.
+  useEffect(
+    () => () => {
+      void onlineRef.current?.leave();
+    },
+    []
+  );
+
+  const roomTrack = (): RoomTrack => ({
+    name: trackName?.trim() || "RC track",
+    trackLength,
+    trackWidth,
+    rostrum,
+    directionArrow: directionArrow
+      ? { x: directionArrow.x, y: directionArrow.y, rotation: directionArrow.rotation }
+      : null,
+    pieces: pieces.map((piece) => ({
+      type: piece.type,
+      length: piece.length,
+      x: piece.x,
+      y: piece.y,
+      rotation: piece.rotation,
+    })),
+  });
+
+  const startOnline = (race: OnlineRace) => {
+    race.onRaceStart = (slot, startAtLocal, laps) => raceHooksRef.current.start(slot, startAtLocal, laps);
+    race.onLobby = () => raceHooksRef.current.lobby();
+    setOnline(race);
+  };
+
+  const hostRoom = async () => {
+    if (!user || onlineBusy) return;
+    setOnlineBusy(true);
+    setOnlineError("");
+    try {
+      const name = await driverName(user);
+      const track = roomTrack();
+      const deferred = deferredEvents();
+      const connection = await RoomConnection.host(user.uid, name, track, deferred.events);
+      const race = new OnlineRace(connection, { id: user.uid, name, livery }, track);
+      deferred.attach(race);
+      startOnline(race);
+    } catch (error) {
+      setOnlineError(`Couldn't create the room: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const joinRoomByCode = async (raw: string) => {
+    const code = normaliseRoomCode(raw);
+    if (!code) {
+      setOnlineError("Room codes are 6 letters and numbers.");
+      return;
+    }
+    // A room races on its host's track: that's loaded by the invite page.
+    if (code !== joinRoom) {
+      window.location.assign(`/race?room=${code}`);
+      return;
+    }
+    if (!user || onlineBusy) return;
+    setOnlineBusy(true);
+    setOnlineError("");
+    try {
+      const name = await driverName(user);
+      const deferred = deferredEvents();
+      const connection = await RoomConnection.join(code, user.uid, name, deferred.events);
+      const race = new OnlineRace(connection, { id: user.uid, name, livery }, roomTrack());
+      deferred.attach(race);
+      startOnline(race);
+    } catch (error) {
+      setOnlineError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const leaveRoom = () => {
+    const race = onlineRef.current;
+    setOnline(null);
+    setCountdown("");
+    raceHooksRef.current.lobby();
+    void race?.leave();
+  };
+
+  // The invite page joins straight away.
+  useEffect(() => {
+    if (joinRoom && user && !online && !autoJoinedRef.current) {
+      autoJoinedRef.current = true;
+      void joinRoomByCode(joinRoom);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRoom, user, online]);
 
   const updateSetup = (next: CarSetup) => {
     setCarSetup(next);
@@ -592,6 +798,8 @@ export default function TrackDriveSim({
     let lastLap: number | null = null;
     let bestLap: number | null = null;
     let laps = 0;
+    // Online race: grid start, countdown, laps to go.
+    const race = { active: false, startAt: 0, laps: 0, lastCross: -1, finished: false, go: false };
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
     const showToast = (message: string) => {
@@ -607,6 +815,11 @@ export default function TrackDriveSim({
       cameraState.initialised = false;
     };
     resetRef.current = () => {
+      // In a race, a reset puts the car back where it is (a marshal), not on the grid.
+      if (race.active) {
+        if (performance.now() >= race.startAt) marshal();
+        return;
+      }
       resetCar();
       showToast("Reset");
     };
@@ -614,6 +827,7 @@ export default function TrackDriveSim({
     // Recent positions, so the marshal knows which way the car was going.
     const trail: Array<{ t: number; x: number; y: number }> = [];
     const marshal = () => {
+      if (race.active && performance.now() < race.startAt) return;
       const past = trail.find((p) => simTime - p.t <= 1.5);
       const travel = past ? { x: car.x - past.x, y: car.y - past.y } : null;
       const pose = marshalPose(barrierField, car, travel);
@@ -1095,7 +1309,18 @@ export default function TrackDriveSim({
               lastLap = time;
               const isBest = bestLap === null || time < bestLap;
               if (isBest) bestLap = time;
-              showToast(isBest ? `Best lap ${formatTime(time)}` : `Lap ${formatTime(time)}`);
+              if (race.active && !race.finished) {
+                race.lastCross = (performance.now() - race.startAt) / 1000;
+                if (laps >= race.laps) {
+                  race.finished = true;
+                  onlineRef.current?.finish(race.lastCross);
+                  showToast(`Finished! ${formatTime(race.lastCross)}`);
+                } else {
+                  showToast(`${race.laps - laps === 1 ? "Last lap" : `${race.laps - laps} to go`} · ${formatTime(time)}`);
+                }
+              } else {
+                showToast(isBest ? `Best lap ${formatTime(time)}` : `Lap ${formatTime(time)}`);
+              }
             } else {
               showToast("Lap not counted");
             }
@@ -1109,10 +1334,122 @@ export default function TrackDriveSim({
       previousSide = side;
     };
 
+    // Online race --------------------------------------------------------
+    // Other drivers' cars: drawn where their packets say, and solid to ours.
+    type RemoteCar = { model: ReturnType<typeof buildCarModel>; livery: LiveryId; tag: ReturnType<typeof makeNameTag>; lastSeen: number };
+    const remotes = new Map<string, RemoteCar>();
+    const remoteCircles: CircleCollider[] = [];
+    const disposeRemote = (id: string) => {
+      const remote = remotes.get(id);
+      if (!remote) return;
+      scene.remove(remote.model.root);
+      remote.model.dispose();
+      remote.tag.dispose();
+      remotes.delete(id);
+    };
+    const poseWheels = (model: ReturnType<typeof buildCarModel>, steer: number, wheelSpin: number) => {
+      // Positive Ackermann: the inside wheel turns more than the outside one
+      // (25° and 18° at full lock). frontPivots[0] is the right wheel, [1] the
+      // left; turning right (steer > 0) makes the right wheel the inside one.
+      const lockRatio = Math.min(1, Math.abs(steer) / CAR.maxSteer);
+      const inner = Math.sign(steer) * lockRatio * CAR.maxSteerInner;
+      const outer = Math.sign(steer) * lockRatio * CAR.maxSteerOuter;
+      model.frontPivots[0].rotation.y = -(steer > 0 ? inner : outer);
+      model.frontPivots[1].rotation.y = -(steer > 0 ? outer : inner);
+      for (const spinner of model.spinners) spinner.rotation.z = -wheelSpin;
+    };
+    const updateRemotes = (wallNow: number) => {
+      remoteCircles.length = 0;
+      const online = onlineRef.current;
+      if (!online) {
+        for (const id of [...remotes.keys()]) disposeRemote(id);
+        return;
+      }
+      for (const other of online.remoteCars(wallNow)) {
+        let remote = remotes.get(other.id);
+        if (!remote) {
+          const model = buildCarModel(renderer, other.livery);
+          const tag = makeNameTag(other.name);
+          model.root.add(tag.sprite);
+          scene.add(model.root);
+          remote = { model, livery: other.livery, tag, lastSeen: wallNow };
+          remotes.set(other.id, remote);
+        }
+        if (remote.livery !== other.livery) {
+          remote.model.setLivery(other.livery);
+          remote.livery = other.livery;
+        }
+        remote.lastSeen = wallNow;
+        const p = other.pose;
+        remote.model.root.visible = true;
+        remote.model.root.position.set(p.x, 0, p.y);
+        remote.model.root.rotation.y = -p.heading;
+        poseWheels(remote.model, p.steer, p.wheelSpin);
+        const c = Math.cos(p.heading);
+        const sn = Math.sin(p.heading);
+        for (const lx of CAR.hitCircles) {
+          remoteCircles.push({ c: { x: p.x + c * lx, y: p.y + sn * lx }, r: CAR.hitRadius * 0.9 });
+        }
+      }
+      for (const [id, remote] of remotes) {
+        if (remote.lastSeen !== wallNow) remote.model.root.visible = false;
+        if (wallNow - remote.lastSeen > 10000) disposeRemote(id);
+      }
+    };
+
+    // Grid slots behind the start line: two staggered columns.
+    const gridPose = (slot: number) => {
+      const heading = track.start.heading;
+      const dir = { x: Math.cos(heading), y: Math.sin(heading) };
+      const normal = { x: -dir.y, y: dir.x };
+      const at = (back: number, lateral: number) => ({
+        x: track.start.x - dir.x * back + normal.x * lateral,
+        y: track.start.y - dir.y * back + normal.y * lateral,
+        heading,
+      });
+      const side = slot % 2 === 0 ? -1 : 1;
+      const staggered = Math.floor(slot / 2) * 0.6 + (slot % 2) * 0.3;
+      for (const lateral of [0.2, 0.12]) {
+        const pose = at(staggered, side * lateral);
+        if (barrierField.at(pose.x, pose.y) > 0.13) return pose;
+      }
+      // A narrow lane: single file.
+      const pose = at(slot * 0.55, 0);
+      if (barrierField.at(pose.x, pose.y) > 0.11) return pose;
+      return marshalPose(barrierField, pose, dir);
+    };
+
+    raceHooksRef.current = {
+      start: (slot, startAtLocal, raceLaps) => {
+        const pose = gridPose(slot);
+        car = createCarState(pose.x, pose.y, pose.heading);
+        trail.length = 0;
+        laps = 0;
+        lapStart = null;
+        lapValid = true;
+        lastLap = null;
+        if (track.startLine) previousSide = lineSide(car.x, car.y);
+        race.active = true;
+        race.startAt = startAtLocal;
+        race.laps = raceLaps;
+        race.lastCross = -1;
+        race.finished = false;
+        race.go = false;
+        cameraState.initialised = false;
+        keys.clear();
+        setOnlineOpen(false);
+        closeMenu();
+      },
+      lobby: () => {
+        race.active = false;
+        setCountdown("");
+      },
+    };
+
     // Development-only hook for inspecting the scene from the browser console.
     const debug = { freeCamera: false };
     if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, board };
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, board, attachOnline: startOnline };
     }
 
     // Main loop ---------------------------------------------------------
@@ -1142,7 +1479,23 @@ export default function TrackDriveSim({
       }
       if (renderer.xr.isPresenting) xrFramesRef.current += 1;
 
-      const input = readInput(dt);
+      const wallNow = performance.now();
+      const online = onlineRef.current;
+      if (race.active) {
+        const phase = online?.getSnapshot().phase;
+        if (phase !== "countdown" && phase !== "racing") race.active = false;
+      }
+      // Held on the grid until the lights go out.
+      const holding = race.active && wallNow < race.startAt;
+      if (race.active && !holding && !race.go) {
+        race.go = true;
+        online?.markRacing();
+      }
+      updateRemotes(wallNow);
+      const colliders = remoteCircles.length > 0 ? track.circles.concat(remoteCircles) : track.circles;
+
+      const rawInput = readInput(dt);
+      const input = holding ? { throttle: 0, brake: 1, steer: rawInput.steer } : rawInput;
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
 
@@ -1152,7 +1505,7 @@ export default function TrackDriveSim({
         previous.x = car.x;
         previous.y = car.y;
         previous.heading = car.heading;
-        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, track.circles, derivedRef.current);
+        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current);
         simTime += PHYSICS_DT;
         updateLaps();
         accumulator -= PHYSICS_DT;
@@ -1160,6 +1513,21 @@ export default function TrackDriveSim({
       const lastTrail = trail[trail.length - 1];
       if (!lastTrail || simTime - lastTrail.t >= 0.05) trail.push({ t: simTime, x: car.x, y: car.y });
       while (trail.length > 0 && simTime - trail[0].t > 2) trail.shift();
+
+      online?.update(
+        wallNow,
+        {
+          x: car.x,
+          y: car.y,
+          heading: car.heading,
+          vx: car.vx,
+          vy: car.vy,
+          yawRate: car.yawRate,
+          steer: car.steer,
+          wheelSpin: car.wheelSpin,
+        },
+        { laps: race.active ? laps : 0, lastCross: race.active ? race.lastCross : -1 }
+      );
 
       // Car visuals.
       const alpha = accumulator / PHYSICS_DT;
@@ -1169,17 +1537,8 @@ export default function TrackDriveSim({
       view.heading = jumped ? car.heading : previous.heading + (car.heading - previous.heading) * alpha;
       carModel.root.position.set(view.x, 0, view.y);
       carModel.root.rotation.y = -view.heading;
-      // Positive Ackermann: the inside wheel turns more than the outside one
-      // (25° and 18° at full lock).
       tmpWheelYaw.value = car.steer;
-      const lockRatio = Math.abs(car.steer) / CAR.maxSteer;
-      const inner = Math.sign(car.steer) * lockRatio * CAR.maxSteerInner;
-      const outer = Math.sign(car.steer) * lockRatio * CAR.maxSteerOuter;
-      // frontPivots[0] is the right wheel, [1] the left; turning right (steer > 0)
-      // makes the right wheel the inside one.
-      carModel.frontPivots[0].rotation.y = -(car.steer > 0 ? inner : outer);
-      carModel.frontPivots[1].rotation.y = -(car.steer > 0 ? outer : inner);
-      for (const spinner of carModel.spinners) spinner.rotation.z = -car.wheelSpin;
+      poseWheels(carModel, car.steer, car.wheelSpin);
       // A touch of body roll for feel.
       const lateralG = car.yawRate * car.forwardSpeed;
       carModel.root.rotation.x = THREE.MathUtils.clamp(lateralG * 0.004, -0.06, 0.06);
@@ -1198,6 +1557,12 @@ export default function TrackDriveSim({
               )
             : undefined;
         setUnconfiguredPad(unknownPad ? unknownPad.id : "");
+        if (race.active) {
+          const remaining = race.startAt - wallNow;
+          setCountdown(remaining > 0 ? String(Math.ceil(remaining / 1000)) : remaining > -1200 ? "GO!" : "");
+        } else {
+          setCountdown("");
+        }
         board.update({
           laps,
           lastLap,
@@ -1224,7 +1589,18 @@ export default function TrackDriveSim({
             track.startLine
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
               : "No start line – add a direction arrow",
-            track.startLine ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}` : "A: reset  B: camera",
+            race.active && online
+              ? (() => {
+                  if (wallNow < race.startAt) return `Race starts in ${Math.ceil((race.startAt - wallNow) / 1000)}`;
+                  const standings = online.getSnapshot().standings;
+                  const position = standings.findIndex((row) => row.self) + 1;
+                  return race.finished
+                    ? `Finished P${position} of ${standings.length}`
+                    : `P${position} of ${standings.length}   Lap ${Math.min(laps + 1, race.laps)}/${race.laps}`;
+                })()
+              : track.startLine
+                ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}`
+                : "A: reset  B: camera",
           ]);
         }
       }
@@ -1272,6 +1648,8 @@ export default function TrackDriveSim({
       environment.dispose();
       envTarget.dispose();
       carModel.dispose();
+      for (const id of [...remotes.keys()]) disposeRemote(id);
+      raceHooksRef.current = { start: () => undefined, lobby: () => undefined };
       liveryRef.current = () => undefined;
       vrHud.dispose();
       vrMenu.dispose();
@@ -1417,6 +1795,13 @@ export default function TrackDriveSim({
           <button type="button" className={styles.button} onClick={() => setSetupOpen(true)}>
             🔧 Setup
           </button>
+          <button
+            type="button"
+            className={`${styles.button} ${online ? styles.vrButton : ""}`}
+            onClick={() => setOnlineOpen(true)}
+          >
+            🌐 {onlineSnap ? `Room ${onlineSnap.code}` : "Online"}
+          </button>
           <button type="button" className={styles.button} onClick={() => setControllersOpen(true)}>
             🎮 Controllers
           </button>
@@ -1444,6 +1829,25 @@ export default function TrackDriveSim({
 
       {toast && <div className={styles.toast}>{toast}</div>}
 
+      {onlineSnap && <OnlineStandings snapshot={onlineSnap} countdown={countdown} />}
+
+      {onlineOpen && (
+        <OnlinePanel
+          snapshot={onlineSnap}
+          signedIn={!!user}
+          authReady={authReady}
+          busy={onlineBusy}
+          error={onlineError}
+          onHost={() => void hostRoom()}
+          onJoin={(code) => void joinRoomByCode(code)}
+          onLeave={leaveRoom}
+          onStart={() => online?.startRace()}
+          onLaps={(n) => online?.setLaps(n)}
+          onLobby={() => online?.backToLobby()}
+          onClose={() => setOnlineOpen(false)}
+        />
+      )}
+
       {inVr && (
         <div className={styles.modalBackdrop}>
           <div className={`${styles.modal} ${styles.vrStatus}`}>
@@ -1470,7 +1874,7 @@ export default function TrackDriveSim({
         <ControllerSetup bindings={bindings} onChange={updateBindings} onClose={() => setControllersOpen(false)} />
       )}
 
-      {!setupOpen && !controllersOpen && (
+      {!setupOpen && !controllersOpen && !onlineOpen && (
       <div className={`${styles.panel} ${styles.help}`}>
         <div>
           <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>

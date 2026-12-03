@@ -1,4 +1,4 @@
-import { getFirestore } from "firebase/firestore";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { getApps, initializeApp } from "firebase/app";
 
 const firebaseConfig = {
@@ -13,3 +13,12 @@ const firebaseConfig = {
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 
 export const db = getFirestore(app);
+
+// Local testing against the Firebase emulators (never in production builds).
+if (process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === "1" && typeof window !== "undefined") {
+  try {
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  } catch {
+    /* already connected (hot reload) */
+  }
+}

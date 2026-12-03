@@ -155,6 +155,33 @@ service cloud.firestore {
       );
     }
 
+    // Private online rooms: the host's room (with a copy of the track), and
+    // each guest's WebRTC offer and the host's answer.
+    match /rooms/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.expiresAt is timestamp;
+      // A host may reuse their own code, or any code whose room has expired.
+      allow update: if signedIn() && request.resource.data.hostUid == request.auth.uid
+        && (resource.data.hostUid == request.auth.uid || resource.data.expiresAt < request.time);
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+
+      function isRoomHost() {
+        return get(/databases/$(database)/documents/rooms/$(code)).data.hostUid == request.auth.uid;
+      }
+
+      match /peers/{peerId} {
+        allow read: if signedIn() && (request.auth.uid == peerId || isRoomHost());
+        allow create: if signedIn() && request.auth.uid == peerId
+          && exists(/databases/$(database)/documents/rooms/$(code));
+        allow update: if signedIn() && (
+          request.auth.uid == peerId
+          || (isRoomHost() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer']))
+        );
+        allow delete: if signedIn() && (request.auth.uid == peerId || isRoomHost());
+      }
+    }
+
     match /trackDesigns/{trackId}/comments/{commentId} {
       allow read: if signedIn()
         && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public';
