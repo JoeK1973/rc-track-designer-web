@@ -369,10 +369,94 @@ def foil():
     save_jpeg(roughness, os.path.join(OUT, "foil", "foil_rough.jpg"))
 
 
+# --------------------------------------------------------------------------
+# Filament tape on the square foam barrier beams.
+# u (columns) = once round the beam, v (rows) = 0.3 m along it. Drawn with
+# numpy (wrap-around, so it tiles): off-white tape, glass fibres running
+# mostly along the beam with some crossing, dark scuffs and grime.
+# --------------------------------------------------------------------------
+
+def tape():
+    import numpy as np
+
+    reset_scene()
+    size = 1024
+    rng = np.random.default_rng(12)
+    h = w = size
+    colour = np.empty((h, w, 3), np.float32)
+    colour[:] = (0.86, 0.85, 0.81)
+    height = np.zeros((h, w), np.float32)
+
+    # Soft tonal variation (tileable: sum of wrapped sinusoids).
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    tone = np.zeros((h, w), np.float32)
+    for _ in range(10):
+        fx, fy = rng.integers(1, 5), rng.integers(1, 7)
+        phase = rng.uniform(0, 2 * np.pi)
+        tone += np.sin(2 * np.pi * (fx * xx / w + fy * yy / h) + phase) * rng.uniform(0.01, 0.025)
+    colour *= (1 + tone)[..., None]
+
+    def stroke(x0, y0, angle, length, rgb, alpha, raise_by, width=1):
+        steps = int(length * 2)
+        t = np.linspace(0, length, steps)
+        xs = (x0 + np.sin(angle) * t).astype(int)
+        ys = (y0 + np.cos(angle) * t).astype(int)
+        for ox in range(width):
+            px = (xs + ox) % w
+            py = ys % h
+            colour[py, px] = colour[py, px] * (1 - alpha) + np.array(rgb, np.float32) * alpha
+            height[py, px] += raise_by
+
+    # Glass fibres: mostly along the beam (rows), some at an angle.
+    for _ in range(1400):
+        along = rng.random() < 0.7
+        angle = rng.normal(0, 0.12) if along else rng.uniform(-1.2, 1.2)
+        light = rng.random() < 0.72
+        rgb = (0.95, 0.94, 0.91) if light else (0.58, 0.55, 0.5)
+        stroke(rng.uniform(0, w), rng.uniform(0, h), angle, rng.uniform(40, 420), rgb,
+               rng.uniform(0.2, 0.45), 0.6 if light else 0.3)
+    # Scuffs: short dark scratches.
+    for _ in range(110):
+        stroke(rng.uniform(0, w), rng.uniform(0, h), rng.uniform(-1.5, 1.5), rng.uniform(8, 50),
+               (0.3, 0.28, 0.25), rng.uniform(0.15, 0.4), -0.4)
+    # Grime: soft smudges, elongated along the beam.
+    for _ in range(26):
+        cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+        sx, sy = rng.uniform(8, 40), rng.uniform(30, 160)
+        dx = (xx - cx + w / 2) % w - w / 2
+        dy = (yy - cy + h / 2) % h - h / 2
+        blob = np.exp(-((dx / sx) ** 2 + (dy / sy) ** 2)) * rng.uniform(0.1, 0.3)
+        colour = colour * (1 - blob[..., None]) + np.array((0.36, 0.33, 0.29), np.float32) * blob[..., None]
+
+    colour = np.clip(colour, 0, 1)
+    # Normal map from the height (wrapped differences), slightly blurred.
+    height = (height + np.roll(height, 1, 0) + np.roll(height, -1, 0) + np.roll(height, 1, 1) + np.roll(height, -1, 1)) / 5
+    strength = 2.5
+    gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * strength
+    gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * strength
+    normal = np.stack([-gx, -gy, np.ones_like(gx)], -1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    normal = normal * 0.5 + 0.5
+
+    def save(array, name, non_color):
+        image = new_image(name, size, non_color=non_color)
+        rgba = np.ones((h, w, 4), np.float32)
+        rgba[..., :3] = array
+        if not non_color:
+            # Blender stores image pixels linear for sRGB images.
+            rgba[..., :3] = np.where(array <= 0.04045, array / 12.92, ((array + 0.055) / 1.055) ** 2.4)
+        image.pixels.foreach_set(rgba.ravel())
+        image.update()
+        save_jpeg(image, os.path.join(OUT, "tape", f"{name}.jpg"))
+
+    save(colour, "tape_diff", False)
+    save(normal, "tape_nor_gl", True)
+
+
 if __name__ == "__main__":
     import sys
 
-    which = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["carpet", "wall", "foil"]
+    which = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["carpet", "wall", "foil", "tape"]
     for name in which:
         print("== baking", name)
-        {"carpet": carpet, "wall": wall, "foil": foil}[name]()
+        {"carpet": carpet, "wall": wall, "foil": foil, "tape": tape}[name]()

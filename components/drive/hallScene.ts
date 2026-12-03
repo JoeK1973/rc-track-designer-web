@@ -9,7 +9,6 @@ import {
   rostrumPlacement,
   MARKER_RADIUS,
   OVAL_LOOP_RADIUS,
-  PIPE_RADIUS,
   type BuiltTrack,
   type RostrumSide,
 } from "./trackGeometry";
@@ -201,50 +200,6 @@ function makeBlockTextures(renderer: THREE.WebGLRenderer) {
   return { map: toTexture(element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
 }
 
-/** Crinkled aluminium tape wrapped around the foam barrier pipes. */
-function makeFoilTextures(renderer: THREE.WebGLRenderer) {
-  const size = 256;
-  const random = seededRandom(11);
-  const colour = canvas(size, size);
-  const bump = canvas(size, size);
-  colour.ctx.fillStyle = "#eceef0";
-  colour.ctx.fillRect(0, 0, size, size);
-  bump.ctx.fillStyle = "#808080";
-  bump.ctx.fillRect(0, 0, size, size);
-  // Crinkles: many small facets of slightly different brightness.
-  for (let i = 0; i < 1400; i += 1) {
-    const x = random() * size;
-    const y = random() * size;
-    const r = 3 + random() * 10;
-    const v = Math.floor(random() * 255);
-    bump.ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
-    bump.ctx.beginPath();
-    bump.ctx.moveTo(x, y);
-    for (let k = 0; k < 3; k += 1) bump.ctx.lineTo(x + (random() - 0.5) * r * 2, y + (random() - 0.5) * r * 2);
-    bump.ctx.fill();
-    const c = 215 + Math.floor(random() * 40);
-    colour.ctx.fillStyle = `rgba(${c},${c + 2},${c + 4},0.25)`;
-    colour.ctx.fillRect(x, y, r * 0.6, r * 0.6);
-  }
-  // Tape wraps: overlapping bands running diagonally around the pipe.
-  for (let i = -4; i < 12; i += 1) {
-    const y = i * 26;
-    bump.ctx.strokeStyle = "rgba(255,255,255,0.7)";
-    bump.ctx.lineWidth = 2;
-    bump.ctx.beginPath();
-    bump.ctx.moveTo(0, y);
-    bump.ctx.lineTo(size, y + 40);
-    bump.ctx.stroke();
-    colour.ctx.strokeStyle = "rgba(120,124,130,0.35)";
-    colour.ctx.lineWidth = 1.2;
-    colour.ctx.beginPath();
-    colour.ctx.moveTo(0, y);
-    colour.ctx.lineTo(size, y + 40);
-    colour.ctx.stroke();
-  }
-  return { map: toTexture(colour.element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
-}
-
 /** Vertical shading for the walls: darker where they meet the floor and ceiling. */
 function makeWallShadeTexture() {
   const { element, ctx } = canvas(4, 256);
@@ -353,6 +308,71 @@ function multiplyAo(colour: THREE.Texture, ao: THREE.Texture) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = colour.anisotropy;
   return texture;
+}
+
+/** Barrier beam cross-section (m): square foam wrapped in tape. */
+const BEAM_W = 0.064;
+const BEAM_H = 0.05;
+const BEAM_CORNER = 0.008;
+/** The tape texture covers once round the beam and 0.3 m along it. */
+const TAPE_TILE = 0.3;
+
+/** A square beam with rounded edges, lying along x, standing on y = 0. */
+function beamGeometry(length: number) {
+  // Cross-section in (z, y), anticlockwise, rounded corners.
+  const section: Array<[number, number]> = [];
+  const hw = BEAM_W / 2;
+  const corners: Array<[number, number, number]> = [
+    [hw - BEAM_CORNER, BEAM_CORNER, -Math.PI / 2],
+    [hw - BEAM_CORNER, BEAM_H - BEAM_CORNER, 0],
+    [-hw + BEAM_CORNER, BEAM_H - BEAM_CORNER, Math.PI / 2],
+    [-hw + BEAM_CORNER, BEAM_CORNER, Math.PI],
+  ];
+  for (const [cz, cy, start] of corners) {
+    for (let i = 0; i <= 4; i += 1) {
+      const a = start + (i / 4) * (Math.PI / 2);
+      section.push([cz + Math.cos(a) * BEAM_CORNER, cy + Math.sin(a) * BEAM_CORNER]);
+    }
+  }
+  section.push(section[0]);
+  const along: number[] = [0];
+  for (let i = 1; i < section.length; i += 1) {
+    along.push(along[i - 1] + Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]));
+  }
+  const perimeter = along[along.length - 1];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const end of [-1, 1]) {
+    const x = (end * length) / 2;
+    section.forEach(([z, y], i) => {
+      positions.push(x, y, z);
+      uvs.push(along[i] / perimeter, x / TAPE_TILE);
+    });
+  }
+  const n = section.length;
+  for (let i = 0; i < n - 1; i += 1) indices.push(i, i + 1, n + i, n + i, i + 1, n + i + 1);
+  // End caps.
+  for (const [end, flip] of [[-1, true], [1, false]] as Array<[number, boolean]>) {
+    const start = positions.length / 3;
+    const x = (end * length) / 2;
+    positions.push(x, BEAM_H / 2, 0);
+    uvs.push(0.5, x / TAPE_TILE);
+    section.forEach(([z, y]) => {
+      positions.push(x, y, z);
+      uvs.push(0.5 + z / BEAM_W, x / TAPE_TILE + y / TAPE_TILE);
+    });
+    for (let i = 0; i < n - 1; i += 1) {
+      if (flip) indices.push(start, start + 1 + i, start + 2 + i);
+      else indices.push(start, start + 2 + i, start + 1 + i);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** Scales a geometry's UVs so a shared tiling texture keeps a fixed real-world size. */
@@ -782,90 +802,92 @@ export function buildEnvironment(
     box(keep, hall, capMaterial, [len, 0.012, 0.035], [x, 0.186, z], { rotationY: rot });
   }
 
-  // Barrier pipes ---------------------------------------------------------
-  const foil = makeFoilTextures(renderer);
-  keep(foil.map);
-  keep(foil.bumpMap);
-  const pipeMaterial = keep(
-    new THREE.MeshStandardMaterial({
-      map: foil.map,
-      bumpMap: foil.bumpMap,
-      bumpScale: 0.7,
-      color: 0xffffff,
-      metalness: 0.3,
-      roughness: 0.3,
-    })
-  );
-  const bandMaterial = keep(
-    new THREE.MeshStandardMaterial({ map: foil.map, color: 0xb7bcc2, metalness: 0.5, roughness: 0.5 })
-  );
+  // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
+  // screwed together, with a translucent strap loop ("woggle") on the end
+  // of oval pieces.
+  const barrierMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xdcd9d0, roughness: 0.75 }));
   void Promise.all([
-    loadTexture(renderer, keep, "/textures/foil/foil_diff.jpg", true),
-    loadTexture(renderer, keep, "/textures/foil/foil_nor_gl.jpg", false),
-    loadTexture(renderer, keep, "/textures/foil/foil_rough.jpg", false),
+    loadTexture(renderer, keep, "/textures/tape/tape_diff.jpg", true),
+    loadTexture(renderer, keep, "/textures/tape/tape_nor_gl.jpg", false),
   ])
-    .then(([colour, normal, rough]) => {
-      pipeMaterial.map = colour;
-      pipeMaterial.normalMap = normal;
-      pipeMaterial.roughnessMap = rough;
-      pipeMaterial.roughness = 1;
-      pipeMaterial.metalness = 0.3;
-      pipeMaterial.color.setScalar(1.25);
-      pipeMaterial.bumpMap = null;
-      pipeMaterial.needsUpdate = true;
-      bandMaterial.map = colour;
-      bandMaterial.normalMap = normal;
-      bandMaterial.needsUpdate = true;
+    .then(([colour, normal]) => {
+      barrierMaterial.map = colour;
+      barrierMaterial.normalMap = normal;
+      barrierMaterial.normalScale.set(0.7, 0.7);
+      barrierMaterial.color.setScalar(1.35);
+      barrierMaterial.needsUpdate = true;
     })
     .catch(() => undefined);
-  const jointGeometry = keep(new THREE.SphereGeometry(PIPE_RADIUS, 20, 12));
-  const bandGeometry = keep(new THREE.CylinderGeometry(PIPE_RADIUS * 1.05, PIPE_RADIUS * 1.05, 0.05, 24));
-  const loopGeometry = keep(new THREE.TorusGeometry(OVAL_LOOP_RADIUS, PIPE_RADIUS, 14, 36));
-  const FOIL_TILE = 0.3;
+  const woggleMaterial = keep(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf1efe8,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+    })
+  );
+  const woggleGeometry = keep(new THREE.CylinderGeometry(1, 1, BEAM_H * 0.9, 48, 1, true));
+  const washerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.35, metalness: 0.8 }));
+  const screwMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.4, metalness: 0.6 }));
+  const washerGeometry = keep(new THREE.CylinderGeometry(0.009, 0.009, 0.0015, 16));
+  const screwGeometry = keep(new THREE.CylinderGeometry(0.0045, 0.005, 0.0025, 12));
+  const fixings: THREE.Matrix4[] = [];
+  const fixing = new THREE.Object3D();
 
   for (const pipe of track.pipes) {
     const dx = pipe.b.x - pipe.a.x;
     const dz = pipe.b.y - pipe.a.y;
-    const length = Math.hypot(dx, dz);
-    if (length < 0.01) continue;
+    const fullLength = Math.hypot(dx, dz);
+    if (fullLength < 0.01) continue;
+    const ux = dx / fullLength;
+    const uz = dz / fullLength;
     const angle = Math.atan2(dz, dx);
+    // Square beams overlap a little at the ends so corners close up; an oval
+    // piece's beam stops where its strap loop begins.
+    const startX = pipe.a.x - ux * BEAM_W * 0.35;
+    const startZ = pipe.a.y - uz * BEAM_W * 0.35;
+    const endTrim = pipe.oval ? OVAL_LOOP_RADIUS * 0.75 : -BEAM_W * 0.35;
+    const endX = pipe.b.x - ux * endTrim;
+    const endZ = pipe.b.y - uz * endTrim;
+    const length = Math.hypot(endX - startX, endZ - startZ);
 
-    const holder = new THREE.Group();
-    holder.position.set((pipe.a.x + pipe.b.x) / 2, PIPE_RADIUS, (pipe.a.y + pipe.b.y) / 2);
-    holder.rotation.y = -angle;
-    hall.add(holder);
+    const beam = new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
+    beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
+    beam.rotation.y = -angle;
+    beam.castShadow = true;
+    beam.receiveShadow = true;
+    hall.add(beam);
 
-    const geometry = keep(scaleUv(new THREE.CylinderGeometry(PIPE_RADIUS, PIPE_RADIUS, length, 24, 1), 1, length / FOIL_TILE));
-    const mesh = new THREE.Mesh(geometry, pipeMaterial);
-    mesh.rotation.z = Math.PI / 2; // lie along X
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    holder.add(mesh);
-
-    // Joining tape at the piece ends.
-    for (const end of pipe.oval ? [-1] : [-1, 1]) {
-      const band = new THREE.Mesh(bandGeometry, bandMaterial);
-      band.rotation.z = Math.PI / 2;
-      band.position.x = end * (length / 2 - 0.03);
-      band.castShadow = true;
-      holder.add(band);
-    }
-
-    for (const end of pipe.oval ? [pipe.a] : [pipe.a, pipe.b]) {
-      const joint = new THREE.Mesh(jointGeometry, pipeMaterial);
-      joint.position.set(end.x, PIPE_RADIUS, end.y);
-      joint.castShadow = true;
-      hall.add(joint);
+    // Screws with washers near each end, where the pieces are joined.
+    for (const along of pipe.oval ? [0.09] : [0.09, fullLength - 0.09]) {
+      if (along <= 0 || along >= fullLength) continue;
+      fixing.position.set(pipe.a.x + ux * along, BEAM_H + 0.0008, pipe.a.y + uz * along);
+      fixing.rotation.set(0, 0, 0);
+      fixing.updateMatrix();
+      fixings.push(fixing.matrix.clone());
     }
 
     if (pipe.oval) {
-      const loop = new THREE.Mesh(loopGeometry, pipeMaterial);
-      loop.rotation.x = Math.PI / 2;
-      loop.position.set(pipe.b.x, PIPE_RADIUS, pipe.b.y);
-      loop.castShadow = true;
-      loop.receiveShadow = true;
-      hall.add(loop);
+      const woggle = new THREE.Mesh(woggleGeometry, woggleMaterial);
+      woggle.position.set(pipe.b.x, BEAM_H * 0.45, pipe.b.y);
+      woggle.rotation.y = -angle;
+      woggle.scale.set(OVAL_LOOP_RADIUS * 1.15, 1, OVAL_LOOP_RADIUS);
+      woggle.castShadow = true;
+      woggle.renderOrder = 1;
+      hall.add(woggle);
     }
+  }
+  if (fixings.length > 0) {
+    const washers = new THREE.InstancedMesh(washerGeometry, washerMaterial, fixings.length);
+    const screws = new THREE.InstancedMesh(screwGeometry, screwMaterial, fixings.length);
+    const lift = new THREE.Matrix4().makeTranslation(0, 0.0018, 0);
+    fixings.forEach((matrix, i) => {
+      washers.setMatrixAt(i, matrix);
+      screws.setMatrixAt(i, matrix.clone().multiply(lift));
+    });
+    hall.add(washers, screws);
+    disposables.push(washers, screws);
   }
 
   // Rubber corner markers: flat bevelled discs.

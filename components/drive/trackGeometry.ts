@@ -45,10 +45,10 @@ export type BuiltTrack = {
   startLine: StartLine | null;
 };
 
-/** Radius of the round border pipe used for straight/oval pieces. */
-export const PIPE_RADIUS = 0.045;
-/** Radius of the rounded loop at the end of an oval piece. */
-export const OVAL_LOOP_RADIUS = 0.1;
+/** Half-width of the square taped foam beam used for straight/oval pieces. */
+export const PIPE_RADIUS = 0.033;
+/** Radius of the strap loop ("woggle") on the end of an oval piece. */
+export const OVAL_LOOP_RADIUS = 0.075;
 /** Markers are 30 cm diameter in the designer. */
 export const MARKER_RADIUS = 0.15;
 /** Perimeter fence offset outside the track area. */
