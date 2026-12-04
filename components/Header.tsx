@@ -170,6 +170,10 @@ export default function Header() {
           </div>
         </div>
 
+        <Link href="/sim" className="nav-button">
+          Sim
+        </Link>
+
         <Link href="/results" className="nav-button">
           Results
         </Link>

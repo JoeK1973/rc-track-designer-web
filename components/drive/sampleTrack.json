@@ -1,0 +1,31 @@
+{
+  "name": "Sample layout",
+  "trackLength": 12,
+  "trackWidth": 8,
+  "rostrum": "bottom",
+  "directionArrow": { "x": 50, "y": 65.625, "rotation": 0 },
+  "placedPieces": [
+    { "type": "straight", "length": 2, "x": 33.3333, "y": 50, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 50, "y": 50, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 66.6667, "y": 50, "rotation": 0 },
+    { "type": "oval", "length": 1, "x": 20.8333, "y": 50, "rotation": 180 },
+    { "type": "oval", "length": 1, "x": 79.1667, "y": 50, "rotation": 0 },
+
+    { "type": "straight", "length": 2, "x": 25, "y": 18.75, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 41.6667, "y": 18.75, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 58.3333, "y": 18.75, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 75, "y": 18.75, "rotation": 0 },
+
+    { "type": "straight", "length": 2, "x": 25, "y": 81.25, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 41.6667, "y": 81.25, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 58.3333, "y": 81.25, "rotation": 0 },
+    { "type": "straight", "length": 2, "x": 75, "y": 81.25, "rotation": 0 },
+
+    { "type": "yellow-marker", "length": 0.3, "x": 37.5, "y": 27.5, "rotation": 0 },
+    { "type": "yellow-marker", "length": 0.3, "x": 62.5, "y": 41.25, "rotation": 0 },
+    { "type": "red-marker", "length": 0.3, "x": 5, "y": 12.5, "rotation": 0 },
+    { "type": "red-marker", "length": 0.3, "x": 95, "y": 12.5, "rotation": 0 },
+    { "type": "red-marker", "length": 0.3, "x": 5, "y": 87.5, "rotation": 0 },
+    { "type": "red-marker", "length": 0.3, "x": 95, "y": 87.5, "rotation": 0 }
+  ]
+}

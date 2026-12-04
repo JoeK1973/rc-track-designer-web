@@ -50,6 +50,14 @@ This is a separate copy of RC Track Designer with a **Drive Track** button in th
 designer. It opens the current layout in a three.js scene with a simulated 1/10
 touring car.
 
+The **Sim** link in the header opens `/sim`, a main menu like the game's:
+**Single player** (pick a sample, own, public or official club track; Open or
+Timed practice; car class), **Multiplayer** (host a room on a chosen track or
+join by code), **Results**, **Options** (camera, livery, sound, setup sheet,
+controllers) and **Track designer**. It works signed out with a sample track
+(`components/drive/sampleTrack.json`). Code: `components/sim/SimHome.tsx`;
+saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the menu.
+
 - Code: `components/drive/` (`TrackDriveSim.tsx`, `carPhysics.ts`, `trackGeometry.ts`)
 - Graphics: `hallScene.ts` builds an indoor sports hall (blockwork walls, wooden
   floor, lights, race carpet, foil-wrapped barrier pipes, rostrum) and

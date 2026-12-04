@@ -48,7 +48,8 @@ export default function RaceRoom({ room }: { room: string }) {
         directionArrow={info.track.directionArrow as DriveDirectionArrow | null}
         trackName={info.track.name}
         joinRoom={code}
-        onClose={() => router.push("/designer")}
+        closeLabel="Main menu"
+        onClose={() => router.push("/sim")}
       />
     );
   }
