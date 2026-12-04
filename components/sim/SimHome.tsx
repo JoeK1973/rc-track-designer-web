@@ -45,7 +45,9 @@ type SimTrack = {
 
 type Page = "home" | "single" | "multi" | "options";
 type Source = "sample" | "mine" | "public" | "official";
-type Drive = { track: SimTrack; timedMinutes?: number; speedClass: SpeedClass; host?: boolean; key: number };
+/** Hosting from Multiplayer: a plain room, or a room that opens straight into race meeting setup. */
+type HostMode = false | "room" | "meeting";
+type Drive = { track: SimTrack; timedMinutes?: number; speedClass: SpeedClass; host?: HostMode; key: number };
 
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["beginner", "Beginner"],
@@ -78,7 +80,7 @@ export default function SimHome() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [page, setPage] = useState<Page>("home");
   const [drive, setDrive] = useState<Drive | null>(null);
-  const [hostMode, setHostMode] = useState(false);
+  const [hostMode, setHostMode] = useState<HostMode>(false);
 
   useEffect(() => onAuthStateChanged(auth, (next) => setUser(next)), []);
 
@@ -94,7 +96,7 @@ export default function SimHome() {
         trackName={drive.track.name}
         timedMinutes={drive.timedMinutes}
         initialSpeedClass={drive.speedClass}
-        hostOnOpen={drive.host}
+        hostOnOpen={drive.host === "meeting" ? "meeting" : !!drive.host}
         closeLabel="Main menu"
         onClose={() => setDrive(null)}
       />
@@ -151,7 +153,7 @@ export default function SimHome() {
           <Multiplayer
             user={user ?? null}
             onBack={() => setPage("home")}
-            onHost={() => (setHostMode(true), setPage("single"))}
+            onHost={(mode) => (setHostMode(mode), setPage("single"))}
             onJoin={(code) => router.push(`/race?room=${code}`)}
           />
         )}
@@ -168,7 +170,7 @@ function TrackPicker({
   onDrive,
 }: {
   user: User | null;
-  hostMode: boolean;
+  hostMode: HostMode;
   onBack: () => void;
   onDrive: (d: Omit<Drive, "key">) => void;
 }) {
@@ -225,7 +227,7 @@ function TrackPicker({
   return (
     <>
       <div className={styles.top}>
-        <h2>{hostMode ? "Host a room: pick the track" : "Single player"}</h2>
+        <h2>{hostMode === "meeting" ? "Race meeting: pick the track" : hostMode ? "Host a room: pick the track" : "Single player"}</h2>
         <button type="button" className={styles.button} onClick={onBack}>
           Back
         </button>
@@ -309,7 +311,7 @@ function TrackPicker({
           disabled={!picked || (timed && !hostMode && !picked.directionArrow)}
           onClick={go}
         >
-          {hostMode ? "Host room" : "Drive"}
+          {hostMode === "meeting" ? "Open the meeting" : hostMode ? "Host room" : "Drive"}
         </button>
       </div>
     </>
@@ -324,7 +326,7 @@ function Multiplayer({
 }: {
   user: User | null;
   onBack: () => void;
-  onHost: () => void;
+  onHost: (mode: "room" | "meeting") => void;
   onJoin: (code: string) => void;
 }) {
   const [code, setCode] = useState("");
@@ -352,10 +354,17 @@ function Multiplayer({
       ) : (
         <>
           <div className={styles.row}>
-            <button type="button" className={`${styles.button} ${styles.primary}`} onClick={onHost}>
+            <button type="button" className={`${styles.button} ${styles.primary}`} onClick={() => onHost("room")}>
               Host a room…
             </button>
+            <button type="button" className={`${styles.button} ${styles.primary}`} onClick={() => onHost("meeting")}>
+              Host a race meeting…
+            </button>
           </div>
+          <p className={styles.hint}>
+            A race meeting runs heats, qualifying and A to Z finals. Pick the track and the room opens at once with its code to
+            send your drivers; set up the meeting while they join.
+          </p>
           <div className={styles.row}>
             <input
               className={styles.code}

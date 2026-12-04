@@ -53,7 +53,8 @@ export type TrackDriveSimProps = {
   /** Join this private room as soon as the driver is signed in (the /race invite page). */
   joinRoom?: string;
   /** Host a room on this track as soon as the driver is signed in (the sim's Multiplayer page). */
-  hostOnOpen?: boolean;
+  /** Host a room as soon as it opens; "meeting" also opens race meeting setup. */
+  hostOnOpen?: boolean | "meeting";
   /** Timed practice: a countdown, then this many minutes; when the time is up the next crossing ends it. */
   timedMinutes?: number;
   /** The speed class to start with. */
@@ -603,7 +604,7 @@ export default function TrackDriveSim({
     setOnline(race);
   };
 
-  const hostRoom = async () => {
+  const hostRoom = async (meeting = false) => {
     if (!user || onlineBusy) return;
     setOnlineBusy(true);
     setOnlineError("");
@@ -615,6 +616,7 @@ export default function TrackDriveSim({
       const race = new OnlineRace(connection, { id: user.uid, name, livery }, track);
       deferred.attach(race);
       startOnline(race);
+      if (meeting) race.createEvent();
     } catch (error) {
       setOnlineError(`Couldn't create the room: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -664,7 +666,7 @@ export default function TrackDriveSim({
     if (hostOnOpen && user && !online && !autoHostedRef.current) {
       autoHostedRef.current = true;
       setOnlineOpen(true);
-      void hostRoom();
+      void hostRoom(hostOnOpen === "meeting");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostOnOpen, user, online]);
