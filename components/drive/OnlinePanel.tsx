@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 import styles from "./TrackDriveSim.module.css";
-import type { OnlineSnapshot } from "./onlineRace";
+import type { OnlineRace, OnlineSnapshot } from "./onlineRace";
+import EventPanel from "./EventPanel";
+import { formatResult } from "@/lib/online/raceEvent";
 
 type Props = {
   snapshot: OnlineSnapshot | null;
+  race: OnlineRace | null;
+  selfId: string;
   signedIn: boolean;
   authReady: boolean;
   busy: boolean;
@@ -38,6 +42,8 @@ function formatRaceTime(seconds: number | null) {
 
 export default function OnlinePanel({
   snapshot,
+  race,
+  selfId,
   signedIn,
   authReady,
   busy,
@@ -151,7 +157,7 @@ export default function OnlinePanel({
               ))}
             </ul>
 
-            {snapshot.phase === "lobby" && snapshot.role === "host" && (
+            {snapshot.phase === "lobby" && snapshot.role === "host" && !snapshot.event && (
               <div className={styles.onlineActions}>
                 <label className={styles.sheetName}>
                   Laps
@@ -168,18 +174,24 @@ export default function OnlinePanel({
                 </button>
               </div>
             )}
-            {snapshot.phase === "lobby" && snapshot.role === "guest" && snapshot.connected && (
+            {snapshot.phase === "lobby" && snapshot.role === "guest" && snapshot.connected && !snapshot.event && (
               <p className={styles.modalHint}>Practise while you wait: the host starts the race ({snapshot.laps} laps).</p>
             )}
 
             {snapshot.phase === "results" && (
               <>
-                <h3 className={styles.onlineHeading}>Results</h3>
+                <h3 className={styles.onlineHeading}>Results{snapshot.raceTitle ? ` · ${snapshot.raceTitle}` : ""}</h3>
                 <ol className={styles.resultsList}>
                   {snapshot.standings.map((row) => (
                     <li key={row.id} className={row.self ? styles.selfRow : undefined}>
                       <span>{row.name}</span>
-                      <span>{row.finished ? formatRaceTime(row.time) : `DNF (${row.laps} laps)`}</span>
+                      <span>
+                        {snapshot.minutes > 0
+                          ? formatResult({ id: row.id, laps: row.laps, time: row.time ?? 0 })
+                          : row.finished
+                            ? formatRaceTime(row.time)
+                            : `DNF (${row.laps} laps)`}
+                      </span>
                     </li>
                   ))}
                 </ol>
@@ -190,6 +202,8 @@ export default function OnlinePanel({
                 )}
               </>
             )}
+
+            {race && <EventPanel race={race} snapshot={snapshot} selfId={selfId} />}
 
             <div className={styles.onlineActions}>
               <button type="button" className={styles.button} onClick={onLeave}>
@@ -216,12 +230,18 @@ export function OnlineStandings({ snapshot, countdown }: { snapshot: OnlineSnaps
     <>
       {countdown && <div className={styles.countdown}>{countdown}</div>}
       <div className={`${styles.panel} ${styles.standings}`}>
-        <strong>Race · {snapshot.laps} laps</strong>
+        <strong>{snapshot.raceTitle || "Race"} · {snapshot.minutes > 0 ? `${snapshot.minutes} min` : `${snapshot.laps} laps`}</strong>
         <ol>
           {snapshot.standings.map((row) => (
             <li key={row.id} className={row.self ? styles.selfRow : undefined}>
               <span>{row.name}</span>
-              <span>{row.finished ? "🏁" : `${Math.min(row.laps, snapshot.laps)}/${snapshot.laps}`}</span>
+              <span>
+                {snapshot.minutes > 0
+                  ? `${row.laps} lap${row.laps === 1 ? "" : "s"}${row.finished ? " 🏁" : ""}`
+                  : row.finished
+                    ? "🏁"
+                    : `${Math.min(row.laps, snapshot.laps)}/${snapshot.laps}`}
+              </span>
             </li>
           ))}
         </ol>

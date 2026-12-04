@@ -36,6 +36,7 @@ import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import { saveEvent } from "@/lib/online/raceEventStore";
 import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
 import type { CircleCollider } from "./trackGeometry";
 
@@ -435,7 +436,7 @@ export default function TrackDriveSim({
   const onlineRef = useRef<OnlineRace | null>(null);
   onlineRef.current = online;
   const raceHooksRef = useRef({
-    start: (slot: number, startAtLocal: number, laps: number) => void [slot, startAtLocal, laps],
+    start: (slot: number, startAtLocal: number, laps: number, minutes: number) => void [slot, startAtLocal, laps, minutes],
     lobby: () => undefined as void,
   });
   const autoJoinedRef = useRef(false);
@@ -564,8 +565,15 @@ export default function TrackDriveSim({
   });
 
   const startOnline = (race: OnlineRace) => {
-    race.onRaceStart = (slot, startAtLocal, laps) => raceHooksRef.current.start(slot, startAtLocal, laps);
+    race.onRaceStart = (slot, startAtLocal, laps, minutes) => raceHooksRef.current.start(slot, startAtLocal, laps, minutes);
     race.onLobby = () => raceHooksRef.current.lobby();
+    race.onEventSave = (ev) => {
+      const me = race.getSnapshot().players.find((p) => p.index === 0);
+      if (!user) return;
+      saveEvent(ev, { uid: user.uid, name: me?.name ?? "Host" }, race.connection.code)
+        .then(() => setToast(ev.stage === "done" ? "Results saved" : "Qualifying results saved"))
+        .catch((error) => setToast(`Couldn't save the results: ${error instanceof Error ? error.message : String(error)}`));
+    };
     setOnline(race);
   };
 
@@ -818,7 +826,9 @@ export default function TrackDriveSim({
     let bestLap: number | null = null;
     let laps = 0;
     // Online race: grid start, countdown, laps to go.
-    const race = { active: false, startAt: 0, laps: 0, lastCross: -1, finished: false, go: false };
+    // Timed races (minutes > 0): when the time is up, the next crossing finishes.
+    // Watching: someone else's race (an event heat you're not in).
+    const race = { active: false, startAt: 0, laps: 0, minutes: 0, lastCross: -1, finished: false, go: false, watching: false, timeUp: false };
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
     const showToast = (message: string) => {
@@ -835,6 +845,7 @@ export default function TrackDriveSim({
     };
     resetRef.current = () => {
       // In a race, a reset puts the car back where it is (a marshal), not on the grid.
+      if (race.active && race.watching) return;
       if (race.active) {
         if (performance.now() >= race.startAt) marshal();
         return;
@@ -1328,7 +1339,16 @@ export default function TrackDriveSim({
               lastLap = time;
               const isBest = bestLap === null || time < bestLap;
               if (isBest) bestLap = time;
-              if (race.active && !race.finished) {
+              if (race.active && !race.finished && race.minutes > 0) {
+                race.lastCross = (performance.now() - race.startAt) / 1000;
+                if (race.lastCross >= race.minutes * 60) {
+                  race.finished = true;
+                  onlineRef.current?.finish(race.lastCross, laps);
+                  showToast(`Finished! ${laps} lap${laps === 1 ? "" : "s"} in ${formatTime(race.lastCross)}`);
+                } else {
+                  showToast(`Lap ${laps} · ${formatTime(time)}`);
+                }
+              } else if (race.active && !race.finished) {
                 race.lastCross = (performance.now() - race.startAt) / 1000;
                 if (laps >= race.laps) {
                   race.finished = true;
@@ -1439,7 +1459,23 @@ export default function TrackDriveSim({
     };
 
     raceHooksRef.current = {
-      start: (slot, startAtLocal, raceLaps) => {
+      start: (slot, startAtLocal, raceLaps, raceMinutes) => {
+        race.minutes = raceMinutes;
+        race.timeUp = false;
+        race.watching = slot < 0;
+        if (race.watching) {
+          // Not in this race: watch it (the camera follows the leader).
+          race.active = true;
+          race.startAt = startAtLocal;
+          race.laps = raceLaps;
+          race.lastCross = -1;
+          race.finished = true;
+          race.go = false;
+          cameraState.initialised = false;
+          setOnlineOpen(false);
+          closeMenu();
+          return;
+        }
         const pose = gridPose(slot);
         car = createCarState(pose.x, pose.y, pose.heading);
         trail.length = 0;
@@ -1461,6 +1497,7 @@ export default function TrackDriveSim({
       },
       lobby: () => {
         race.active = false;
+        race.watching = false;
         setCountdown("");
       },
     };
@@ -1510,6 +1547,25 @@ export default function TrackDriveSim({
         race.go = true;
         online?.markRacing();
       }
+      if (race.active && race.minutes > 0 && !race.timeUp && wallNow - race.startAt >= race.minutes * 60000) {
+        race.timeUp = true;
+        if (!race.watching) showToast("Time's up: finish this lap");
+      }
+      const watching = race.active && race.watching;
+      if (watching && online) {
+        // Our (hidden, parked) car sits on the leader, so the cameras follow them.
+        const cars = online.remoteCars(wallNow);
+        const order = online.getSnapshot().standings.map((row) => row.id);
+        const lead = order.map((id) => cars.find((c) => c.id === id)).find(Boolean) ?? cars[0];
+        if (lead) {
+          car = createCarState(lead.pose.x, lead.pose.y, lead.pose.heading);
+          previous.x = car.x;
+          previous.y = car.y;
+          previous.heading = car.heading;
+        }
+        accumulator = 0;
+      }
+      carModel.root.visible = !watching;
       updateRemotes(wallNow);
       const colliders = remoteCircles.length > 0 ? track.circles.concat(remoteCircles) : track.circles;
 
@@ -1519,7 +1575,7 @@ export default function TrackDriveSim({
       const speedClassNow = settingsRef.current.speedClass;
 
       car.impact = 0;
-      accumulator += dt;
+      if (!watching) accumulator += dt;
       while (accumulator >= PHYSICS_DT) {
         previous.x = car.x;
         previous.y = car.y;
@@ -1610,9 +1666,14 @@ export default function TrackDriveSim({
               : "No start line – add a direction arrow",
             race.active && online
               ? (() => {
+                  if (race.watching) return `Watching ${online.getSnapshot().raceTitle || "the race"}`;
                   if (wallNow < race.startAt) return `Race starts in ${Math.ceil((race.startAt - wallNow) / 1000)}`;
                   const standings = online.getSnapshot().standings;
                   const position = standings.findIndex((row) => row.self) + 1;
+                  if (race.minutes > 0 && !race.finished) {
+                    const left = race.minutes * 60 - (wallNow - race.startAt) / 1000;
+                    return `P${position} of ${standings.length}   ${laps} laps   ${left > 0 ? `${Math.floor(left / 60)}:${String(Math.ceil(left) % 60).padStart(2, "0")} left` : "finish this lap"}`;
+                  }
                   return race.finished
                     ? `Finished P${position} of ${standings.length}`
                     : `P${position} of ${standings.length}   Lap ${Math.min(laps + 1, race.laps)}/${race.laps}`;
@@ -1853,6 +1914,8 @@ export default function TrackDriveSim({
       {onlineOpen && (
         <OnlinePanel
           snapshot={onlineSnap}
+          race={online}
+          selfId={user?.uid ?? ""}
           signedIn={!!user}
           authReady={authReady}
           busy={onlineBusy}

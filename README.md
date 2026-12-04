@@ -79,6 +79,28 @@ touring car.
   device in the browser (`components/drive/controllerConfig.ts`). Standard
   gamepads work without setup. USB controllers also work while in VR.
 
+### Race events (online rooms)
+
+In an online room the host can run a race meeting (**Set up a race event** in
+the 🌐 Online race panel): qualifying heats of up to 6 (host-allocated,
+random, or set by an optional seeding run), qualifying ranked by split (best
+laps plus time) or round by round (position points, best N count), then A to
+Z finals from the lowest up, with optional bump-ups and A-final legs, and an
+optional timed comfort break. Races in an event are timed: when the time is
+up each driver finishes the lap they're on ("18 laps in 5:03.45"). Drivers
+not in a race watch it (the camera follows the leader).
+
+- Rules: `lib/online/raceEvent.ts`; room messages: `components/drive/onlineRace.ts`;
+  panel: `components/drive/EventPanel.tsx`
+- The host saves the event to `raceEvents/{id}` after qualifying and at the end
+  (`lib/online/raceEventStore.ts`); the **Results** page (`/results`) lists them.
+  Needs the `raceEvents` rule in `firestore.rules` deployed
+- The Godot game (rc-track-sim-godot) has the same rules and messages, so
+  events work across the website and the game. Checks:
+  `node tools/raceEventCheck.mjs` (rules against the game's test cases) and
+  `node tools/eventCrossCheck.mjs` (room messages against the game's, see the
+  file)
+
 ### Separate infrastructure
 
 This project is deliberately independent from the original designer:

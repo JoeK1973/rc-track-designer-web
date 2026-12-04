@@ -170,6 +170,10 @@ export default function Header() {
           </div>
         </div>
 
+        <Link href="/results" className="nav-button">
+          Results
+        </Link>
+
         {loading ? (
           <span className="auth-loading">Loading...</span>
         ) : user ? (

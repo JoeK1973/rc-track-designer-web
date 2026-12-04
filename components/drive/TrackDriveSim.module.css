@@ -695,3 +695,64 @@ input.sheetInput::-webkit-inner-spin-button {
 .linkList li[data-status="failed"] span:last-child {
   color: #ff9b8f;
 }
+
+/* Race events (EventPanel.tsx, also the Results page) */
+.eventRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 14px;
+}
+.eventRow > span:first-child {
+  min-width: 170px;
+  color: #aeb9c2;
+}
+.eventValue {
+  min-width: 64px;
+  text-align: center;
+  font-weight: 700;
+}
+.eventChoice[aria-pressed="true"] {
+  background: #e54b38;
+  border-color: #e54b38;
+}
+.eventChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #0f151b;
+  border-radius: 8px;
+  padding: 3px 6px;
+}
+.eventChip button {
+  padding: 2px 6px;
+}
+.eventNext {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 10px 0 4px;
+}
+.eventTableWrap {
+  overflow-x: auto;
+}
+.eventTable {
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+.eventTable th {
+  text-align: left;
+  color: #aeb9c2;
+  font-weight: 600;
+  padding: 3px 8px 3px 0;
+}
+.eventTable td {
+  padding: 3px 8px 3px 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.eventTable tr.selfRow td {
+  color: #ffb066;
+}

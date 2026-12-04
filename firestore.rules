@@ -182,6 +182,16 @@ service cloud.firestore {
       }
     }
 
+    // Race events: the host saves the event (heats, qualifying, finals) after
+    // qualifying and at the end; everyone signed in can read the results.
+    match /raceEvents/{eventId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid;
+      allow update: if signedIn() && resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostUid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+    }
+
     match /trackDesigns/{trackId}/comments/{commentId} {
       allow read: if signedIn()
         && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public';

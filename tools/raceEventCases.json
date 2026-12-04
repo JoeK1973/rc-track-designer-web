@@ -1,0 +1,652 @@
+[
+	{
+		"config": {
+			"aCountBest": 2,
+			"aLegs": 3,
+			"bumpCount": 2,
+			"bumpUps": true,
+			"ranking": "split",
+			"rounds": 3
+		},
+		"entries": [
+			{
+				"id": "d1",
+				"name": "Driver 1"
+			},
+			{
+				"id": "d2",
+				"name": "Driver 2"
+			},
+			{
+				"id": "d3",
+				"name": "Driver 3"
+			},
+			{
+				"id": "d4",
+				"name": "Driver 4"
+			},
+			{
+				"id": "d5",
+				"name": "Driver 5"
+			},
+			{
+				"id": "d6",
+				"name": "Driver 6"
+			},
+			{
+				"id": "d7",
+				"name": "Driver 7"
+			},
+			{
+				"id": "d8",
+				"name": "Driver 8"
+			}
+		],
+		"expect": {
+			"finals": [
+				{
+					"drivers": [
+						"d8",
+						"d7",
+						"d6",
+						"d5",
+						"d4",
+						"d3"
+					],
+					"letter": "A"
+				},
+				{
+					"drivers": [
+						"d4",
+						"d3",
+						"d2",
+						"d1"
+					],
+					"letter": "B"
+				}
+			],
+			"order": [
+				"Qualifying round 1 · Heat 1",
+				"Qualifying round 1 · Heat 2",
+				"Qualifying round 2 · Heat 1",
+				"Qualifying round 2 · Heat 2",
+				"Qualifying round 3 · Heat 1",
+				"Qualifying round 3 · Heat 2",
+				"B Final",
+				"A Final · Leg 1",
+				"A Final · Leg 2",
+				"A Final · Leg 3"
+			],
+			"overall": [
+				"d8",
+				"d7",
+				"d6",
+				"d5",
+				"d4",
+				"d3",
+				"d1",
+				"d2"
+			],
+			"qualifying": [
+				"d8",
+				"d7",
+				"d6",
+				"d5",
+				"d4",
+				"d3",
+				"d2",
+				"d1"
+			]
+		},
+		"log": [
+			{
+				"drivers": [
+					"d5",
+					"d6",
+					"d7",
+					"d8"
+				],
+				"results": [
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 307.1
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 305.4
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 303.7
+					},
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 302.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 311.1
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 309.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.7
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d5",
+					"d6",
+					"d7",
+					"d8"
+				],
+				"results": [
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 306.4
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.7
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 303.0
+					},
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 304.1
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 310.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.0
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 308.1
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d5",
+					"d6",
+					"d7",
+					"d8"
+				],
+				"results": [
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.7
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.0
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 305.1
+					},
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 303.4
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.7
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.0
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 309.1
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 307.4
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d4",
+					"d3",
+					"d2",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 308.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 310.1
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d8",
+					"d7",
+					"d6",
+					"d5",
+					"d4",
+					"d3"
+				],
+				"results": [
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 302.7
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 304.4
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 306.1
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.0
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 308.4
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d8",
+					"d7",
+					"d6",
+					"d5",
+					"d4",
+					"d3"
+				],
+				"results": [
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 303.4
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 305.1
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.0
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.7
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 307.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 309.1
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d8",
+					"d7",
+					"d6",
+					"d5",
+					"d4",
+					"d3"
+				],
+				"results": [
+					{
+						"id": "d8",
+						"laps": 12,
+						"time": 304.1
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 303.0
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.7
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 306.4
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 308.1
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.0
+					}
+				]
+			}
+		],
+		"name": "split, bump-ups, A legs",
+		"seed_order": null
+	},
+	{
+		"config": {
+			"countBest": 2,
+			"ranking": "rounds",
+			"rounds": 3
+		},
+		"entries": [
+			{
+				"id": "d1",
+				"name": "Driver 1"
+			},
+			{
+				"id": "d2",
+				"name": "Driver 2"
+			},
+			{
+				"id": "d3",
+				"name": "Driver 3"
+			},
+			{
+				"id": "d4",
+				"name": "Driver 4"
+			},
+			{
+				"id": "d5",
+				"name": "Driver 5"
+			}
+		],
+		"expect": {
+			"finals": [
+				{
+					"drivers": [
+						"d5",
+						"d4",
+						"d3",
+						"d2",
+						"d1"
+					],
+					"letter": "A"
+				}
+			],
+			"order": [
+				"Qualifying round 1 · Heat 1",
+				"Qualifying round 2 · Heat 1",
+				"Qualifying round 3 · Heat 1",
+				"A Final"
+			],
+			"overall": [
+				"d5",
+				"d4",
+				"d3",
+				"d1",
+				"d2"
+			],
+			"qualifying": [
+				"d5",
+				"d4",
+				"d3",
+				"d2",
+				"d1"
+			]
+		},
+		"log": [
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4",
+					"d5"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 311.1
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 309.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.7
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.0
+					},
+					{
+						"id": "d5",
+						"laps": 0,
+						"time": 0.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4",
+					"d5"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 310.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.0
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 308.1
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 306.4
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d4",
+					"d5"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.7
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.0
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 309.1
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 307.4
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.7
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d5",
+					"d4",
+					"d3",
+					"d2",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.0
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 308.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 310.1
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			}
+		],
+		"name": "round by round"
+	}
+]
