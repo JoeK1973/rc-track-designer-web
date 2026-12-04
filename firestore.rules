@@ -192,6 +192,32 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
     }
 
+    // Saved car setups (the sims' setup sheet): one document per driver
+    // holding the whole list, written when a setup is saved or deleted.
+    match /setups/{userId} {
+      allow read, delete: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['setups', 'updatedAt'])
+        && request.resource.data.setups is list
+        && request.resource.data.setups.size() <= 100;
+    }
+
+    // Lap records: each driver's best lap on a website track in a speed
+    // class (id trackId_speedClass_uid), written only when it improves.
+    match /lapRecords/{recordId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && recordId == request.resource.data.trackId + '_' + request.resource.data.speedClass + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['trackId', 'trackName', 'speedClass', 'uid', 'name', 'time', 'setupName', 'from', 'updatedAt'])
+        && request.resource.data.trackId is string && request.resource.data.trackId.size() > 0 && request.resource.data.trackId.size() <= 100
+        && request.resource.data.speedClass in ['beginner', 'club', 'modified']
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.time is number && request.resource.data.time > 1 && request.resource.data.time < 3600
+        && (resource == null || request.resource.data.time < resource.data.time);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     match /trackDesigns/{trackId}/comments/{commentId} {
       allow read: if signedIn()
         && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public';
