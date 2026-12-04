@@ -1694,9 +1694,12 @@ export default function TrackDriveSim({
       carModel.root.rotation.y = -view.heading;
       tmpWheelYaw.value = car.steer;
       poseWheels(carModel, car.steer, car.wheelSpin);
-      // A touch of body roll for feel.
+      // A touch of body roll for feel, about the car's own long axis (YXZ:
+      // after the heading). The body leans out of the corner: turning right
+      // (lateralG > 0) the left side goes down, a negative turn about +x.
       const lateralG = car.yawRate * car.forwardSpeed;
-      carModel.root.rotation.x = THREE.MathUtils.clamp(lateralG * 0.004, -0.06, 0.06);
+      carModel.root.rotation.order = "YXZ";
+      carModel.root.rotation.x = -THREE.MathUtils.clamp(lateralG * 0.004, -0.06, 0.06);
 
       if (!debug.freeCamera) updateCamera(dt);
 
