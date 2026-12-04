@@ -666,15 +666,52 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     })
   );
 
+  // The touring car model (public/models/touring_car.glb): its own body
+  // texture is the blaze livery; the others are baked copies
+  // (tools/blender/convert_touring_car.py).
+  let touringMaterial: THREE.MeshPhysicalMaterial | null = null;
+  let touringBlaze: THREE.Texture | null = null;
+  const touringMaps = new Map<LiveryId, THREE.Texture>();
+  let currentLivery: LiveryId = liveryId;
+  const applyTouringLivery = () => {
+    if (!touringMaterial || !touringBlaze) return;
+    const id = currentLivery;
+    if (id === "blaze" || !LIVERIES[id]) {
+      touringMaterial.map = touringBlaze;
+      touringMaterial.needsUpdate = true;
+      return;
+    }
+    const ready = touringMaps.get(id);
+    if (ready) {
+      touringMaterial.map = ready;
+      touringMaterial.needsUpdate = true;
+      return;
+    }
+    new THREE.TextureLoader().load(`/models/livery/touring_${id}.jpg`, (texture) => {
+      if (disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      touringMaps.set(id, keep(texture));
+      if (currentLivery === id) applyTouringLivery();
+    });
+  };
+
   const setLivery = (id: LiveryId) => {
+    currentLivery = id;
+    applyTouringLivery();
     const livery = LIVERIES[id] ?? LIVERIES.blaze;
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
     paintBodyAtlas(atlasCanvas, livery);
     atlasTexture.needsUpdate = true;
-    for (const material of [bodyMaterial, atlasMaterial]) {
+    for (const material of [bodyMaterial, atlasMaterial, touringMaterial]) {
+      if (!material) continue;
       material.metalness = livery.metallic ? 0.55 : 0.05;
-      material.roughness = livery.metallic ? 0.38 : 0.32;
+      if (material !== touringMaterial) material.roughness = livery.metallic ? 0.38 : 0.32;
     }
   };
   setLivery(liveryId);
@@ -807,6 +844,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // keeps the livery material (same UV layout); baked shading comes in as
   // vertex colours.
   let disposed = false;
+  let touring = false; // the touring car model has loaded: it replaces the bodies below
   // The converted body (public/models/car_body.glb) is preferred; the
   // Blender-built car supplies the wheels and stands in if it's missing.
   let builtParts: THREE.Object3D[] = [];
@@ -825,6 +863,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         mesh.castShadow = true;
       });
       convertedBody = model;
+      if (touring) model.visible = false;
       body.visible = false;
       wing.visible = false;
       for (const extra of proceduralExtras) extra.visible = false;
@@ -880,7 +919,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       wing.visible = false;
       for (const extra of proceduralExtras) extra.visible = false;
       builtParts = [modelBody, modelWing, modelChassis];
-      for (const part of builtParts) part.visible = !convertedBody;
+      for (const part of builtParts) part.visible = !convertedBody && !touring;
       root.add(modelBody, modelWing, modelChassis);
 
       modelWheel.position.set(0, 0, 0);
@@ -891,6 +930,66 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     },
     undefined,
     () => undefined // keep the code-built car if the model can't load
+  );
+
+  // The touring car: body only (it supplies the wheel positions; the wheels
+  // stay the model above). Pivots: WheelFR/FL/RR/RL in the order of
+  // `spinners` (front right, front left, rear right, rear left).
+  new GLTFLoader().load(
+    "/models/touring_car.glb",
+    (gltf) => {
+      const model = gltf.scene;
+      const touringBody = model.getObjectByName("Body") as THREE.Mesh | undefined;
+      if (disposed || !touringBody) {
+        model.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (mesh.isMesh) mesh.geometry.dispose();
+        });
+        return;
+      }
+      const source = touringBody.material as THREE.MeshStandardMaterial;
+      const material = keep(
+        new THREE.MeshPhysicalMaterial({
+          map: source.map,
+          normalMap: source.normalMap,
+          normalScale: source.normalScale,
+          roughnessMap: source.roughnessMap,
+          // Painted Lexan: the model's metalness map reads as chrome.
+          roughness: source.roughness,
+          metalness: LIVERIES[currentLivery]?.metallic ? 0.55 : 0.05,
+          clearcoat: 1,
+          clearcoatRoughness: 0.06,
+        })
+      );
+      for (const texture of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
+        if (texture) {
+          texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          keep(texture);
+        }
+      }
+      source.dispose();
+      keep(touringBody.geometry);
+      touringBody.material = material;
+      touringBody.castShadow = true;
+      touringMaterial = material;
+      touringBlaze = source.map;
+      applyTouringLivery();
+
+      touring = true;
+      body.visible = false;
+      wing.visible = false;
+      for (const extra of proceduralExtras) extra.visible = false;
+      for (const part of builtParts) part.visible = false;
+      if (convertedBody) convertedBody.visible = false;
+      ["WheelFR", "WheelFL", "WheelRR", "WheelRL"].forEach((name, i) => {
+        const point = model.getObjectByName(name);
+        const pivot = spinners[i]?.parent;
+        if (point && pivot) pivot.position.copy(point.position);
+      });
+      root.add(touringBody);
+    },
+    undefined,
+    () => undefined // keep the older car if the model can't load
   );
 
   return {

@@ -62,7 +62,11 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
 - Code: `components/drive/` (`TrackDriveSim.tsx`, `carPhysics.ts`, `trackGeometry.ts`)
 - Graphics: `hallScene.ts` builds an indoor sports hall (blockwork walls, wooden
   floor, lights, race carpet, foil-wrapped barrier pipes, rostrum) and
-  `carModel.ts` builds the touring car body with selectable liveries. All textures
+  `carModel.ts` loads the touring car (`public/models/touring_car.glb`, the
+  blue and white #22, converted by `tools/blender/convert_touring_car.py`: the
+  other liveries are its body texture hue-shifted, `public/models/livery/`) with
+  the sim's own wheels at its wheel points; the older code-built car stands in
+  if it can't load. All textures
   are drawn in code, so nothing is downloaded
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
 - Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
