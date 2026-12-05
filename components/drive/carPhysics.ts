@@ -1,33 +1,47 @@
-// 2D vehicle model for a 1/10 scale 4WD electric touring car.
-// Units are SI (metres, kilograms, seconds, newtons).
+// The car model for a 1/10 scale 4WD electric touring car: a line-for-line
+// port of the Godot game's scripts/car_physics.gd (same numbers, step for
+// step). Units are SI (metres, kilograms, seconds, newtons).
 //
-// Heading convention: the car faces (cos heading, sin heading) in track
-// coordinates (x right, y down in the designer). Positive steer / yaw rate
-// turns the car towards increasing heading, which is to the driver's right.
+// A rigid body in 3D on four sprung wheels, so cars can pitch, roll, take
+// off, land, tip over and end up on their roofs. The tyres use load transfer,
+// load-sensitive grip, camber and a Pacejka-style lateral force curve, fed
+// with the loads the springs actually carry. The car's setup (carSetup.ts)
+// controls all of it.
 //
-// Each axle's tyres are modelled with load transfer (lateral and
-// longitudinal), load-sensitive grip, camber, and a Pacejka-style lateral
-// force curve. The car's setup (carSetup.ts) controls all of it.
+// Frames: world x and y are the track's (x right, y down in the designer) and
+// world Z = x × y points down into the carpet; `z` and `vz` in the state are
+// height and climb rate (up positive). The body frame is x forward, y right,
+// z down. The orientation is a unit quaternion (body → world). Heading: the
+// car faces (cos heading, sin heading); positive steer / yaw rate turns it
+// towards increasing heading, which is to the driver's right. Roll is
+// positive leaning right, pitch positive nose up.
 
-import {
-  closestPointOnSegment,
-  type CircleCollider,
-  type SegmentCollider,
-} from "./trackGeometry";
+import type { CircleCollider, SegmentCollider } from "./trackGeometry";
 import { DEFAULT_DERIVED, type DerivedSetup } from "./carSetup";
 
 export type SpeedClass = "beginner" | "club" | "modified";
 
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; maxSpeed: number; drive: number }> = {
-  beginner: { label: "Beginner", maxSpeed: 7, drive: 5.5 },
-  club: { label: "Club (17.5T)", maxSpeed: 13, drive: 8 },
-  modified: { label: "Modified", maxSpeed: 20, drive: 11 },
+/**
+ * Wheel speed (m/s) per motor kV: a 2S LiPo (7.4 V), the setup sheet's default
+ * 5.5:1 final drive and 64 mm tyres. A class's maxSpeed is the motor's
+ * no-load speed (the drive force falls to nothing there, like a motor's torque
+ * curve); the setup's FDR scales it (maxSpeedFactor).
+ */
+const SPEED_PER_KV = (7.4 / 5.5 / 60) * (Math.PI * 2) * 0.032;
+/** drive: pull at a standstill per kg (m/s²) before grip limits it. */
+export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number }> = {
+  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV, drive: 7 },
+  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 10 },
+  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 12 },
 };
 
 export const CAR = {
-  mass: 1.5,
-  /** Yaw moment of inertia (mass is concentrated near the middle). */
-  inertia: 0.02,
+  /** Ready to race, with battery. */
+  mass: 1.3,
+  /** Moments of inertia (kg m²): yaw, roll, pitch. */
+  inertia: 0.0173,
+  rollInertia: 0.0043,
+  pitchInertia: 0.0165,
   /** Nominal CG → front axle (for rendering). */
   a: 0.13,
   /** Nominal CG → rear axle (for rendering). */
@@ -35,6 +49,7 @@ export const CAR = {
   width: 0.19,
   length: 0.41,
   wheelRadius: 0.032,
+  tyreWidth: 0.026,
   /**
    * Maximum (average) front wheel angle. With positive Ackermann the inside
    * wheel reaches 25° and the outside wheel about 18°.
@@ -42,9 +57,6 @@ export const CAR = {
   maxSteer: (21.5 * Math.PI) / 180,
   maxSteerInner: (25 * Math.PI) / 180,
   maxSteerOuter: (18 * Math.PI) / 180,
-  /** Roll and pitch inertia of the sprung chassis. */
-  rollInertia: 0.0024,
-  pitchInertia: 0.01,
   /** Tyre grip falls as load rises: fraction lost per 100% extra load. */
   loadSensitivity: 0.35,
   /** Camber (deg) at which the loaded tyre grips best. */
@@ -53,18 +65,77 @@ export const CAR = {
   geometricPitch: 0.4,
   drag: 0.012,
   rolling: 0.35,
-  /** Collision circles along the car's centreline (local x positions). */
-  hitCircles: [0.14, 0, -0.14],
-  hitRadius: 0.095,
 };
+
+/** Tyre squash once a wheel hangs at its droop stop (N/m, N s/m). */
+const TYRE_K = 20000;
+const TYRE_C = 5;
+/** Below this cos(tilt) the suspension no longer holds the car up (blended over the next 0.2). */
+export const UPRIGHT_LIMIT = 0.5;
+/** Chassis, shell and sidewalls on the carpet: a stiff, well damped penalty spring per point, and sliding friction. */
+const GROUND_K = 8000;
+const GROUND_C = 40;
+const SHELL_FRICTION = 0.4;
+const TYRE_SIDE_FRICTION = 0.9;
+const SLIDE_EPS = 0.05;
+/** Barriers: low beams and the taller fence (r 0.05), and posts/markers. */
+const BEAM_HEIGHT = 0.066;
+const FENCE_HEIGHT = 0.18;
+const RESTITUTION = 0.3;
+const SHELL_RESTITUTION = 0.2;
+const FRICTION = 0.25;
+/** How far any collision sphere reaches from the car's centre (plus margin). */
+const CAR_REACH = 0.3;
+/** Seconds a car can lie on its side or roof before a marshal rights it. */
+export const TIPPED_SECONDS = 3;
+
+/** Ground contact points on the body: [x, y, height above the carpet at rest]. */
+const BODY_POINTS = [
+  [0.205, -0.05, 0.02], [0.205, 0.05, 0.02], // front bumper
+  [-0.2, -0.06, 0.03], [-0.2, 0.06, 0.03], // rear bumper
+];
+const SHELL_POINTS = [
+  [0.17, -0.09, 0.05], [0.17, 0.09, 0.05], [-0.17, -0.09, 0.05], [-0.17, 0.09, 0.05], // shoulders
+  [0, -0.095, 0.06], [0, 0.095, 0.06], // sides
+  [0.05, -0.06, 0.11], [0.05, 0.06, 0.11], [-0.07, -0.06, 0.11], [-0.07, 0.06, 0.11], // roof
+  [-0.19, -0.08, 0.115], [-0.19, 0.08, 0.115], // wing
+];
 
 export type CarState = {
   x: number;
   y: number;
+  /** Centre of mass above the carpet (m). */
+  z: number;
+  /** Yaw, unwrapped. */
   heading: number;
   vx: number;
   vy: number;
+  /** Up positive. */
+  vz: number;
+  /** World angular velocity about Z (down) — the heading's rate, positive turns right — and about the track's x and y. */
   yawRate: number;
+  wx: number;
+  wy: number;
+  qw: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  /** Positive leaning right. */
+  roll: number;
+  /** Positive nose up. */
+  pitch: number;
+  /** cos of the tilt: 1 on its wheels, -1 on its roof. */
+  upright: number;
+  wheelsDown: number;
+  /** Each wheel's travel from its ride height (m, up positive): FL FR RL RR. */
+  travel: number[];
+  placed: boolean;
+  /** Centre of mass height on its wheels at rest. */
+  restH: number;
+  /** Seconds on its side or roof. */
+  tipped: number;
+  /** Collision spheres in the body frame: x, y, z (down), radius. */
+  sph: number[];
   steer: number;
   /** Forward speed in the car's frame (m/s). */
   forwardSpeed: number;
@@ -74,16 +145,15 @@ export type CarState = {
   impact: number;
   /** Rear lateral slip, used for tyre squeal. */
   slip: number;
-  /** Chassis roll (rad, positive = leaning to the right) and pitch (positive = nose up). */
-  roll: number;
-  rollRate: number;
-  pitch: number;
-  pitchRate: number;
   /** Throttle after the ESC's punch limit. */
   throttle: number;
-  /** Body-frame accelerations from the last step (m/s²). */
+  /** Heading-frame accelerations from the tyres in the last step (m/s²). */
   ax: number;
   ay: number;
+  /** Last step's axle forces, for the load the suspension links carry. */
+  fyF: number;
+  fyR: number;
+  fxT: number;
 };
 
 export type CarInput = {
@@ -96,35 +166,115 @@ export type CarInput = {
 };
 
 export function createCarState(x: number, y: number, heading: number): CarState {
-  return {
-    x,
-    y,
-    heading,
-    vx: 0,
-    vy: 0,
-    yawRate: 0,
-    steer: 0,
-    forwardSpeed: 0,
-    wheelSpin: 0,
-    impact: 0,
-    slip: 0,
-    roll: 0,
-    rollRate: 0,
-    pitch: 0,
-    pitchRate: 0,
-    throttle: 0,
-    ax: 0,
-    ay: 0,
+  const c: CarState = {
+    x, y, z: 0.0218, heading, vx: 0, vy: 0, vz: 0, yawRate: 0, wx: 0, wy: 0,
+    qw: 1, qx: 0, qy: 0, qz: 0, roll: 0, pitch: 0, upright: 1, wheelsDown: 4,
+    travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [],
+    steer: 0, forwardSpeed: 0, wheelSpin: 0, impact: 0, slip: 0, throttle: 0,
+    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0,
   };
+  setOrientation(c, heading, 0, 0);
+  c.sph = spheres(0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
+  return c;
+}
+
+/** Puts the car on its wheels at its ride height (the first step does this). */
+export function placeCar(car: CarState, s: DerivedSetup) {
+  car.z = s.h;
+  car.restH = s.h;
+  car.vz = 0;
+  car.wx = 0;
+  car.wy = 0;
+  setOrientation(car, car.heading, 0, 0);
+  car.sph = spheres(s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
+  car.placed = true;
+}
+
+/** Sets the orientation from heading, roll and pitch (as a remote car's packet gives them). */
+export function setOrientation(car: CarState, heading: number, roll: number, pitch: number) {
+  const cy = Math.cos(heading / 2);
+  const sy = Math.sin(heading / 2);
+  const cp = Math.cos(pitch / 2);
+  const sp = Math.sin(pitch / 2);
+  const cr = Math.cos(roll / 2);
+  const sr = Math.sin(roll / 2);
+  car.qw = cr * cp * cy + sr * sp * sy;
+  car.qx = sr * cp * cy - cr * sp * sy;
+  car.qy = cr * sp * cy + sr * cp * sy;
+  car.qz = cr * cp * sy - sr * sp * cy;
+  car.heading = heading;
+  car.roll = roll;
+  car.pitch = pitch;
+  car.upright = Math.cos(roll) * Math.cos(pitch);
+}
+
+/** Back on its wheels where it is, stopped (the marshal for a car on its side or roof). The next step sets it down. */
+export function rightCar(car: CarState) {
+  car.vx = 0;
+  car.vy = 0;
+  car.vz = 0;
+  car.yawRate = 0;
+  car.wx = 0;
+  car.wy = 0;
+  car.tipped = 0;
+  car.placed = false;
+  setOrientation(car, car.heading, 0, 0);
+}
+
+/** Counts time on its side or roof; rights the car after TIPPED_SECONDS. True when it did. */
+export function updateTipped(car: CarState, dt: number): boolean {
+  if (car.upright < UPRIGHT_LIMIT) car.tipped += dt;
+  else car.tipped = 0;
+  if (car.tipped < TIPPED_SECONDS) return false;
+  rightCar(car);
+  return true;
+}
+
+/**
+ * For drawing: the model's origin (the carpet under the centre of mass at
+ * rest) and orientation as a three.js-style frame (x along track x, y up, z
+ * along track y; the model faces +x with +z to its right). Quaternion order
+ * x, y, z, w.
+ */
+export function viewPose(car: CarState) {
+  const R = rot(car);
+  const h = car.restH;
+  const n = Math.hypot(car.qx, car.qz, car.qy, car.qw);
+  return {
+    x: car.x + R[2] * h,
+    y: car.z - R[8] * h,
+    z: car.y + R[5] * h,
+    quat: [car.qx / n, -car.qz / n, car.qy / n, car.qw / n] as [number, number, number, number],
+  };
+}
+
+function spheres(a: number, b: number, tf: number, tr: number, h: number, ride: number, rideF: number, rideR: number) {
+  const out: number[] = [];
+  // The shell: two rows of three along the car, and the front bumper.
+  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx, sy, h - 0.055, 0.045);
+  out.push(0.17, 0, h - 0.025, 0.035);
+  // The wheels, touching the outside of each tyre.
+  const hubF = h - ride - CAR.wheelRadius + rideF;
+  const hubR = h - ride - CAR.wheelRadius + rideR;
+  const yf = tf / 2 + CAR.tyreWidth / 2 - CAR.wheelRadius;
+  const yr = tr / 2 + CAR.tyreWidth / 2 - CAR.wheelRadius;
+  out.push(a, -yf, hubF, CAR.wheelRadius, a, yf, hubF, CAR.wheelRadius);
+  out.push(-b, -yr, hubR, CAR.wheelRadius, -b, yr, hubR, CAR.wheelRadius);
+  return out;
 }
 
 const G = 9.81;
 /** Pacejka shape factor: how rounded the lateral force curve is. */
 const SHAPE = 1.3;
-const PEAK_SLIP_TERM = Math.tan(Math.PI / (2 * SHAPE));
+const TAU = Math.PI * 2;
 
 function clamp(v: number, lo: number, hi: number) {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+function smooth(a: number, b: number, v: number) {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 type AxleGrip = {
@@ -138,6 +288,8 @@ type AxleGrip = {
   mu: number;
 };
 
+const muAt = (mu0: number, fz: number, nominal: number) => mu0 * Math.max(0.55, 1 - CAR.loadSensitivity * (fz / nominal - 1));
+
 /** Grip of one axle with a given total load and lateral load transfer. */
 function axleGrip(load: number, transfer: number, mu0: number, cornerPerWheel: number, camberFactor: number): AxleGrip {
   const nominal = (CAR.mass * G) / 4;
@@ -148,11 +300,10 @@ function axleGrip(load: number, transfer: number, mu0: number, cornerPerWheel: n
     outer = Math.max(0, load);
     inner = 0;
   }
-  const muAt = (fz: number) => mu0 * Math.max(0.55, 1 - CAR.loadSensitivity * (fz / nominal - 1));
-  const peak = (muAt(outer) * outer + muAt(inner) * inner) * camberFactor;
+  const peak = (muAt(mu0, outer, nominal) * outer + muAt(mu0, inner, nominal) * inner) * camberFactor;
   const stiffness =
     cornerPerWheel * (Math.pow(Math.max(0, outer) / nominal, 0.8) + Math.pow(Math.max(0, inner) / nominal, 0.8));
-  return { peak, stiffness, outer, inner, mu: muAt(outer) };
+  return { peak, stiffness, outer, inner, mu: muAt(mu0, outer, nominal) };
 }
 
 /** Lateral force (N) for a slip angle, with a rounded peak and a gentle fall-off past it. */
@@ -168,6 +319,98 @@ function camberGrip(effectiveCamber: number) {
   return Math.max(0.85, 1 - 0.01 * d * d);
 }
 
+const phaseGrip = (grip: { mid: number; on: number; off: number }, onPower: number, offPower: number, extra: number) =>
+  Math.max(0.6, grip.mid * (1 + onPower * grip.on + offPower * grip.off + extra));
+
+function traction(grip: AxleGrip, lock: number) {
+  const innerCap = grip.mu * grip.inner;
+  const outerCap = grip.mu * grip.outer;
+  return 2 * innerCap + lock * (outerCap - innerCap);
+}
+
+const remaining = (peak: number, longForce: number) => Math.sqrt(Math.max(0, peak * peak - longForce * 0.6 * longForce * 0.6));
+
+// --- Rigid-body helpers -----------------------------------------------------------
+
+/** The rotation matrix (body → world), row-major. */
+function rot(c: CarState): number[] {
+  const w = c.qw;
+  const x = c.qx;
+  const y = c.qy;
+  const z = c.qz;
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+  ];
+}
+
+/** Inverse inertia (world frame) times a world vector. */
+function invInertia(R: number[], x: number, y: number, z: number): [number, number, number] {
+  const bx = (R[0] * x + R[3] * y + R[6] * z) / CAR.rollInertia;
+  const by = (R[1] * x + R[4] * y + R[7] * z) / CAR.pitchInertia;
+  const bz = (R[2] * x + R[5] * y + R[8] * z) / CAR.inertia;
+  return [R[0] * bx + R[1] * by + R[2] * bz, R[3] * bx + R[4] * by + R[5] * bz, R[6] * bx + R[7] * by + R[8] * bz];
+}
+
+/** How much the contact point's velocity along n changes per unit impulse along n at arm a. */
+function invMassAlong(R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number) {
+  const cx = ay * nz - az * ny;
+  const cy = az * nx - ax * nz;
+  const cz = ax * ny - ay * nx;
+  const i = invInertia(R, cx, cy, cz);
+  return 1 / CAR.mass + (cx * i[0] + cy * i[1] + cz * i[2]);
+}
+
+/** Applies impulse J (world, Z down) at arm a. */
+function applyImpulse(car: CarState, R: number[], ax: number, ay: number, az: number, jx: number, jy: number, jz: number) {
+  car.vx += jx / CAR.mass;
+  car.vy += jy / CAR.mass;
+  car.vz -= jz / CAR.mass;
+  const i = invInertia(R, ay * jz - az * jy, az * jx - ax * jz, ax * jy - ay * jx);
+  car.wx += i[0];
+  car.wy += i[1];
+  car.yawRate += i[2];
+}
+
+/** Forces and torques (world frame, about the centre of mass) for one step. */
+type Acc = { fx: number; fy: number; fz: number; tx: number; ty: number; tz: number };
+
+function push(acc: Acc, ax: number, ay: number, az: number, fx: number, fy: number, fz: number) {
+  acc.fx += fx;
+  acc.fy += fy;
+  acc.fz += fz;
+  acc.tx += ay * fz - az * fy;
+  acc.ty += az * fx - ax * fz;
+  acc.tz += ax * fy - ay * fx;
+}
+
+/** A body point (body frame) against the carpet: returns the load it takes. */
+function groundPoint(car: CarState, R: number[], acc: Acc, bx: number, by: number, bz: number, scale: number, mu: number) {
+  const ax = R[0] * bx + R[1] * by + R[2] * bz;
+  const ay = R[3] * bx + R[4] * by + R[5] * bz;
+  const az = R[6] * bx + R[7] * by + R[8] * bz;
+  const pen = az - car.z; // how far below the carpet
+  if (pen <= 0) return 0;
+  const pvx = car.vx + car.wy * az - car.yawRate * ay;
+  const pvy = car.vy + car.yawRate * ax - car.wx * az;
+  const pvz = -car.vz + car.wx * ay - car.wy * ax;
+  const n = Math.max(0, (GROUND_K * pen + GROUND_C * pvz) * scale);
+  if (n <= 0) return 0;
+  const f = (mu * n) / Math.max(Math.sqrt(pvx * pvx + pvy * pvy), SLIDE_EPS);
+  push(acc, ax, ay, az, -pvx * f, -pvy * f, -n);
+  return n;
+}
+
+function updateAngles(car: CarState, R: number[]) {
+  const h = Math.atan2(R[3], R[0]);
+  const d = h - car.heading;
+  car.heading += d - TAU * Math.floor(d / TAU + 0.5);
+  car.roll = Math.atan2(R[7], R[8]);
+  car.pitch = Math.asin(clamp(-R[6], -1, 1));
+  car.upright = R[8];
+}
+
 export function stepCar(
   car: CarState,
   input: CarInput,
@@ -177,18 +420,20 @@ export function stepCar(
   circles: CircleCollider[],
   setup: DerivedSetup = DEFAULT_DERIVED
 ) {
-  const cls = SPEED_CLASSES[speedClass];
   const s = setup;
+  if (!car.placed) placeCar(car, s);
+  const cls = SPEED_CLASSES[speedClass];
   const m = CAR.mass;
+  const R = rot(car);
+  const dZ = R[8];
   const fx = Math.cos(car.heading);
   const fy = Math.sin(car.heading);
   // Right-hand vector in track coordinates.
   const rx = -fy;
   const ry = fx;
+  const acc: Acc = { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0 };
 
   const u = car.vx * fx + car.vy * fy; // forward speed
-  const v = car.vx * rx + car.vy * ry; // lateral speed (positive = right)
-  const r = car.yawRate;
 
   // Inputs -------------------------------------------------------------------
   const throttleIn = clamp(input.throttle, 0, 1);
@@ -197,54 +442,87 @@ export function stepCar(
   car.throttle = throttleIn < car.throttle ? throttleIn : Math.min(throttleIn, car.throttle + s.punchRate * dt);
   const throttle = car.throttle;
 
-  // Load transfer --------------------------------------------------------------
+  // Suspension -----------------------------------------------------------------
+  // Each wheel slides along the body's z axis from its droop stop. The spring
+  // is preloaded so that at rest it sits `droop` up from the stop carrying its
+  // share of the weight; past the stop only the tyre squashes.
   const L = s.L;
-  const loadFrontStatic = (m * G * s.b) / L;
-  const loadRearStatic = (m * G * s.a) / L;
-
-  // Pitch: part of the transfer goes straight through the suspension links,
-  // the rest through the springs and dampers, limited by droop and bottoming.
-  const pitchMoment = m * car.ax * s.h * (1 - CAR.geometricPitch) * (car.ax < 0 ? s.antiDiveFactor : 1);
-  const pitchAccel = (pitchMoment - s.kPitch * car.pitch - s.cPitch * car.pitchRate) / CAR.pitchInertia;
-  car.pitchRate += pitchAccel * dt;
-  car.pitch += car.pitchRate * dt;
-  if (car.pitch > s.pitchUpMax) {
-    car.pitch = s.pitchUpMax;
-    car.pitchRate = Math.min(0, car.pitchRate);
-  } else if (car.pitch < -s.pitchDownMax) {
-    car.pitch = -s.pitchDownMax;
-    car.pitchRate = Math.max(0, car.pitchRate);
+  const blend = smooth(UPRIGHT_LIMIT, UPRIGHT_LIMIT + 0.2, dZ);
+  const ride = (s.rideF + s.rideR) / 2;
+  const comp = [0, 0, 0, 0];
+  const rate = [0, 0, 0, 0];
+  const arm: number[] = []; // each hub's arm from the centre of mass, world frame
+  for (let i = 0; i < 4; i += 1) {
+    const isFront = i < 2;
+    const bx = isFront ? s.a : -s.b;
+    const t = isFront ? s.tf : s.tr;
+    const by = i % 2 === 0 ? -t / 2 : t / 2;
+    const bz = s.h - ride - CAR.wheelRadius + (isFront ? s.rideF : s.rideR) + (isFront ? s.droopF : s.droopR);
+    const ax = R[0] * bx + R[1] * by + R[2] * bz;
+    const ay = R[3] * bx + R[4] * by + R[5] * bz;
+    const az = R[6] * bx + R[7] * by + R[8] * bz;
+    arm.push(ax, ay, az);
+    if (dZ > UPRIGHT_LIMIT) {
+      comp[i] = (CAR.wheelRadius + az - car.z) / dZ;
+      rate[i] = (-car.vz + car.wx * ay - car.wy * ax) / dZ;
+    } else {
+      comp[i] = -1;
+    }
   }
-  // Positive = load moved to the rear.
-  const longTransfer =
-    (CAR.geometricPitch * m * car.ax * s.h + s.kPitch * car.pitch + s.cPitch * car.pitchRate) / L;
-  const loadFront = Math.max(0.05 * m * G, loadFrontStatic - longTransfer);
-  const loadRear = Math.max(0.05 * m * G, loadRearStatic + longTransfer);
-
-  // Roll: geometric transfer through the roll centres acts instantly; the
-  // rest goes through roll stiffness (springs + bars) and the dampers.
-  const rollAxis = (s.b * s.hrf + s.a * s.hrr) / L;
-  const rollMoment = m * car.ay * Math.max(0, s.h - rollAxis);
-  const kRoll = s.kRollF + s.kRollR;
-  const cRoll = s.cRollF + s.cRollR;
-  const rollAccel = (rollMoment - kRoll * car.roll - cRoll * car.rollRate) / CAR.rollInertia;
-  car.rollRate += rollAccel * dt;
-  car.roll += car.rollRate * dt;
-  const rollLimit = 0.06;
-  if (Math.abs(car.roll) > rollLimit) {
-    car.roll = Math.sign(car.roll) * rollLimit;
-    car.rollRate = 0;
+  const loads = [0, 0, 0, 0];
+  let down = 0;
+  for (let i = 0; i < 4; i += 1) {
+    const isFront = i < 2;
+    const droop = isFront ? s.droopF : s.droopR;
+    const c = comp[i];
+    let f = 0;
+    if (c > -0.01) {
+      const k = isFront ? s.kWheelF : s.kWheelR;
+      const pre = Math.max(0, (m * G * (isFront ? s.b : s.a)) / L / 2 - k * droop);
+      if (c > 0) {
+        const t = isFront ? s.tf : s.tr;
+        const other = i % 2 === 0 ? comp[i + 1] : comp[i - 1];
+        const bar = ((isFront ? s.kBarF : s.kBarR) / (t * t)) * (c - Math.max(0, other));
+        f = pre + k * c + (isFront ? s.cWheelF : s.cWheelR) * rate[i] + bar;
+      } else {
+        f = pre + TYRE_K * c + TYRE_C * rate[i];
+      }
+    }
+    const n = Math.max(0, f) * blend * dZ;
+    loads[i] = n;
+    car.travel[i] = (c > 0 ? clamp(c, 0, droop + ride) : 0) - droop;
+    if (n > 0) {
+      down += 1;
+      push(acc, arm[i * 3], arm[i * 3 + 1], arm[i * 3 + 2], 0, 0, -n);
+    }
   }
-  const latTransferF = ((m * car.ay * s.b * s.hrf) / L + s.kRollF * car.roll + s.cRollF * car.rollRate) / s.tf;
-  const latTransferR = ((m * car.ay * s.a * s.hrr) / L + s.kRollR * car.roll + s.cRollR * car.rollRate) / s.tr;
+  car.wheelsDown = down;
+
+  // Loads the links carry straight to the tyres (from last step's forces):
+  // lateral force acts at the roll centres, drive and braking at a height set
+  // by the anti geometry, so only the rest goes through the springs.
+  const anti = car.fxT < 0 ? s.antiDiveFactor : 1;
+  const hp = s.h * (1 - (1 - CAR.geometricPitch) * anti);
+  let loadFront = loads[0] + loads[1];
+  let loadRear = loads[2] + loads[3];
+  const longShift = (car.fxT * hp) / L;
+  if (loadFront > 0 && loadRear > 0) {
+    const shift = clamp(longShift, -loadRear, loadFront);
+    loadFront -= shift;
+    loadRear += shift;
+  }
+  const latTransferF = (loads[0] - loads[1]) / 2 + (car.fyF * s.hrf) / s.tf;
+  const latTransferR = (loads[2] - loads[3]) / 2 + (car.fyR * s.hrr) / s.tr;
+  const ground = Math.min(1, (loadFront + loadRear) / (m * G));
 
   // Steering ---------------------------------------------------------------------
   // A speed-sensitive limit (like a transmitter's dual rate) keeps full lock
   // near the front tyres' peak slip, plus a servo-like slew rate.
   const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1);
-  const peakSlip = (PEAK_SLIP_TERM * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
+  const peakSlip = (Math.tan(Math.PI / (2 * SHAPE)) * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
   const maxSteer = CAR.maxSteer * s.steerRate;
-  const steerLimit = Math.min(maxSteer, peakSlip * 1.05 + (L * s.mu * G) / Math.max(1, u * u));
+  let steerLimit = Math.min(maxSteer, peakSlip * 1.05 + (L * s.mu * G) / Math.max(1, u * u));
+  if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
   const servoRate = 6.5; // rad/s
   car.steer += clamp(targetSteer - car.steer, -servoRate * dt, servoRate * dt);
@@ -255,8 +533,6 @@ export function stepCar(
   // neither = mid-corner.
   const onPower = clamp(car.ax / 3, 0, 1);
   const offPower = clamp(-car.ax / 3, 0, 1);
-  const phaseGrip = (grip: { mid: number; on: number; off: number }, extra = 0) =>
-    Math.max(0.6, grip.mid * (1 + onPower * grip.on + offPower * grip.off + extra));
 
   // Camber: body roll tips the loaded tyre towards positive camber; caster
   // leans the steered front wheels into the corner.
@@ -265,8 +541,8 @@ export function stepCar(
   const camberF = camberGrip(s.camberF + rollDeg * 0.7 - casterGain);
   const camberR = camberGrip(s.camberR + rollDeg * 0.7);
 
-  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF));
-  const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, brake * s.rearBrakeGrip));
+  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0));
+  const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, onPower, offPower, brake * s.rearBrakeGrip));
 
   // Longitudinal forces ------------------------------------------------------------
   const maxSpeed = cls.maxSpeed * s.maxSpeedFactor;
@@ -279,11 +555,6 @@ export function stepCar(
     const demand = (throttle * cls.drive * s.driveFactor * m * headroom) / 2;
     // A diff sends drive to the wheel with least grip; locking lets the
     // loaded outside wheel use more of it.
-    const traction = (grip: AxleGrip, lock: number) => {
-      const innerCap = grip.mu * grip.inner;
-      const outerCap = grip.mu * grip.outer;
-      return 2 * innerCap + lock * (outerCap - innerCap);
-    };
     const capF = traction(front, s.frontLock);
     const capR = traction(rear, s.rearLock);
     driveFront = Math.min(demand, capF);
@@ -300,41 +571,123 @@ export function stepCar(
   brakeForce = Math.min(brakeForce, 0.98 * (front.peak + rear.peak));
   const brakeSign = Math.sign(u);
   // Brakes on all four wheels, shared by axle load.
-  const brakeFront = brakeForce * (loadFront / (loadFront + loadRear));
+  const brakeFront = brakeForce * (loadFront / Math.max(1e-9, loadFront + loadRear));
   const brakeRear = brakeForce - brakeFront;
-  const resist = CAR.drag * u * Math.abs(u) + (Math.abs(u) > 0.02 ? (CAR.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0);
-  const longFront = driveFront - brakeFront * brakeSign - resist / 2;
-  const longRear = driveRear - brakeRear * brakeSign - resist / 2;
+  const rolling = (Math.abs(u) > 0.02 ? (CAR.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
+  const longFront = driveFront - brakeFront * brakeSign - rolling / 2;
+  let longRear = driveRear - brakeRear * brakeSign - rolling / 2;
+  const drag = CAR.drag * u * Math.abs(u); // air, at the centre of mass
+
+  // Slip at each axle's contact patch (the ground under the axle), in the
+  // car's heading frame.
+  const gfx = R[2] * s.h;
+  const gfy = R[5] * s.h;
+  const gfz = R[8] * s.h;
+  const pfx = R[0] * s.a + gfx;
+  const pfy = R[3] * s.a + gfy;
+  const pfz = R[6] * s.a + gfz;
+  const prx = -R[0] * s.b + gfx;
+  const pry = -R[3] * s.b + gfy;
+  const prz = -R[6] * s.b + gfz;
+  const vfx = car.vx + car.wy * pfz - car.yawRate * pfy;
+  const vfy = car.vy + car.yawRate * pfx - car.wx * pfz;
+  const vrx = car.vx + car.wy * prz - car.yawRate * pry;
+  const vry = car.vy + car.yawRate * prx - car.wx * prz;
+  const uf = vfx * fx + vfy * fy;
+  const vf = vfx * rx + vfy * ry;
+  const ur = vrx * fx + vry * fy;
+  const vrLat = vrx * rx + vry * ry;
 
   // Lateral tyre forces, using what's left after longitudinal force (friction
   // ellipse, softened because 4WD shares the work).
-  const remaining = (peak: number, longForce: number) => Math.sqrt(Math.max(0, peak * peak - longForce * 0.6 * longForce * 0.6));
   const cd = Math.cos(delta);
   const sd = Math.sin(delta);
-  const vfLong = u * cd + (v + s.a * r) * sd;
-  const vfLat = -u * sd + (v + s.a * r) * cd;
+  const vfLong = uf * cd + vf * sd;
+  const vfLat = -uf * sd + vf * cd;
   const alphaF = Math.atan(vfLat / Math.max(Math.abs(vfLong), 0.35));
-  const vrLat = v - s.b * r;
-  const alphaR = Math.atan(vrLat / Math.max(Math.abs(u), 0.35));
+  const alphaR = Math.atan(vrLat / Math.max(Math.abs(ur), 0.35));
   const fyFront = lateralForce(alphaF, remaining(front.peak, longFront) * frontSpin, front.stiffness);
-  const fyRear = lateralForce(alphaR, remaining(rear.peak, longRear) * rearSpin, rear.stiffness);
+  let fyRear = lateralForce(alphaR, remaining(rear.peak, longRear) * rearSpin, rear.stiffness);
   car.slip = Math.abs(vrLat);
 
-  // Body-frame resultant.
-  const bodyFx = longFront * cd - fyFront * sd + longRear;
-  const bodyFy = longFront * sd + fyFront * cd + fyRear;
-  const torque = s.a * (longFront * sd + fyFront * cd) - s.b * fyRear - s.yawDamping * r;
+  // Heading-frame forces at each axle: lateral at the roll centre,
+  // longitudinal at the anti-geometry height.
+  let bodyFxF = longFront * cd - fyFront * sd;
+  let bodyFyF = longFront * sd + fyFront * cd;
+  if (loadFront > 0) {
+    const zl = s.h - s.hrf;
+    push(acc, R[0] * s.a + R[2] * zl, R[3] * s.a + R[5] * zl, R[6] * s.a + R[8] * zl, bodyFyF * rx, bodyFyF * ry, 0);
+    const zp = s.h - hp;
+    push(acc, R[0] * s.a + R[2] * zp, R[3] * s.a + R[5] * zp, R[6] * s.a + R[8] * zp, bodyFxF * fx, bodyFxF * fy, 0);
+  } else {
+    bodyFxF = 0;
+    bodyFyF = 0;
+  }
+  if (loadRear > 0) {
+    const zl = s.h - s.hrr;
+    push(acc, -R[0] * s.b + R[2] * zl, -R[3] * s.b + R[5] * zl, -R[6] * s.b + R[8] * zl, fyRear * rx, fyRear * ry, 0);
+    const zp = s.h - hp;
+    push(acc, -R[0] * s.b + R[2] * zp, -R[3] * s.b + R[5] * zp, -R[6] * s.b + R[8] * zp, longRear * fx, longRear * fy, 0);
+  } else {
+    fyRear = 0;
+    longRear = 0;
+  }
+  car.fyF = bodyFyF;
+  car.fyR = fyRear;
+  car.fxT = bodyFxF + longRear;
+  acc.fx -= drag * fx;
+  acc.fy -= drag * fy;
+  acc.tz -= s.yawDamping * car.yawRate * ground;
+  car.ax = (car.fxT - drag) / m;
+  car.ay = (bodyFyF + fyRear) / m;
 
-  car.ax = bodyFx / m;
-  car.ay = bodyFy / m;
-  car.vx += ((bodyFx * fx + bodyFy * rx) / m) * dt;
-  car.vy += ((bodyFx * fy + bodyFy * ry) / m) * dt;
-  car.yawRate += (torque / CAR.inertia) * dt;
+  // Chassis, shell and tyre sidewalls on the carpet ---------------------------
+  const plate = s.h - ride;
+  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px, py, plate, 1, SHELL_FRICTION);
+  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION);
+  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION);
+  if (blend < 1) {
+    // The lowest point of each tyre's outer face.
+    const len = Math.sqrt(R[6] * R[6] + R[8] * R[8]);
+    const dx = len > 1e-3 ? R[6] / len : 0;
+    const dz = len > 1e-3 ? R[8] / len : 0;
+    for (let i = 0; i < 4; i += 1) {
+      const isFront = i < 2;
+      const t = isFront ? s.tf : s.tr;
+      const by = (t / 2 + CAR.tyreWidth / 2) * (i % 2 === 0 ? -1 : 1);
+      const hub = s.h - ride - CAR.wheelRadius + (isFront ? s.rideF : s.rideR);
+      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + CAR.wheelRadius * dx, by, hub + CAR.wheelRadius * dz, 1 - blend, TYRE_SIDE_FRICTION);
+    }
+  }
+
+  acc.fz += m * G;
+
+  // Integrate -------------------------------------------------------------------
+  car.vx += (acc.fx / m) * dt;
+  car.vy += (acc.fy / m) * dt;
+  car.vz -= (acc.fz / m) * dt;
+  // Angular: in the body frame, with the gyroscopic term.
+  const wz = car.yawRate;
+  let p = R[0] * car.wx + R[3] * car.wy + R[6] * wz;
+  let q = R[1] * car.wx + R[4] * car.wy + R[7] * wz;
+  let r = R[2] * car.wx + R[5] * car.wy + R[8] * wz;
+  const tbx = R[0] * acc.tx + R[3] * acc.ty + R[6] * acc.tz;
+  const tby = R[1] * acc.tx + R[4] * acc.ty + R[7] * acc.tz;
+  const tbz = R[2] * acc.tx + R[5] * acc.ty + R[8] * acc.tz;
+  const lx = CAR.rollInertia * p;
+  const ly = CAR.pitchInertia * q;
+  const lz = CAR.inertia * r;
+  p += ((tbx - (q * lz - r * ly)) / CAR.rollInertia) * dt;
+  q += ((tby - (r * lx - p * lz)) / CAR.pitchInertia) * dt;
+  r += ((tbz - (p * ly - q * lx)) / CAR.inertia) * dt;
+  car.wx = R[0] * p + R[1] * q + R[2] * r;
+  car.wy = R[3] * p + R[4] * q + R[5] * r;
+  car.yawRate = R[6] * p + R[7] * q + R[8] * r;
 
   // Brakes stop the car dead rather than reversing it; settle completely when
-  // stopped with no throttle so it doesn't creep.
+  // stopped on its wheels with no throttle so it doesn't creep.
   const forward = car.vx * fx + car.vy * fy;
-  if (throttle === 0 && Math.abs(forward) < 0.05 && Math.hypot(car.vx, car.vy) < 0.08) {
+  if (throttle === 0 && down === 4 && Math.abs(forward) < 0.05 && Math.sqrt(car.vx * car.vx + car.vy * car.vy) < 0.08) {
     car.vx = 0;
     car.vy = 0;
     car.yawRate *= 0.5;
@@ -342,90 +695,186 @@ export function stepCar(
 
   car.x += car.vx * dt;
   car.y += car.vy * dt;
-  car.heading += car.yawRate * dt;
-
+  car.z += car.vz * dt;
+  integrateOrientation(car, dt);
   resolveCollisions(car, segments, circles);
 
   car.forwardSpeed = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
   car.wheelSpin += (car.forwardSpeed / CAR.wheelRadius) * dt;
 }
 
+function integrateOrientation(car: CarState, dt: number) {
+  const wx = car.wx;
+  const wy = car.wy;
+  const wz = car.yawRate;
+  const qw = car.qw;
+  const qx = car.qx;
+  const qy = car.qy;
+  const qz = car.qz;
+  car.qw = qw - 0.5 * dt * (wx * qx + wy * qy + wz * qz);
+  car.qx = qx + 0.5 * dt * (qw * wx + wy * qz - wz * qy);
+  car.qy = qy + 0.5 * dt * (qw * wy + wz * qx - wx * qz);
+  car.qz = qz + 0.5 * dt * (qw * wz + wx * qy - wy * qx);
+  const n = Math.sqrt(car.qw * car.qw + car.qx * car.qx + car.qy * car.qy + car.qz * car.qz);
+  car.qw /= n;
+  car.qx /= n;
+  car.qy /= n;
+  car.qz /= n;
+  updateAngles(car, rot(car));
+}
+
+// --- Barriers ------------------------------------------------------------------------
+// Each collision sphere against the barriers as solids: a segment is a rounded
+// beam (its radius) BEAM_HEIGHT tall, or FENCE_HEIGHT for the fence; a circle
+// is a post that tall. A sphere above the top can catch the edge and ride up,
+// which is how cars climb barriers and tip.
+
+export function barrierHeight(radius: number) {
+  return Math.abs(radius - 0.05) < 1e-6 ? FENCE_HEIGHT : BEAM_HEIGHT;
+}
+
+function closestOnSegment(ax: number, ay: number, bx: number, by: number, px: number, py: number): [number, number] {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-12) return [ax, ay];
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / lenSq, 0, 1);
+  return [ax + abx * t, ay + aby * t];
+}
+
 function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: CircleCollider[]) {
-  const fx = Math.cos(car.heading);
-  const fy = Math.sin(car.heading);
-  const restitution = 0.35;
-  const friction = 0.25;
-
-  for (const offset of CAR.hitCircles) {
-    const p = { x: car.x + fx * offset, y: car.y + fy * offset };
-
-    const contact = (qx: number, qy: number, otherRadius: number) => {
-      let nx = p.x - qx;
-      let ny = p.y - qy;
-      const dist = Math.hypot(nx, ny);
-      const minDist = CAR.hitRadius + otherRadius;
-      if (dist >= minDist) return;
-      if (dist < 1e-6) {
-        nx = -fx;
-        ny = -fy;
+  let R: number[] | null = null;
+  const count = segments.length + circles.length;
+  for (let idx = 0; idx < count; idx += 1) {
+    const isSeg = idx < segments.length;
+    const seg = isSeg ? segments[idx] : null;
+    const circ = isSeg ? null : circles[idx - segments.length];
+    const rb = seg ? seg.r : circ!.r;
+    const top = seg ? barrierHeight(rb) : BEAM_HEIGHT;
+    const closest = (px: number, py: number): [number, number] =>
+      seg ? closestOnSegment(seg.a.x, seg.a.y, seg.b.x, seg.b.y, px, py) : [circ!.c.x, circ!.c.y];
+    // Too far from the car's centre for any sphere to touch.
+    const q = closest(car.x, car.y);
+    const ddx = car.x - q[0];
+    const ddy = car.y - q[1];
+    if (ddx * ddx + ddy * ddy > (CAR_REACH + rb) * (CAR_REACH + rb)) continue;
+    if (!R) R = rot(car);
+    let w = 0;
+    let maxPen = 0;
+    let mx = 0;
+    let my = 0;
+    let mz = 0;
+    let mnx = 0;
+    let mny = 0;
+    let mnz = 0;
+    let me = 0;
+    for (let si = 0; si < car.sph.length / 4; si += 1) {
+      const sx = car.sph[si * 4];
+      const sy = car.sph[si * 4 + 1];
+      const sz = car.sph[si * 4 + 2];
+      const sr = car.sph[si * 4 + 3];
+      const ax = R[0] * sx + R[1] * sy + R[2] * sz;
+      const ay = R[3] * sx + R[4] * sy + R[5] * sz;
+      const az = R[6] * sx + R[7] * sy + R[8] * sz;
+      const cx = car.x + ax;
+      const cy = car.y + ay;
+      const hc = car.z - az; // the sphere centre's height
+      const p = closest(cx, cy);
+      const dx = cx - p[0];
+      const dy = cy - p[1];
+      const d = Math.sqrt(dx * dx + dy * dy);
+      let hx = 0;
+      let hy = 0;
+      if (d < 1e-6) {
+        hx = -Math.cos(car.heading);
+        hy = -Math.sin(car.heading);
       } else {
-        nx /= dist;
-        ny /= dist;
+        hx = dx / d;
+        hy = dy / d;
       }
-
-      // Push out of penetration.
-      const pen = minDist - Math.max(dist, 0);
-      car.x += nx * pen;
-      car.y += ny * pen;
-      p.x += nx * pen;
-      p.y += ny * pen;
-
-      // Velocity of the contact point.
-      const armX = p.x - car.x;
-      const armY = p.y - car.y;
-      const vpx = car.vx - car.yawRate * armY;
-      const vpy = car.vy + car.yawRate * armX;
-      const vn = vpx * nx + vpy * ny;
-      if (vn >= 0) return;
-
-      const armCrossN = armX * ny - armY * nx;
-      const invMass = 1 / CAR.mass + (armCrossN * armCrossN) / CAR.inertia;
-      const j = (-(1 + restitution) * vn) / invMass;
-      car.vx += (j * nx) / CAR.mass;
-      car.vy += (j * ny) / CAR.mass;
-      car.yawRate += (j * armCrossN) / CAR.inertia;
-
-      // Scrape friction along the barrier.
-      const tx = -ny;
-      const ty = nx;
-      const vt = vpx * tx + vpy * ty;
-      const armCrossT = armX * ty - armY * tx;
-      const invMassT = 1 / CAR.mass + (armCrossT * armCrossT) / CAR.inertia;
-      const jt = clamp(-vt / invMassT, -friction * j, friction * j);
-      car.vx += (jt * tx) / CAR.mass;
-      car.vy += (jt * ty) / CAR.mass;
-      car.yawRate += (jt * armCrossT) / CAR.inertia;
-
-      car.impact = Math.max(car.impact, -vn);
-    };
-
-    for (const s of segments) {
-      const q = closestPointOnSegment(p, s.a, s.b);
-      contact(q.x, q.y, s.r);
+      let nx = 0;
+      let ny = 0;
+      let nz = 0;
+      let dist = 0;
+      if (hc <= top) {
+        dist = d - rb;
+        nx = hx;
+        ny = hy;
+      } else if (d <= rb) {
+        dist = hc - top;
+        nz = -1;
+      } else {
+        const ex = d - rb;
+        const ez = hc - top;
+        dist = Math.sqrt(ex * ex + ez * ez);
+        nx = (hx * ex) / dist;
+        ny = (hy * ex) / dist;
+        nz = -ez / dist;
+      }
+      if (dist >= sr) continue;
+      // Gather every sphere touching this barrier into one contact (weighted
+      // by depth), so a square hit stays square instead of whichever sphere is
+      // handled first twisting the car.
+      const pen = sr - dist;
+      w += pen;
+      maxPen = Math.max(maxPen, pen);
+      mx += (ax - nx * sr) * pen;
+      my += (ay - ny * sr) * pen;
+      mz += (az - nz * sr) * pen;
+      mnx += nx * pen;
+      mny += ny * pen;
+      mnz += nz * pen;
+      me += (si < 7 ? SHELL_RESTITUTION : RESTITUTION) * pen;
     }
-    for (const c of circles) {
-      contact(c.c.x, c.c.y, c.r);
-    }
+    if (w <= 0) continue;
+    const nl = Math.sqrt(mnx * mnx + mny * mny + mnz * mnz);
+    if (nl < 1e-9) continue;
+    mnx /= nl;
+    mny /= nl;
+    mnz /= nl;
+    car.x += mnx * maxPen;
+    car.y += mny * maxPen;
+    car.z -= mnz * maxPen;
+    barrierImpulse(car, R, mx / w, my / w, mz / w, mnx, mny, mnz, me / w);
   }
 }
 
+function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number, e: number) {
+  const pvx = car.vx + car.wy * az - car.yawRate * ay;
+  const pvy = car.vy + car.yawRate * ax - car.wx * az;
+  const pvz = -car.vz + car.wx * ay - car.wy * ax;
+  const vn = pvx * nx + pvy * ny + pvz * nz;
+  if (vn >= 0) return;
+  const j = (-(1 + e) * vn) / invMassAlong(R, ax, ay, az, nx, ny, nz);
+  let jx = j * nx;
+  let jy = j * ny;
+  let jz = j * nz;
+  // Scrape friction along the barrier.
+  const tvx = pvx - vn * nx;
+  const tvy = pvy - vn * ny;
+  const tvz = pvz - vn * nz;
+  const vt = Math.sqrt(tvx * tvx + tvy * tvy + tvz * tvz);
+  if (vt > 1e-9) {
+    const tx = tvx / vt;
+    const ty = tvy / vt;
+    const tz = tvz / vt;
+    const jt = Math.min(vt / invMassAlong(R, ax, ay, az, tx, ty, tz), FRICTION * j);
+    jx -= jt * tx;
+    jy -= jt * ty;
+    jz -= jt * tz;
+  }
+  applyImpulse(car, R, ax, ay, az, jx, jy, jz);
+  car.impact = Math.max(car.impact, -vn);
+}
+
 // --- Car against car ----------------------------------------------------------
-// Two movable bodies: equal and opposite impulses at the contact, from the
-// relative velocity of the two contact points (momentum is conserved), with
-// the spin each impulse gives about each car's centre of mass. Polycarbonate
-// shells over foam bumpers give a soft knock: much less bounce than a barrier,
-// and the shells grip a little as they rub. The tyres (stepCar) then fight the
-// sideways slide. The same as the Godot game's CarPhysics.collide_cars.
+// Two movable bodies: equal and opposite impulses at the contact between two
+// of their collision spheres, from the relative velocity of the contact
+// points (momentum is conserved), with the spin each impulse gives each car in
+// all three axes: a wheel striking another car's side above its centre of
+// mass can roll it over. Polycarbonate shells over foam bumpers give a soft
+// knock: much less bounce than a barrier, and the shells grip a little as they
+// rub. The tyres (stepCar) then fight the sideways slide.
 
 const CAR_RESTITUTION = 0.2;
 const CAR_FRICTION = 0.3;
@@ -436,77 +885,123 @@ const CAR_FRICTION = 0.3;
  * the impulse, and a takes all of the push out of overlap.
  */
 export function collideCars(a: CarState, b: CarState, moveB = true): void {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  if (dx * dx + dy * dy > 0.36) return; // further apart than any hit circles can reach
-  const afx = Math.cos(a.heading);
-  const afy = Math.sin(a.heading);
-  const bfx = Math.cos(b.heading);
-  const bfy = Math.sin(b.heading);
-  const minDist = CAR.hitRadius * 1.9; // cars meet a touch inside their hit circles, as before
-  const m = CAR.mass;
-  const inertia = CAR.inertia;
-  for (const oa of CAR.hitCircles) {
-    for (const ob of CAR.hitCircles) {
-      const pax = a.x + afx * oa;
-      const pay = a.y + afy * oa;
-      const pbx = b.x + bfx * ob;
-      const pby = b.y + bfy * ob;
-      let nx = pax - pbx;
-      let ny = pay - pby;
-      const dist = Math.hypot(nx, ny);
+  const dx0 = a.x - b.x;
+  const dy0 = a.y - b.y;
+  const dz0 = a.z - b.z;
+  if (dx0 * dx0 + dy0 * dy0 + dz0 * dz0 > 0.36) return; // further apart than any spheres can reach
+  const Ra = rot(a);
+  const Rb = rot(b);
+  const na = a.sph.length / 4;
+  const nb = b.sph.length / 4;
+  // Every touching pair of spheres goes into one contact, weighted by depth
+  // (see resolveCollisions).
+  let w = 0;
+  let maxPen = 0;
+  let mx = 0;
+  let my = 0;
+  let mz = 0;
+  let mnx = 0;
+  let mny = 0;
+  let mnz = 0;
+  for (let i = 0; i < na; i += 1) {
+    const sx = a.sph[i * 4];
+    const sy = a.sph[i * 4 + 1];
+    const sz = a.sph[i * 4 + 2];
+    const ra = a.sph[i * 4 + 3];
+    // Sphere centre (world, Z down).
+    const acx = a.x + Ra[0] * sx + Ra[1] * sy + Ra[2] * sz;
+    const acy = a.y + Ra[3] * sx + Ra[4] * sy + Ra[5] * sz;
+    const acz = -a.z + Ra[6] * sx + Ra[7] * sy + Ra[8] * sz;
+    for (let k = 0; k < nb; k += 1) {
+      const tx = b.sph[k * 4];
+      const ty = b.sph[k * 4 + 1];
+      const tz = b.sph[k * 4 + 2];
+      const rb = b.sph[k * 4 + 3];
+      const bcx = b.x + Rb[0] * tx + Rb[1] * ty + Rb[2] * tz;
+      const bcy = b.y + Rb[3] * tx + Rb[4] * ty + Rb[5] * tz;
+      const bcz = -b.z + Rb[6] * tx + Rb[7] * ty + Rb[8] * tz;
+      let nx = acx - bcx;
+      let ny = acy - bcy;
+      let nz = acz - bcz;
+      const dist = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      const minDist = ra + rb;
       if (dist >= minDist) continue;
       if (dist < 1e-6) {
-        nx = afx;
-        ny = afy;
+        nx = Math.cos(a.heading);
+        ny = Math.sin(a.heading);
+        nz = 0;
       } else {
         nx /= dist;
         ny /= dist;
+        nz /= dist;
       }
-      // Push apart (half each, or all on a).
       const pen = minDist - dist;
-      const share = moveB ? 0.5 : 1;
-      a.x += nx * pen * share;
-      a.y += ny * pen * share;
-      if (moveB) {
-        b.x -= nx * pen * 0.5;
-        b.y -= ny * pen * 0.5;
-      }
-      // The contact point, between the two circles' surfaces.
-      const cx = (pax + pbx) * 0.5;
-      const cy = (pay + pby) * 0.5;
-      const rax = cx - a.x;
-      const ray = cy - a.y;
-      const rbx = cx - b.x;
-      const rby = cy - b.y;
-      const rvx = a.vx - a.yawRate * ray - (b.vx - b.yawRate * rby);
-      const rvy = a.vy + a.yawRate * rax - (b.vy + b.yawRate * rbx);
-      const vn = rvx * nx + rvy * ny;
-      if (vn >= 0) continue;
-      const raN = rax * ny - ray * nx;
-      const rbN = rbx * ny - rby * nx;
-      const k = 2 / m + (raN * raN + rbN * rbN) / inertia;
-      const j = (-(1 + CAR_RESTITUTION) * vn) / k;
-      // Rubbing along the shells, limited by the knock.
-      const tx = -ny;
-      const ty = nx;
-      const vt = rvx * tx + rvy * ty;
-      const raT = rax * ty - ray * tx;
-      const rbT = rbx * ty - rby * tx;
-      const kt = 2 / m + (raT * raT + rbT * rbT) / inertia;
-      const jt = Math.max(-CAR_FRICTION * j, Math.min(CAR_FRICTION * j, -vt / kt));
-      const ix = j * nx + jt * tx;
-      const iy = j * ny + jt * ty;
-      a.vx += ix / m;
-      a.vy += iy / m;
-      a.yawRate += (rax * iy - ray * ix) / inertia;
-      a.impact = Math.max(a.impact, -vn);
-      if (moveB) {
-        b.vx -= ix / m;
-        b.vy -= iy / m;
-        b.yawRate -= (rbx * iy - rby * ix) / inertia;
-        b.impact = Math.max(b.impact, -vn);
-      }
+      w += pen;
+      maxPen = Math.max(maxPen, pen);
+      // The contact point, between the two spheres' surfaces.
+      mx += (acx - nx * ra + (bcx + nx * rb)) * 0.5 * pen;
+      my += (acy - ny * ra + (bcy + ny * rb)) * 0.5 * pen;
+      mz += (acz - nz * ra + (bcz + nz * rb)) * 0.5 * pen;
+      mnx += nx * pen;
+      mny += ny * pen;
+      mnz += nz * pen;
     }
+  }
+  if (w <= 0) return;
+  const nl = Math.sqrt(mnx * mnx + mny * mny + mnz * mnz);
+  if (nl < 1e-9) return;
+  const nx = mnx / nl;
+  const ny = mny / nl;
+  const nz = mnz / nl;
+  const cx = mx / w;
+  const cy = my / w;
+  const cz = mz / w;
+  // Arms from each car's centre of mass to the contact.
+  const rax = cx - a.x;
+  const ray = cy - a.y;
+  const raz = cz + a.z;
+  const rbx = cx - b.x;
+  const rby = cy - b.y;
+  const rbz = cz + b.z;
+  // Push apart (half each, or all on a).
+  const share = moveB ? 0.5 : 1;
+  a.x += nx * maxPen * share;
+  a.y += ny * maxPen * share;
+  a.z -= nz * maxPen * share;
+  if (moveB) {
+    b.x -= nx * maxPen * 0.5;
+    b.y -= ny * maxPen * 0.5;
+    b.z += nz * maxPen * 0.5;
+  }
+  const rvx = a.vx + a.wy * raz - a.yawRate * ray - (b.vx + b.wy * rbz - b.yawRate * rby);
+  const rvy = a.vy + a.yawRate * rax - a.wx * raz - (b.vy + b.yawRate * rbx - b.wx * rbz);
+  const rvz = -a.vz + a.wx * ray - a.wy * rax - (-b.vz + b.wx * rby - b.wy * rbx);
+  const vn = rvx * nx + rvy * ny + rvz * nz;
+  if (vn >= 0) return;
+  const kn = invMassAlong(Ra, rax, ray, raz, nx, ny, nz) + invMassAlong(Rb, rbx, rby, rbz, nx, ny, nz);
+  const j = (-(1 + CAR_RESTITUTION) * vn) / kn;
+  let ix = j * nx;
+  let iy = j * ny;
+  let iz = j * nz;
+  // Rubbing along the shells, limited by the knock.
+  const tvx = rvx - vn * nx;
+  const tvy = rvy - vn * ny;
+  const tvz = rvz - vn * nz;
+  const vt = Math.sqrt(tvx * tvx + tvy * tvy + tvz * tvz);
+  if (vt > 1e-9) {
+    const ux = tvx / vt;
+    const uy = tvy / vt;
+    const uz = tvz / vt;
+    const kt = invMassAlong(Ra, rax, ray, raz, ux, uy, uz) + invMassAlong(Rb, rbx, rby, rbz, ux, uy, uz);
+    const jt = Math.min(vt / kt, CAR_FRICTION * j);
+    ix -= jt * ux;
+    iy -= jt * uy;
+    iz -= jt * uz;
+  }
+  applyImpulse(a, Ra, rax, ray, raz, ix, iy, iz);
+  a.impact = Math.max(a.impact, -vn);
+  if (moveB) {
+    applyImpulse(b, Rb, rbx, rby, rbz, -ix, -iy, -iz);
+    b.impact = Math.max(b.impact, -vn);
   }
 }

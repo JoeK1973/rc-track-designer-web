@@ -73,8 +73,8 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
   positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and
   ESC settings. `carSetup.ts` defines the settings and their effects (based on
-  the HUDY set-up book); `carPhysics.ts` models load transfer, roll and pitch,
-  load-sensitive tyres and camber, plus per-phase handling modifiers. Setups are
+  the HUDY set-up book); `carPhysics.ts` is a 3D rigid body on four sprung wheels
+  (it pitches, rolls, can flip and land on its roof), with load-sensitive tyres and camber, plus per-phase handling modifiers. Setups are
   saved in the browser and can be exported/imported as JSON
 - The car has throttle and brake only (no reverse). Space is the marshal: it puts
   the car back in the middle of the lane, facing the way it was going
@@ -105,9 +105,17 @@ not in a race watch it (the camera follows the leader).
 
 Cars knock into each other with a two-body impulse (`collideCars` in
 `components/drive/carPhysics.ts`, the same as the Godot game's): equal and
-opposite, from the relative speed at the contact, with the spin it gives
-about each car's centre of mass and a soft bounce (0.2); each game moves only
-its own car, by its share, using the other car's speed from its packets.
+opposite, from the relative speed at the contact between their collision
+spheres, with the spin it gives each car in all three axes (a hard T-bone can
+roll a car over) and a soft bounce (0.2); each game moves only its own car,
+by its share, using the other car's speed from its packets. Packets carry
+height, roll and pitch, so other drivers' cars tip and roll on your screen
+too. A car still on its side or roof after 3 s is put back on its wheels
+where it is (a marshal); Space / reset does it at once.
+
+The car weighs 1.3 kg. Classes are set by motor kV on a 2S LiPo: Beginner
+2300kV, Club 3450kV, Modified 5000kV; top speed is the motor's no-load speed
+through the setup sheet's final drive (Club at 5.5:1 is about 56 km/h).
 
 Starts are as at a club meeting (`components/drive/startSpots.ts`, the same
 as the Godot game's `start_spots.gd`): in seeding and qualifying the heat

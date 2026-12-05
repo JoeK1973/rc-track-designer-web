@@ -612,6 +612,8 @@ export type CarModel = {
   root: THREE.Group;
   frontPivots: THREE.Group[];
   spinners: THREE.Group[];
+  /** Each wheel's suspension travel from ride height (m, up positive), in the physics' order FL FR RL RR. */
+  setTravel: (travel: number[]) => void;
   setLivery: (id: LiveryId) => void;
   dispose: () => void;
 };
@@ -788,6 +790,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
 
   const frontPivots: THREE.Group[] = [];
   const spinners: THREE.Group[] = [];
+  const pivotBase = [CAR.wheelRadius, CAR.wheelRadius, CAR.wheelRadius, CAR.wheelRadius];
   const wheelGroups: THREE.Group[] = [];
   for (const [x, z, front] of [
     [CAR.a, WHEEL_TRACK, true],
@@ -984,7 +987,10 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       ["WheelFR", "WheelFL", "WheelRR", "WheelRL"].forEach((name, i) => {
         const point = model.getObjectByName(name);
         const pivot = spinners[i]?.parent;
-        if (point && pivot) pivot.position.copy(point.position);
+        if (point && pivot) {
+          pivot.position.copy(point.position);
+          pivotBase[i] = point.position.y;
+        }
       });
       root.add(touringBody);
     },
@@ -996,6 +1002,13 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     root,
     frontPivots,
     spinners,
+    setTravel: (travel: number[]) => {
+      // spinners are front right, front left, rear right, rear left.
+      [1, 0, 3, 2].forEach((t, i) => {
+        const pivot = spinners[i]?.parent;
+        if (pivot) pivot.position.y = pivotBase[i] + travel[t];
+      });
+    },
     setLivery,
     dispose: () => {
       disposed = true;

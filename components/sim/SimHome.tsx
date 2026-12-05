@@ -50,9 +50,9 @@ type HostMode = false | "room" | "meeting";
 type Drive = { track: SimTrack; timedMinutes?: number; speedClass: SpeedClass; host?: HostMode; key: number };
 
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
-  ["beginner", "Beginner"],
-  ["club", "Club (17.5T)"],
-  ["modified", "Modified"],
+  ["beginner", "Beginner (2300kV)"],
+  ["club", "Club (3450kV)"],
+  ["modified", "Modified (5000kV)"],
 ];
 const MINUTE_CHOICES = [2, 3, 5, 8, 10];
 

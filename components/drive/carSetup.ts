@@ -684,6 +684,17 @@ export type DerivedSetup = {
   yawDamping: number;
   /** Rolling drag from rear toe scrub (N per m/s). */
   toeDrag: number;
+  /** The sprung wheels (3D model): per-wheel spring rate (N/m) and damping (N s/m), anti-roll bar (N m/rad per axle), droop and ride height (m). */
+  kWheelF: number;
+  kWheelR: number;
+  cWheelF: number;
+  cWheelR: number;
+  kBarF: number;
+  kBarR: number;
+  droopF: number;
+  droopR: number;
+  rideF: number;
+  rideR: number;
 };
 
 const NOMINAL_LENGTH = 0.257;
@@ -692,6 +703,9 @@ const TYRE_WIDTH = 0.026;
 const SHOCK_POSITION_RATE: Record<ShockPosition, number> = { upright: 1.12, middle: 1, inclined: 0.88 };
 const TYRE_GRIP: Record<TyreCompound, number> = { soft: 1.06, medium: 1, hard: 0.93 };
 const TRACK_GRIP: Record<TrackGrip, number> = { low: 0.84, medium: 1, high: 1.14 };
+
+const barRoll = (axle: AxleSettings) => (axle.antiRollBar > 0 ? 1.3 * Math.pow(axle.antiRollBar / 1.2, 4) : 0);
+const wheelRate = (axle: AxleSettings) => 450 * (axle.spring / 2.6) * SHOCK_POSITION_RATE[axle.shockPosition];
 
 /** Diff oil → locking (0 open … 1 locked), log scale. */
 export function diffLock(cSt: number) {
@@ -716,7 +730,6 @@ function physical(setup: CarSetup) {
   const hrr = rc(setup.rear, 0.006);
   const springRoll = (axle: AxleSettings, t: number) =>
     1.7 * (axle.spring / 2.6) * SHOCK_POSITION_RATE[axle.shockPosition] * Math.pow(t / 0.162, 2);
-  const barRoll = (axle: AxleSettings) => (axle.antiRollBar > 0 ? 1.3 * Math.pow(axle.antiRollBar / 1.2, 4) : 0);
   const kRollF = springRoll(setup.front, tf) + barRoll(setup.front);
   const kRollR = springRoll(setup.rear, tr) + barRoll(setup.rear);
   const cRollF = 0.07 * damping(setup.front);
@@ -864,6 +877,16 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)),
     toeDrag: 0.035 * Math.max(0, s.rear.toe),
+    kWheelF: wheelRate(s.front),
+    kWheelR: wheelRate(s.rear),
+    cWheelF: 13 * damping(s.front),
+    cWheelR: 13 * damping(s.rear),
+    kBarF: barRoll(s.front),
+    kBarR: barRoll(s.rear),
+    droopF: droopOf(s.front) / 1000,
+    droopR: droopOf(s.rear) / 1000,
+    rideF: s.front.rideHeight / 1000,
+    rideR: s.rear.rideHeight / 1000,
   };
 }
 

@@ -23,7 +23,10 @@ import {
   SPEED_CLASSES,
   collideCars,
   createCarState,
+  setOrientation,
   stepCar,
+  updateTipped,
+  viewPose,
   type CarInput,
   type CarState,
   type SpeedClass,
@@ -1267,6 +1270,10 @@ export default function TrackDriveSim({
     // the moment the frame is shown (avoids up-to-one-step jitter).
     const view = { x: 0, y: 0, heading: 0 };
     const previous = { x: 0, y: 0, heading: 0 };
+    // The car model's pose before the last physics step, for drawing between steps.
+    let previousView = viewPose(createCarState(0, 0, 0));
+    const viewQuat = new THREE.Quaternion();
+    const previousQuat = new THREE.Quaternion();
 
     const updateCamera = (dt: number) => {
       const mode = settingsRef.current.cameraMode;
@@ -1487,10 +1494,13 @@ export default function TrackDriveSim({
         remote.lastSeen = wallNow;
         const p = other.pose;
         remote.model.root.visible = true;
-        remote.model.root.position.set(p.x, 0, p.y);
-        remote.model.root.rotation.y = -p.heading;
-        poseWheels(remote.model, p.steer, p.wheelSpin);
         const otherCar = createCarState(p.x, p.y, p.heading);
+        setOrientation(otherCar, p.heading, p.roll, p.pitch);
+        otherCar.z = p.z;
+        const shown = viewPose(otherCar);
+        remote.model.root.position.set(shown.x, shown.y, shown.z);
+        remote.model.root.quaternion.set(...shown.quat);
+        poseWheels(remote.model, p.steer, p.wheelSpin);
         otherCar.vx = p.vx;
         otherCar.vy = p.vy;
         otherCar.yawRate = p.yawRate;
@@ -1699,7 +1709,9 @@ export default function TrackDriveSim({
         previous.x = car.x;
         previous.y = car.y;
         previous.heading = car.heading;
+        previousView = viewPose(car);
         stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current);
+        if (updateTipped(car, PHYSICS_DT)) showToast("Marshal");
         for (const other of remoteStates) collideCars(car, other, false);
         simTime += PHYSICS_DT;
         updateLaps();
@@ -1720,6 +1732,9 @@ export default function TrackDriveSim({
           yawRate: car.yawRate,
           steer: car.steer,
           wheelSpin: car.wheelSpin,
+          z: car.z,
+          roll: car.roll,
+          pitch: car.pitch,
         },
         { laps: race.active ? laps : 0, lastCross: race.active ? race.lastCross : -1 }
       );
@@ -1730,16 +1745,29 @@ export default function TrackDriveSim({
       view.x = jumped ? car.x : previous.x + (car.x - previous.x) * alpha;
       view.y = jumped ? car.y : previous.y + (car.y - previous.y) * alpha;
       view.heading = jumped ? car.heading : previous.heading + (car.heading - previous.heading) * alpha;
-      carModel.root.position.set(view.x, 0, view.y);
-      carModel.root.rotation.y = -view.heading;
+      // The body as the physics has it: pitch, roll, airborne, upside down.
+      // Snap after a reset or marshal (or before the first step).
+      const shown = viewPose(car);
+      viewQuat.set(...shown.quat);
+      previousQuat.set(...previousView.quat);
+      const snap =
+        jumped ||
+        Math.hypot(shown.x - previousView.x, shown.y - previousView.y, shown.z - previousView.z) > 0.1 ||
+        previousQuat.dot(viewQuat) ** 2 < 0.5;
+      if (snap) {
+        carModel.root.position.set(shown.x, shown.y, shown.z);
+        carModel.root.quaternion.copy(viewQuat);
+      } else {
+        carModel.root.position.set(
+          previousView.x + (shown.x - previousView.x) * alpha,
+          previousView.y + (shown.y - previousView.y) * alpha,
+          previousView.z + (shown.z - previousView.z) * alpha
+        );
+        carModel.root.quaternion.copy(previousQuat.slerp(viewQuat, alpha));
+      }
       tmpWheelYaw.value = car.steer;
       poseWheels(carModel, car.steer, car.wheelSpin);
-      // A touch of body roll for feel, about the car's own long axis (YXZ:
-      // after the heading). The body leans out of the corner: turning right
-      // (lateralG > 0) the left side goes down, a negative turn about +x.
-      const lateralG = car.yawRate * car.forwardSpeed;
-      carModel.root.rotation.order = "YXZ";
-      carModel.root.rotation.x = -THREE.MathUtils.clamp(lateralG * 0.004, -0.06, 0.06);
+      carModel.setTravel(car.travel);
 
       if (!debug.freeCamera) updateCamera(dt);
 

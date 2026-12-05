@@ -56,6 +56,10 @@ export type CarPose = {
   yawRate: number;
   steer: number;
   wheelSpin: number;
+  /** Height of the centre of mass (m), roll (+ leaning right) and pitch (+ nose up). */
+  z: number;
+  roll: number;
+  pitch: number;
 };
 
 type Sample = CarPose & { at: number; laps: number; lastCross: number; finishTime: number };
@@ -72,7 +76,7 @@ const TIMED_FINISH_WINDOW_MS = 40000;
 /** Rolling starts: the gap between cars leaving the queue, and time allowed for the last one to reach the line. */
 const RELEASE_MS = 1000;
 const ROLL_IN_MS = 15000;
-const PACKET_FLOATS = 11;
+const PACKET_FLOATS = 14;
 
 export class OnlineRace {
   readonly connection: RoomConnection;
@@ -312,6 +316,9 @@ export class OnlineRace {
       laps: f[8],
       lastCross: f[9],
       finishTime: f[10],
+      z: f[11],
+      roll: f[12],
+      pitch: f[13],
     };
     if (!Object.values(sample).every(Number.isFinite)) return;
     const player = this.players.get(fromId);
@@ -500,6 +507,9 @@ export class OnlineRace {
         race.laps,
         race.lastCross,
         this.finishTimes.get(this.self.id) ?? -1,
+        pose.z,
+        pose.roll,
+        pose.pitch,
       ]);
       this.connection.sendState(buffer);
       this.selfRace = race;
@@ -696,6 +706,9 @@ export class OnlineRace {
           yawRate: b.yawRate,
           steer: a.steer + (b.steer - a.steer) * t,
           wheelSpin: a.wheelSpin + (b.wheelSpin - a.wheelSpin) * t,
+          z: a.z + (b.z - a.z) * t,
+          roll: a.roll + Math.atan2(Math.sin(b.roll - a.roll), Math.cos(b.roll - a.roll)) * t,
+          pitch: a.pitch + (b.pitch - a.pitch) * t,
         };
       } else {
         // Newer than our newest packet: carry on a little along its velocity.
