@@ -39,7 +39,7 @@ export const CAR = {
   /** Ready to race, with battery. */
   mass: 1.3,
   /** Moments of inertia (kg m²): yaw, roll, pitch. */
-  inertia: 0.0173,
+  inertia: 0.012, // yaw (kg m²): battery and motor sit near the middle
   rollInertia: 0.0043,
   pitchInertia: 0.0165,
   /** Nominal CG → front axle (for rendering). */
