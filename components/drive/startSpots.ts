@@ -1,0 +1,127 @@
+// Where cars start, as at a real club meeting (the same rules as the Godot
+// game's start_spots.gd):
+//   - Qualifying (and seeding): a heat (up to 6) lines up in rows of three
+//     behind a release line a little before the timing line, at the exit of
+//     the corner before it: the front row 10 cm behind it, the next 20 cm
+//     behind them. Cars are sent off one at a time; each car's own run starts
+//     when it first crosses the timing line.
+//   - Finals (and every other race): a grid past the timing line, each car
+//     1.5 m behind the one ahead, alternating sides, the back of the grid
+//     just past the line and pole furthest forward.
+// Both follow the lane the timing line sits in, by walking along the middle
+// of it in the barrier distance field, so they work on any track.
+
+import { marshalPose, type DistanceField } from "./laneLine";
+import type { StartLine, Vec2 } from "./trackGeometry";
+
+export type Pose = { x: number; y: number; heading: number };
+
+const STEP = 0.05; // m, the lane walk's step
+const CAR_LENGTH = 0.41;
+const ROW_SIZE = 3; // qualifying cars side by side
+const FRONT_ROW_GAP = 0.1; // m from the release line to the front row's noses
+const ROW_GAP = 0.2; // m between qualifying rows
+const GRID_GAP = 1.5; // m between grid slots along the straight
+const GRID_MIN_GAP = 0.6;
+const GRID_BACK = 0.9; // m past the timing line for the last grid slot
+/** Between cars leaving the qualifying queue. */
+export const RELEASE_MS = 1000;
+
+type Step = { p: Vec2; d: Vec2 };
+
+/** The middle of the lane from start along dir: up to length metres, or until it gets too tight. One step every STEP. */
+export function lanePath(field: DistanceField, start: Vec2, dir: Vec2, length: number): Step[] {
+  let p = start;
+  const len = Math.hypot(dir.x, dir.y);
+  let d = { x: dir.x / len, y: dir.y / len };
+  const out: Step[] = [{ p, d }];
+  const e = 0.04;
+  for (let travelled = 0; travelled < length; travelled += STEP) {
+    let q = { x: p.x + d.x * STEP, y: p.y + d.y * STEP };
+    // Drift toward the middle of the lane (up the distance field's slope,
+    // across the way we're going), which also turns the walk round bends.
+    const gx = (field.at(q.x + e, q.y) - field.at(q.x - e, q.y)) / (2 * e);
+    const gy = (field.at(q.x, q.y + e) - field.at(q.x, q.y - e)) / (2 * e);
+    const n = { x: -d.y, y: d.x };
+    const drift = Math.max(-0.02, Math.min(0.02, (gx * n.x + gy * n.y) * 0.02));
+    q = { x: q.x + n.x * drift, y: q.y + n.y * drift };
+    if (field.at(q.x, q.y) < 0.12) break;
+    const m = Math.hypot(q.x - p.x, q.y - p.y);
+    d = { x: (q.x - p.x) / m, y: (q.y - p.y) / m };
+    p = q;
+    out.push({ p, d });
+  }
+  return out;
+}
+
+/** How far along path before it has turned more than maxTurn (radians) from its first direction. */
+function straightLength(path: Step[], maxTurn: number): number {
+  const d0 = path[0].d;
+  for (let i = 0; i < path.length; i += 1) {
+    const d = path[i].d;
+    if (Math.abs(Math.atan2(d0.x * d.y - d0.y * d.x, d0.x * d.x + d0.y * d.y)) > maxTurn) return i * STEP;
+  }
+  return (path.length - 1) * STEP;
+}
+
+const stepAt = (path: Step[], s: number) => path[Math.max(0, Math.min(path.length - 1, Math.round(s / STEP)))];
+const lineCentre = (line: StartLine): Vec2 => ({ x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2 });
+const deg = (a: number) => (a * Math.PI) / 180;
+
+/** Qualifying: count poses in rows of three, in the order they're sent off (front row first). */
+export function queuePoses(field: DistanceField, line: StartLine, count: number): Pose[] {
+  const rows = Math.ceil(count / ROW_SIZE);
+  const back = lanePath(field, lineCentre(line), { x: -line.dir.x, y: -line.dir.y }, 3 + rows * (CAR_LENGTH + ROW_GAP));
+  const length = (back.length - 1) * STEP;
+  // The release line: where the lane comes out of the corner before the
+  // timing line, 1 to 2.5 m back.
+  const release = Math.max(Math.min(1, length), Math.min(2.5, straightLength(back, deg(25)) - 0.3));
+  const out: Pose[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const row = Math.floor(i / ROW_SIZE);
+    const s = release + FRONT_ROW_GAP + CAR_LENGTH / 2 + row * (CAR_LENGTH + ROW_GAP);
+    const { p, d } = stepAt(back, s);
+    const heading = Math.atan2(-d.y, -d.x);
+    const n = { x: d.y, y: -d.x }; // across, for the car facing -d
+    const across = [1, 0, -1][i % ROW_SIZE];
+    let pose: Pose | null = null;
+    for (const spacing of [0.26, 0.22]) {
+      const q = { x: p.x + n.x * across * spacing, y: p.y + n.y * across * spacing };
+      if (field.at(q.x, q.y) > 0.11) {
+        pose = { x: q.x, y: q.y, heading };
+        break;
+      }
+    }
+    // Too tight for three abreast here: as close as the barriers allow.
+    out.push(pose ?? marshalPose(field, { x: p.x, y: p.y, heading }, { x: -d.x, y: -d.y }));
+  }
+  return out;
+}
+
+/** A finals grid for count cars just past the timing line; empty if the straight is too short for one (the caller then grids behind the line). */
+export function gridPoses(field: DistanceField, line: StartLine, count: number): Pose[] {
+  const path = lanePath(field, lineCentre(line), line.dir, 10);
+  const usable = straightLength(path, deg(20)) - 0.5;
+  if (usable < 1.2) return [];
+  const pole = Math.min(usable, GRID_BACK + (count - 1) * GRID_GAP);
+  const gap = count < 2 ? 0 : Math.min(GRID_GAP, (pole - GRID_BACK) / (count - 1));
+  if (count > 1 && gap < GRID_MIN_GAP) return [];
+  const out: Pose[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const { p, d } = stepAt(path, pole - i * gap);
+    const heading = Math.atan2(d.y, d.x);
+    const n = { x: -d.y, y: d.x };
+    const side = i % 2 === 0 ? 1 : -1;
+    let pose: Pose | null = null;
+    for (const lateral of [0.3, 0.2, 0.12]) {
+      const q = { x: p.x + n.x * side * lateral, y: p.y + n.y * side * lateral };
+      if (field.at(q.x, q.y) > 0.13) {
+        pose = { x: q.x, y: q.y, heading };
+        break;
+      }
+    }
+    if (!pose) pose = field.at(p.x, p.y) > 0.11 ? { x: p.x, y: p.y, heading } : marshalPose(field, { x: p.x, y: p.y, heading }, d);
+    out.push(pose);
+  }
+  return out;
+}

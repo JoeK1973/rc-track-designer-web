@@ -36,6 +36,7 @@ import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import { gridPoses, queuePoses, RELEASE_MS, type Pose } from "./startSpots";
 import { saveEvent } from "@/lib/online/raceEventStore";
 import { formatResult } from "@/lib/online/raceEvent";
 import { LIVERY_KEY, loadSimPrefs, saveSimPrefs } from "./simPrefs";
@@ -867,7 +868,16 @@ export default function TrackDriveSim({
     // Online race: grid start, countdown, laps to go.
     // Timed races (minutes > 0): when the time is up, the next crossing finishes.
     // Watching: someone else's race (an event heat you're not in).
-    const race = { active: false, startAt: 0, laps: 0, minutes: 0, lastCross: -1, finished: false, go: false, watching: false, timeUp: false };
+    // rolling: a qualifying-style start (see startSpots.ts): we leave the queue
+    // at releaseAt and our clock runs from ownStart, our first crossing.
+    // ahead: a finals grid past the line, so the clock runs from the start
+    // signal and the first crossing completes lap 1.
+    const race = {
+      active: false, startAt: 0, laps: 0, minutes: 0, lastCross: -1, finished: false, go: false, watching: false, timeUp: false,
+      rolling: false, releaseAt: 0, ownStart: -1, ahead: false,
+    };
+    // Seconds on this car's race clock: from the start signal or, in a rolling start, from its own first crossing.
+    const raceClock = () => (performance.now() - (race.rolling ? race.ownStart : race.startAt)) / 1000;
     // Timed practice (single player): countdown, then the time; the crossing after the time is up ends it.
     const practice = { active: false, startAt: 0, minutes: timedMinutes ?? 0, go: false, timeUp: false, finished: false, lapTimes: [] as number[] };
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -888,7 +898,7 @@ export default function TrackDriveSim({
       // In a race, a reset puts the car back where it is (a marshal), not on the grid.
       if (race.active && race.watching) return;
       if (race.active) {
-        if (performance.now() >= race.startAt) marshal();
+        if (performance.now() >= race.releaseAt) marshal();
         return;
       }
       resetCar();
@@ -898,7 +908,7 @@ export default function TrackDriveSim({
     // Recent positions, so the marshal knows which way the car was going.
     const trail: Array<{ t: number; x: number; y: number }> = [];
     const marshal = () => {
-      if (race.active && performance.now() < race.startAt) return;
+      if (race.active && performance.now() < race.releaseAt) return;
       const past = trail.find((p) => simTime - p.t <= 1.5);
       const travel = past ? { x: car.x - past.x, y: car.y - past.y } : null;
       const pose = marshalPose(barrierField, car, travel);
@@ -1373,6 +1383,8 @@ export default function TrackDriveSim({
           if (lapStart === null) {
             lapStart = simTime;
             lapValid = true;
+            // A rolling start: this car's run starts now.
+            if (race.active && race.rolling && !race.watching && race.ownStart < 0) race.ownStart = performance.now();
           } else if (simTime - lapStart > 2) {
             const time = simTime - lapStart;
             if (lapValid) {
@@ -1392,7 +1404,7 @@ export default function TrackDriveSim({
                   showToast(isBest ? `Lap ${laps} · best ${formatTime(time)}` : `Lap ${laps} · ${formatTime(time)}`);
                 }
               } else if (race.active && !race.finished && race.minutes > 0) {
-                race.lastCross = (performance.now() - race.startAt) / 1000;
+                race.lastCross = raceClock();
                 if (race.lastCross >= race.minutes * 60) {
                   race.finished = true;
                   onlineRef.current?.finish(race.lastCross, laps);
@@ -1401,7 +1413,7 @@ export default function TrackDriveSim({
                   showToast(`Lap ${laps} · ${formatTime(time)}`);
                 }
               } else if (race.active && !race.finished) {
-                race.lastCross = (performance.now() - race.startAt) / 1000;
+                race.lastCross = raceClock();
                 if (laps >= race.laps) {
                   race.finished = true;
                   onlineRef.current?.finish(race.lastCross);
@@ -1510,8 +1522,20 @@ export default function TrackDriveSim({
       return marshalPose(barrierField, pose, dir);
     };
 
+    // Start spots for count cars: the qualifying queue (rolling), or a finals
+    // grid past the line, or (a short straight) the old grid behind it.
+    const startSpots = (count: number, rolling: boolean): { poses: Pose[]; ahead: boolean } => {
+      const line = track.startLine;
+      if (line && rolling) return { poses: queuePoses(barrierField, line, count), ahead: false };
+      const grid = line ? gridPoses(barrierField, line, count) : [];
+      if (grid.length > 0) return { poses: grid, ahead: true };
+      return { poses: Array.from({ length: count }, (_, i) => gridPose(i)), ahead: false };
+    };
+
     raceHooksRef.current = {
       start: (slot, startAtLocal, raceLaps, raceMinutes) => {
+        const room = onlineRef.current;
+        const rolling = !!room?.rolling && !!track.startLine;
         practice.active = false;
         setPracticeText("");
         race.minutes = raceMinutes;
@@ -1525,12 +1549,17 @@ export default function TrackDriveSim({
           race.lastCross = -1;
           race.finished = true;
           race.go = false;
+          race.rolling = rolling;
+          race.releaseAt = startAtLocal;
+          race.ownStart = -1;
+          race.ahead = false;
           cameraState.initialised = false;
           setOnlineOpen(false);
           closeMenu();
           return;
         }
-        const pose = gridPose(slot);
+        const spots = startSpots(Math.max(room?.gridSize ?? 0, slot + 1), rolling);
+        const pose = spots.poses[slot];
         car = createCarState(pose.x, pose.y, pose.heading);
         trail.length = 0;
         laps = 0;
@@ -1544,6 +1573,10 @@ export default function TrackDriveSim({
         race.lastCross = -1;
         race.finished = false;
         race.go = false;
+        race.rolling = rolling;
+        race.releaseAt = startAtLocal + (rolling ? slot * RELEASE_MS : 0);
+        race.ownStart = -1;
+        race.ahead = spots.ahead;
         cameraState.initialised = false;
         keys.clear();
         setOnlineOpen(false);
@@ -1617,17 +1650,21 @@ export default function TrackDriveSim({
       }
       // Held on the grid until the lights go out (a race, or timed practice).
       const holding =
-        (race.active && wallNow < race.startAt) || (practice.active && !race.active && wallNow < practice.startAt);
+        (race.active && (wallNow < race.startAt || (race.rolling && !race.watching && wallNow < race.releaseAt))) ||
+        (practice.active && !race.active && wallNow < practice.startAt);
       if (practice.active && !practice.go && wallNow >= practice.startAt) practice.go = true;
       if (practice.active && practice.go && !practice.timeUp && wallNow - practice.startAt >= practice.minutes * 60000) {
         practice.timeUp = true;
         showToast("Time's up: finish this lap");
       }
-      if (race.active && !holding && !race.go) {
+      if (race.active && wallNow >= race.startAt && !race.go) {
         race.go = true;
         online?.markRacing();
+        // From a grid past the line the clock runs from the start signal.
+        if (race.ahead && !race.watching) lapStart = simTime;
       }
-      if (race.active && race.minutes > 0 && !race.timeUp && wallNow - race.startAt >= race.minutes * 60000) {
+      const runFrom = race.rolling ? race.ownStart : race.startAt;
+      if (race.active && race.minutes > 0 && !race.timeUp && runFrom >= 0 && wallNow - runFrom >= race.minutes * 60000) {
         race.timeUp = true;
         if (!race.watching) showToast("Time's up: finish this lap");
       }
@@ -1717,7 +1754,16 @@ export default function TrackDriveSim({
         setUnconfiguredPad(unknownPad ? unknownPad.id : "");
         if (race.active) {
           const remaining = race.startAt - wallNow;
-          setCountdown(remaining > 0 ? String(Math.ceil(remaining / 1000)) : remaining > -1200 ? "GO!" : "");
+          const toRelease = race.releaseAt - wallNow;
+          setCountdown(
+            remaining > 0
+              ? String(Math.ceil(remaining / 1000))
+              : race.rolling && !race.watching && toRelease > 0
+                ? "Wait to be called"
+                : toRelease > -1200
+                  ? "GO!"
+                  : ""
+          );
         } else if (practice.active && !practice.finished) {
           const remaining = practice.startAt - wallNow;
           setCountdown(remaining > 0 ? String(Math.ceil(remaining / 1000)) : remaining > -1200 ? "GO!" : "");
@@ -1767,8 +1813,9 @@ export default function TrackDriveSim({
                   if (wallNow < race.startAt) return `Race starts in ${Math.ceil((race.startAt - wallNow) / 1000)}`;
                   const standings = online.getSnapshot().standings;
                   const position = standings.findIndex((row) => row.self) + 1;
+                  if (race.rolling && race.ownStart < 0) return wallNow < race.releaseAt ? "Wait to be called" : "Go! Your run starts at the line";
                   if (race.minutes > 0 && !race.finished) {
-                    const left = race.minutes * 60 - (wallNow - race.startAt) / 1000;
+                    const left = race.minutes * 60 - raceClock();
                     return `P${position} of ${standings.length}   ${laps} laps   ${left > 0 ? `${Math.floor(left / 60)}:${String(Math.ceil(left) % 60).padStart(2, "0")} left` : "finish this lap"}`;
                   }
                   return race.finished

@@ -69,6 +69,9 @@ const COUNTDOWN_MS = 4000;
 const FINISH_WINDOW_MS = 45000;
 /** A timed race: once the time is up, drivers have this long to finish their lap. */
 const TIMED_FINISH_WINDOW_MS = 40000;
+/** Rolling starts: the gap between cars leaving the queue, and time allowed for the last one to reach the line. */
+const RELEASE_MS = 1000;
+const ROLL_IN_MS = 15000;
 const PACKET_FLOATS = 11;
 
 export class OnlineRace {
@@ -94,6 +97,14 @@ export class OnlineRace {
   /** The race event (host: the one being run; guest: the host's latest). The snapshot holds a copy. */
   private eventState: RE.RaceEvent | null = null;
   private breakEndsAt = 0;
+  /**
+   * The current race starts as qualifying does: cars leave a queue one a second
+   * (in grid order) and each car's run is timed from its own first crossing.
+   * Otherwise a grid start, timed from the start signal.
+   */
+  rolling = false;
+  /** Cars in the current race. */
+  gridSize = 0;
 
   /** Called when the host starts a race: grid slot (-1: watching), local start time (ms since page load), laps (0 when timed), minutes (0 for laps). */
   onRaceStart: (slot: number, startAtLocal: number, laps: number, minutes: number) => void = () => undefined;
@@ -251,7 +262,8 @@ export class OnlineRace {
           Array.isArray(message.grid) ? (message.grid as string[]).map(String) : [],
           Number(message.minutes) || 0,
           Array.isArray(message.drivers) ? (message.drivers as string[]).map(String) : [],
-          typeof message.title === "string" ? message.title : ""
+          typeof message.title === "string" ? message.title : "",
+          message.rolling === true
         );
         break;
       case "finish":
@@ -344,8 +356,10 @@ export class OnlineRace {
     const startAt = performance.now() + COUNTDOWN_MS;
     const title = RE.raceTitle(next);
     this.eventRace = true;
-    this.connection.sendControl({ t: "start", startAt, laps: 0, grid, drivers: grid, minutes: next.minutes, title });
-    this.beginRace(startAt, 0, grid, next.minutes, grid, title);
+    // Seeding and qualifying are run as at a club meeting: one car at a time.
+    const rolling = next.kind === "seed" || next.kind === "qual";
+    this.connection.sendControl({ t: "start", startAt, laps: 0, grid, drivers: grid, minutes: next.minutes, title, rolling });
+    this.beginRace(startAt, 0, grid, next.minutes, grid, title, rolling);
   }
 
   backToLobby() {
@@ -359,12 +373,15 @@ export class OnlineRace {
     this.finishLaps.clear();
     this.results = [];
     this.firstFinishAt = 0;
+    this.rolling = false;
     this.emit({ phase: "lobby", standings: [], minutes: 0, drivers: [], raceTitle: "" });
     this.onLobby();
   }
 
-  private beginRace(startAtHost: number, laps: number, grid: string[], minutes = 0, drivers: string[] = [], title = "") {
+  private beginRace(startAtHost: number, laps: number, grid: string[], minutes = 0, drivers: string[] = [], title = "", rolling = false) {
     this.startAtHost = startAtHost;
+    this.rolling = rolling && minutes > 0;
+    this.gridSize = grid.length;
     this.finishTimes.clear();
     this.finishLaps.clear();
     this.results = [];
@@ -499,7 +516,8 @@ export class OnlineRace {
     // (a timed race: a while after the time is up).
     if (this.connection.role === "host" && this.snapshot.phase === "racing") {
       if (this.snapshot.minutes > 0) {
-        if (now - this.startAtLocal > this.snapshot.minutes * 60000 + TIMED_FINISH_WINDOW_MS) this.publishResults();
+        const rollAllowance = this.rolling ? Math.max(0, this.gridSize - 1) * RELEASE_MS + ROLL_IN_MS : 0;
+        if (now - this.startAtLocal > this.snapshot.minutes * 60000 + TIMED_FINISH_WINDOW_MS + rollAllowance) this.publishResults();
       } else if (this.firstFinishAt && now - this.firstFinishAt > FINISH_WINDOW_MS) this.publishResults();
     }
     // Host: the comfort break runs out.

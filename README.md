@@ -103,6 +103,15 @@ optional timed comfort break. Races in an event are timed: when the time is
 up each driver finishes the lap they're on ("18 laps in 5:03.45"). Drivers
 not in a race watch it (the camera follows the leader).
 
+Starts are as at a club meeting (`components/drive/startSpots.ts`, the same
+as the Godot game's `start_spots.gd`): in seeding and qualifying the heat
+lines up in two rows of three behind a release line at the exit of the corner
+before the timing line (front row 10 cm behind it, the second row 20 cm
+behind that) and is sent off a car a second; each car's run starts when it
+first crosses the timing line. Finals (and plain races) start from a grid past
+the line, each car 1.5 m behind the one ahead on alternate sides, timed from
+the start signal, so the first crossing completes lap 1.
+
 - Rules: `lib/online/raceEvent.ts`; room messages: `components/drive/onlineRace.ts`;
   panel: `components/drive/EventPanel.tsx`
 - The host saves the event to `raceEvents/{id}` after qualifying and at the end
