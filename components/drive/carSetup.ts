@@ -873,7 +873,8 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     steerRate: s.steeringRate / 100,
     // Off-power (lifting or braking) the car stays settled: at carpet grip a
     // front that bit harder here snapped the car round on a lift.
-    gripF: { mid: clampGrip(sum(fMid)), on: sum(fOn), off: -0.03 + sum(fOff) },
+    // On power the front pulls the car wide, as a real one does on exit.
+    gripF: { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
     gripR: { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
     rearBrakeGrip,

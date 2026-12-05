@@ -78,8 +78,9 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   Godot game's computer drivers. Code: `components/drive/racingLine.ts`
 - Grip is set for club carpet: about 2.1 g steady cornering (with club
   punch, an expert's 8.7 s on Frome Track 4 needs that). Off power the car
-  stays settled rather than snapping round; on power the rear squats and
-  calms the steering (`carSetup.ts`, matching the Godot game)
+  stays settled rather than snapping round; on power the front gives up
+  some grip so it runs wide on exit; a 0.07 s/60° servo steers it
+  (`carSetup.ts`, `carPhysics.ts`, matching the Godot game)
 - Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
   roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
   positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and
