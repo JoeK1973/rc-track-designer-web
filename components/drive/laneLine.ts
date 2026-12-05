@@ -16,6 +16,8 @@ const MAX_LANE_WIDTH = 2.4;
 export type DistanceField = {
   /** Distance (m) to the nearest barrier surface; ≤ 0 inside a barrier. */
   at: (x: number, y: number) => number;
+  /** The area the field covers (m): it reads -1 outside. */
+  bounds?: { x0: number; y0: number; x1: number; y1: number };
 };
 
 export function buildDistanceField(track: BuiltTrack, trackLength: number, trackWidth: number): DistanceField {
@@ -54,7 +56,7 @@ export function buildDistanceField(track: BuiltTrack, trackLength: number, track
     const v11 = grid[(j + 1) * nx + i + 1];
     return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
   };
-  return { at };
+  return { at, bounds: { x0, y0, x1: x0 + (nx - 1) * CELL, y1: y0 + (ny - 1) * CELL } };
 }
 
 /** Unit vector pointing away from the nearest barrier. */

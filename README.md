@@ -54,8 +54,8 @@ The **Sim** link in the header opens `/sim`, a main menu like the game's:
 **Single player** (pick a sample, own, public or official club track; Open or
 Timed practice; car class), **Multiplayer** (host a room, or host a race meeting,
 which opens straight into meeting setup with the room code at the top; or
-join by code), **Results**, **Options** (camera, livery, sound, setup sheet,
-controllers) and **Track designer**. It works signed out with a sample track
+join by code), **Results**, **Options** (camera, livery, sound, racing line,
+setup sheet, controllers) and **Track designer**. It works signed out with a sample track
 (`components/drive/sampleTrack.json`). Code: `components/sim/SimHome.tsx`;
 saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the menu.
 
@@ -69,6 +69,11 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   if it can't load. All textures
   are drawn in code, so nothing is downloaded
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
+- Racing line (`L` to show or hide; the key and colour are chosen in Options):
+  the cheapest way round on a 10 cm grid, pulled tight in the lane, coloured
+  from a speed plan for the car's class and setup (red brake, blue coast,
+  green power) or in one colour. Same method as the Godot game's computer
+  drivers. Code: `components/drive/racingLine.ts`
 - Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
   roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
   positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and

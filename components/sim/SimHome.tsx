@@ -17,7 +17,16 @@ import { db } from "@/lib/firestore";
 import { normaliseRoomCode } from "@/lib/online/room";
 import type { DriveDirectionArrow, DrivePiece, RostrumSide } from "@/components/drive/trackGeometry";
 import type { SpeedClass } from "@/components/drive/carPhysics";
-import { CAMERA_CHOICES, LIVERY_CHOICES, LIVERY_KEY, loadSimPrefs, saveSimPrefs } from "@/components/drive/simPrefs";
+import {
+  CAMERA_CHOICES,
+  LINE_STYLES,
+  LIVERY_CHOICES,
+  LIVERY_KEY,
+  RESERVED_KEYS,
+  keyLabel,
+  loadSimPrefs,
+  saveSimPrefs,
+} from "@/components/drive/simPrefs";
 import { loadCurrentSetup, saveCurrentSetup, type CarSetup } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
 import SetupSheet from "@/components/drive/SetupSheet";
@@ -396,10 +405,39 @@ function Options({ onBack }: { onBack: () => void }) {
   const [livery, setLivery] = useState(() => (typeof window === "undefined" ? "blaze" : window.localStorage.getItem(LIVERY_KEY) ?? "blaze"));
   const [setup, setSetup] = useState<CarSetup | null>(null);
   const [bindings, setBindings] = useState<BindingMap | null>(null);
+  const [waitingForKey, setWaitingForKey] = useState(false);
+  const [keyNote, setKeyNote] = useState("");
   const update = (patch: Parameters<typeof saveSimPrefs>[0]) => {
     saveSimPrefs(patch);
     setPrefs(loadSimPrefs());
   };
+  const lineKey = (prefs.lineKey ?? "l").toLowerCase();
+  // Choosing the racing line key: the next key pressed, unless the sim
+  // already uses it. Esc cancels.
+  useEffect(() => {
+    if (!waitingForKey) return;
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const key = event.key.toLowerCase();
+      if (key === "escape") {
+        setWaitingForKey(false);
+        setKeyNote("");
+        return;
+      }
+      if (["shift", "control", "alt", "meta", "capslock"].includes(key)) return;
+      if (RESERVED_KEYS.includes(key)) {
+        setKeyNote(`${keyLabel(key)} is already used in the sim: pick another key.`);
+        return;
+      }
+      saveSimPrefs({ lineKey: key });
+      setPrefs(loadSimPrefs());
+      setWaitingForKey(false);
+      setKeyNote("");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [waitingForKey]);
   return (
     <>
       <div className={styles.top}>
@@ -443,6 +481,41 @@ function Options({ onBack }: { onBack: () => void }) {
           Off
         </button>
       </div>
+      <p className={styles.section}>Racing line</p>
+      <div className={styles.row}>
+        <span className={styles.label}>Show</span>
+        <button type="button" className={`${styles.button} ${prefs.lineOn === true ? styles.on : ""}`} onClick={() => update({ lineOn: true })}>
+          On
+        </button>
+        <button type="button" className={`${styles.button} ${prefs.lineOn !== true ? styles.on : ""}`} onClick={() => update({ lineOn: false })}>
+          Off
+        </button>
+      </div>
+      <div className={styles.row}>
+        <span className={styles.label}>Toggle key</span>
+        <button
+          type="button"
+          className={`${styles.button} ${waitingForKey ? styles.on : ""}`}
+          onClick={() => {
+            setKeyNote("");
+            setWaitingForKey(!waitingForKey);
+          }}
+        >
+          {waitingForKey ? "Press a key… (Esc cancels)" : keyLabel(lineKey)}
+        </button>
+      </div>
+      <div className={styles.row}>
+        <span className={styles.label}>Colour</span>
+        {LINE_STYLES.map(([key, label]) => (
+          <button key={key} type="button" className={`${styles.button} ${(prefs.lineStyle ?? "multi") === key ? styles.on : ""}`} onClick={() => update({ lineStyle: key })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className={styles.hint}>
+        {keyNote ||
+          `The computer drivers' line round the track. Brake / coast / power colours it red where to brake, blue where to coast and green where to power. Press ${keyLabel(lineKey)} while driving to show or hide it.`}
+      </p>
       <p className={styles.section}>Car setup and controls</p>
       <div className={styles.row}>
         <button type="button" className={styles.button} onClick={() => setSetup(loadCurrentSetup())}>
@@ -453,7 +526,7 @@ function Options({ onBack }: { onBack: () => void }) {
         </button>
       </div>
       <p className={styles.hint}>
-        Keyboard: W/↑ throttle, S/↓ brake, A D/← → steer, R reset, C camera, Space marshal, Esc back to this menu. Gamepads work
+        Keyboard: W/↑ throttle, S/↓ brake, A D/← → steer, R reset, C camera, Space marshal, {keyLabel(lineKey)} racing line, Esc back to this menu. Gamepads work
         without setup; RC transmitter dongles, wheels and joysticks need a one-off setup in Controllers.
       </p>
       {setup && (

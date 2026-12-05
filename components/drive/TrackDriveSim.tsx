@@ -16,6 +16,7 @@ const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
 const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose } from "./laneLine";
+import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
 import { createTimingBoard } from "./timingBoard";
 import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
@@ -43,7 +44,7 @@ import { OnlineRace, type OnlineSnapshot } from "./onlineRace";
 import { gridPoses, queuePoses, RELEASE_MS, type Pose } from "./startSpots";
 import { saveEvent } from "@/lib/online/raceEventStore";
 import { formatResult } from "@/lib/online/raceEvent";
-import { LIVERY_KEY, loadSimPrefs, saveSimPrefs } from "./simPrefs";
+import { LIVERY_KEY, keyLabel, loadSimPrefs, saveSimPrefs } from "./simPrefs";
 import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
 
 export type TrackDriveSimProps = {
@@ -855,6 +856,50 @@ export default function TrackDriveSim({
     // Distance to the nearest barrier everywhere, for the marshal.
     const barrierField = buildDistanceField(track, trackLength, trackWidth);
 
+    // The racing line on the carpet (L, or the key chosen in Options): built
+    // once per track, drawn for the car's top speed and the chosen colours.
+    const racingLine = buildRacingLine(barrierField, track.startLine);
+    const linePrefs = loadSimPrefs();
+    const lineState = {
+      mesh: null as THREE.Mesh | null,
+      builtFor: "",
+      on: linePrefs.lineOn === true,
+      key: (linePrefs.lineKey ?? "l").toLowerCase(),
+      style: (LINE_STYLES.some(([k]) => k === linePrefs.lineStyle) ? linePrefs.lineStyle : "multi") as LineStyle,
+    };
+    const lineKey = () => lineState.key;
+    const toggleRacingLine = () => {
+      const on = !lineState.on;
+      lineState.on = on;
+      saveSimPrefs({ lineOn: on });
+      if (!on) showToast("Racing line off");
+      else if (!track.startLine) showToast("No racing line: this track has no start line");
+      else if (!racingLine) showToast("No racing line: couldn't find the way round");
+      else showToast("Racing line on");
+    };
+    const updateRacingLine = () => {
+      if (!lineState.on || !racingLine) {
+        if (lineState.mesh) lineState.mesh.visible = false;
+        return;
+      }
+      const cls = SPEED_CLASSES[settingsRef.current.speedClass];
+      const top = cls.maxSpeed * derivedRef.current.maxSpeedFactor;
+      const drive = cls.drive * derivedRef.current.driveFactor;
+      const style = lineState.style;
+      const key = `${top} ${drive} ${style}`;
+      if (key !== lineState.builtFor) {
+        if (lineState.mesh) {
+          scene.remove(lineState.mesh);
+          lineState.mesh.geometry.dispose();
+          (lineState.mesh.material as THREE.Material).dispose();
+        }
+        lineState.mesh = makeRacingLineMesh(racingLine, top, drive, style);
+        scene.add(lineState.mesh);
+        lineState.builtFor = key;
+      }
+      lineState.mesh!.visible = true;
+    };
+
     const audio = createCarAudio();
     audioRef.current = audio;
     audio?.setEnabled(settingsRef.current.soundOn);
@@ -954,6 +999,11 @@ export default function TrackDriveSim({
         if (!event.repeat || key.startsWith("arrow")) menuKey(key);
         return;
       }
+      if (key === lineKey() && !gameKeys.has(key)) {
+        event.preventDefault();
+        if (!event.repeat) toggleRacingLine();
+        return;
+      }
       if (!gameKeys.has(key)) return;
       event.preventDefault();
       if (event.repeat) return;
@@ -1039,6 +1089,11 @@ export default function TrackDriveSim({
           settingsRef.current.soundOn = !settingsRef.current.soundOn;
           setSoundOn(settingsRef.current.soundOn);
         },
+      },
+      {
+        label: "Racing line",
+        value: () => (lineState.on ? "On" : "Off"),
+        change: () => toggleRacingLine(),
       },
       {
         label: "Marshal car  (Space)",
@@ -1861,6 +1916,7 @@ export default function TrackDriveSim({
       }
 
       vrMenu.mesh.visible = menu.open && renderer.xr.isPresenting;
+      updateRacingLine();
       renderer.render(scene, camera);
     };
     // An error must never stop the render loop: in VR that would freeze the
@@ -1908,6 +1964,10 @@ export default function TrackDriveSim({
       liveryRef.current = () => undefined;
       vrHud.dispose();
       vrMenu.dispose();
+      if (lineState.mesh) {
+        lineState.mesh.geometry.dispose();
+        (lineState.mesh.material as THREE.Material).dispose();
+      }
       simClosed = true;
       board.dispose();
       (groundOcclusion?.userData as { target?: THREE.WebGLRenderTarget } | undefined)?.target?.dispose();
@@ -2183,7 +2243,7 @@ export default function TrackDriveSim({
           <kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer
         </div>
         <div>
-          <kbd>Space</kbd> marshal · <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>Esc</kbd> {closeLabel.toLowerCase()} · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
+          <kbd>Space</kbd> marshal · <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>{keyLabel(loadSimPrefs().lineKey ?? "l")}</kbd> racing line · <kbd>Esc</kbd> {closeLabel.toLowerCase()} · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
         </div>
         {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera · Y or Esc menu</div>}
       </div>
