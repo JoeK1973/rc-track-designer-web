@@ -524,7 +524,7 @@ export function stepCar(
   let steerLimit = Math.min(maxSteer, peakSlip * 1.1 + (L * s.mu * G) / Math.max(1, u * u));
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
-  const servoRate = 15; // rad/s: a Savox SC-1252MG, 0.07 s/60° at 6 V
+  const servoRate = 10.5; // rad/s: a 0.10 s/60° servo
   car.steer += clamp(targetSteer - car.steer, -servoRate * dt, servoRate * dt);
   const delta = car.steer;
 
