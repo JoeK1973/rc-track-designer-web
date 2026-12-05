@@ -1765,7 +1765,7 @@ export default function TrackDriveSim({
         previous.y = car.y;
         previous.heading = car.heading;
         previousView = viewPose(car);
-        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current);
+        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current, track.bumps);
         if (updateTipped(car, PHYSICS_DT)) showToast("Marshal");
         for (const other of remoteStates) collideCars(car, other, false);
         simTime += PHYSICS_DT;

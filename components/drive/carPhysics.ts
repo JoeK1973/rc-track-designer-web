@@ -28,11 +28,16 @@ export type SpeedClass = "beginner" | "club" | "modified";
  * curve); the setup's FDR scales it (maxSpeedFactor).
  */
 const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
-/** drive: pull at a standstill per kg (m/s²) before grip limits it. */
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number }> = {
-  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV, drive: 11 },
-  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16 },
-  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19 },
+/**
+ * drive: pull at a standstill per kg (m/s²) before grip limits it.
+ * steer: share of the steering lock the class gets; front: front tyre grip
+ * (beginner cars run a gentler dual rate and a safer, understeery setup,
+ * plus a 90% ESC throttle limit on top speed).
+ */
+export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number }> = {
+  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 0.9, drive: 10, steer: 0.88, front: 0.92 },
+  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16, steer: 1, front: 1 },
+  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
 };
 
 export const CAR = {
@@ -84,6 +89,12 @@ const FENCE_HEIGHT = 0.18;
 const RESTITUTION = 0.3;
 const SHELL_RESTITUTION = 0.2;
 const FRICTION = 0.25;
+/**
+ * Corner markers: rubber dishes 30 cm across and 10 mm high, flush with the
+ * carpet at the rim, a shallow parabola to the middle. Cars drive over them.
+ */
+export const BUMP_RADIUS = 0.15;
+export const BUMP_HEIGHT = 0.01;
 /** How far any collision sphere reaches from the car's centre (plus margin). */
 const CAR_REACH = 0.3;
 /** Seconds a car can lie on its side or roof before a marshal rights it. */
@@ -385,16 +396,46 @@ function push(acc: Acc, ax: number, ay: number, az: number, fx: number, fy: numb
   acc.tz += ax * fy - ay * fx;
 }
 
+/**
+ * Height of the carpet surface (m, up) at x, y with the corner markers
+ * (x, y pairs), and how fast it rises under something moving at vx, vy:
+ * [h, dh/dt].
+ */
+export function groundAt(bumps: number[], x: number, y: number, vx: number, vy: number): [number, number] {
+  const r2 = BUMP_RADIUS * BUMP_RADIUS;
+  for (let k = 0; k < bumps.length; k += 2) {
+    const dx = x - bumps[k];
+    const dy = y - bumps[k + 1];
+    const d2 = dx * dx + dy * dy;
+    if (d2 < r2) {
+      const g = (-2 * BUMP_HEIGHT) / r2; // dh/dr / r
+      return [BUMP_HEIGHT * (1 - d2 / r2), g * (dx * vx + dy * vy)];
+    }
+  }
+  return [0, 0];
+}
+
+/** The corner markers near the car this step (empty when none are close). */
+function nearBumps(car: CarState, bumps: number[]): number[] {
+  const out: number[] = [];
+  const reach = BUMP_RADIUS + CAR_REACH + 0.05;
+  for (let k = 0; k < bumps.length; k += 2) {
+    if (Math.abs(bumps[k] - car.x) < reach && Math.abs(bumps[k + 1] - car.y) < reach) out.push(bumps[k], bumps[k + 1]);
+  }
+  return out;
+}
+
 /** A body point (body frame) against the carpet: returns the load it takes. */
-function groundPoint(car: CarState, R: number[], acc: Acc, bx: number, by: number, bz: number, scale: number, mu: number) {
+function groundPoint(car: CarState, R: number[], acc: Acc, bx: number, by: number, bz: number, scale: number, mu: number, bumps: number[] = []) {
   const ax = R[0] * bx + R[1] * by + R[2] * bz;
   const ay = R[3] * bx + R[4] * by + R[5] * bz;
   const az = R[6] * bx + R[7] * by + R[8] * bz;
-  const pen = az - car.z; // how far below the carpet
-  if (pen <= 0) return 0;
   const pvx = car.vx + car.wy * az - car.yawRate * ay;
   const pvy = car.vy + car.yawRate * ax - car.wx * az;
-  const pvz = -car.vz + car.wx * ay - car.wy * ax;
+  const ground = bumps.length === 0 ? [0, 0] : groundAt(bumps, car.x + ax, car.y + ay, pvx, pvy);
+  const pen = az - car.z + ground[0]; // how far below the carpet
+  if (pen <= 0) return 0;
+  const pvz = -car.vz + car.wx * ay - car.wy * ax + ground[1];
   const n = Math.max(0, (GROUND_K * pen + GROUND_C * pvz) * scale);
   if (n <= 0) return 0;
   const f = (mu * n) / Math.max(Math.sqrt(pvx * pvx + pvy * pvy), SLIDE_EPS);
@@ -418,7 +459,8 @@ export function stepCar(
   dt: number,
   segments: SegmentCollider[],
   circles: CircleCollider[],
-  setup: DerivedSetup = DEFAULT_DERIVED
+  setup: DerivedSetup = DEFAULT_DERIVED,
+  markerBumps: number[] = []
 ) {
   const s = setup;
   if (!car.placed) placeCar(car, s);
@@ -452,6 +494,7 @@ export function stepCar(
   const comp = [0, 0, 0, 0];
   const rate = [0, 0, 0, 0];
   const arm: number[] = []; // each hub's arm from the centre of mass, world frame
+  const bumps = nearBumps(car, markerBumps);
   for (let i = 0; i < 4; i += 1) {
     const isFront = i < 2;
     const bx = isFront ? s.a : -s.b;
@@ -463,8 +506,11 @@ export function stepCar(
     const az = R[6] * bx + R[7] * by + R[8] * bz;
     arm.push(ax, ay, az);
     if (dZ > UPRIGHT_LIMIT) {
-      comp[i] = (CAR.wheelRadius + az - car.z) / dZ;
-      rate[i] = (-car.vz + car.wx * ay - car.wy * ax) / dZ;
+      // A corner marker under the tyre lifts it (and pushes the wheel up as
+      // the car runs onto it).
+      const ground = bumps.length === 0 ? [0, 0] : groundAt(bumps, car.x + ax, car.y + ay, car.vx - car.yawRate * ay, car.vy + car.yawRate * ax);
+      comp[i] = (CAR.wheelRadius + az - car.z + ground[0]) / dZ;
+      rate[i] = (-car.vz + car.wx * ay - car.wy * ax + ground[1]) / dZ;
     } else {
       comp[i] = -1;
     }
@@ -523,7 +569,7 @@ export function stepCar(
   const maxSteer = CAR.maxSteer * s.steerRate;
   let steerLimit = Math.min(maxSteer, peakSlip * 1.1 + (L * s.mu * G) / Math.max(1, u * u));
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
-  const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
+  const targetSteer = clamp(input.steer, -1, 1) * steerLimit * cls.steer;
   const servoRate = 10.5; // rad/s: a 0.10 s/60° servo
   car.steer += clamp(targetSteer - car.steer, -servoRate * dt, servoRate * dt);
   const delta = car.steer;
@@ -541,7 +587,7 @@ export function stepCar(
   const camberF = camberGrip(s.camberF + rollDeg * 0.7 - casterGain);
   const camberR = camberGrip(s.camberR + rollDeg * 0.7);
 
-  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0));
+  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0) * cls.front);
   const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, onPower, offPower, brake * s.rearBrakeGrip));
 
   // Longitudinal forces ------------------------------------------------------------
@@ -643,9 +689,9 @@ export function stepCar(
 
   // Chassis, shell and tyre sidewalls on the carpet ---------------------------
   const plate = s.h - ride;
-  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px, py, plate, 1, SHELL_FRICTION);
-  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION);
-  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION);
+  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px, py, plate, 1, SHELL_FRICTION, bumps);
+  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
+  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
   if (blend < 1) {
     // The lowest point of each tyre's outer face.
     const len = Math.sqrt(R[6] * R[6] + R[8] * R[8]);
@@ -656,7 +702,7 @@ export function stepCar(
       const t = isFront ? s.tf : s.tr;
       const by = (t / 2 + CAR.tyreWidth / 2) * (i % 2 === 0 ? -1 : 1);
       const hub = s.h - ride - CAR.wheelRadius + (isFront ? s.rideF : s.rideR);
-      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + CAR.wheelRadius * dx, by, hub + CAR.wheelRadius * dz, 1 - blend, TYRE_SIDE_FRICTION);
+      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + CAR.wheelRadius * dx, by, hub + CAR.wheelRadius * dz, 1 - blend, TYRE_SIDE_FRICTION, bumps);
     }
   }
 

@@ -40,7 +40,10 @@ export type BuiltTrack = {
   circles: CircleCollider[];
   /** Pieces in metres, for rendering. */
   pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number }>;
+  /** Corner markers (rendering, and bumps for the physics). */
   markers: Array<{ c: Vec2; colour: "yellow" | "red" }>;
+  /** The markers' centres as x, y pairs (stepCar's markerBumps). */
+  bumps: number[];
   start: { x: number; y: number; heading: number };
   startLine: StartLine | null;
 };
@@ -110,7 +113,7 @@ export function buildTrack(
     const cy = (piece.y / 100) * trackWidth;
 
     if (piece.type === "yellow-marker" || piece.type === "red-marker") {
-      circles.push({ c: { x: cx, y: cy }, r: MARKER_RADIUS });
+      // Rubber dishes on the carpet that cars drive over (bumps, not barriers).
       markers.push({ c: { x: cx, y: cy }, colour: piece.type === "yellow-marker" ? "yellow" : "red" });
       continue;
     }
@@ -203,7 +206,8 @@ export function buildTrack(
     start = { ...bestPoint, heading: bestHeading };
   }
 
-  return { segments, circles, pipes, markers, start, startLine };
+  const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
+  return { segments, circles, pipes, markers, bumps, start, startLine };
 }
 
 /** Where the rostrum (driver stand) sits, in track metres. */

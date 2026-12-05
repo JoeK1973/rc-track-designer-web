@@ -7,11 +7,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   rostrumPlacement,
-  MARKER_RADIUS,
   OVAL_LOOP_RADIUS,
   type BuiltTrack,
   type RostrumSide,
 } from "./trackGeometry";
+import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
 
 /** Height of the rostrum deck above the floor (metres). */
 export const ROSTRUM_HEIGHT = 1.0;
@@ -931,16 +931,13 @@ export function buildEnvironment(
     disposables.push(washers, screws);
   }
 
-  // Rubber corner markers: flat bevelled discs.
-  const discProfile = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(MARKER_RADIUS, 0),
-    new THREE.Vector2(MARKER_RADIUS, 0.004),
-    new THREE.Vector2(MARKER_RADIUS - 0.008, 0.011),
-    new THREE.Vector2(MARKER_RADIUS * 0.3, 0.012),
-    new THREE.Vector2(MARKER_RADIUS * 0.22, 0.016),
-    new THREE.Vector2(0, 0.017),
-  ];
+  // Rubber corner markers: shallow dishes, flush at the rim and 10 mm high in
+  // the middle (the same shape the physics drives over).
+  const discProfile = [new THREE.Vector2(0, 0), new THREE.Vector2(BUMP_RADIUS, 0)];
+  for (let k = 1; k <= 10; k += 1) {
+    const rr = BUMP_RADIUS * (1 - k / 10);
+    discProfile.push(new THREE.Vector2(rr, BUMP_HEIGHT * (1 - (rr * rr) / (BUMP_RADIUS * BUMP_RADIUS))));
+  }
   const markerGeometry = keep(new THREE.LatheGeometry(discProfile, 40));
   const markerMaterials = {
     yellow: keep(new THREE.MeshStandardMaterial({ color: 0xf2c218, roughness: 0.55 })),
