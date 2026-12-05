@@ -103,6 +103,12 @@ optional timed comfort break. Races in an event are timed: when the time is
 up each driver finishes the lap they're on ("18 laps in 5:03.45"). Drivers
 not in a race watch it (the camera follows the leader).
 
+Cars knock into each other with a two-body impulse (`collideCars` in
+`components/drive/carPhysics.ts`, the same as the Godot game's): equal and
+opposite, from the relative speed at the contact, with the spin it gives
+about each car's centre of mass and a soft bounce (0.2); each game moves only
+its own car, by its share, using the other car's speed from its packets.
+
 Starts are as at a club meeting (`components/drive/startSpots.ts`, the same
 as the Godot game's `start_spots.gd`): in seeding and qualifying the heat
 lines up in two rows of three behind a release line at the exit of the corner

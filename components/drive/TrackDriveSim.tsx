@@ -21,6 +21,7 @@ import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
   SPEED_CLASSES,
+  collideCars,
   createCarState,
   stepCar,
   type CarInput,
@@ -41,7 +42,6 @@ import { saveEvent } from "@/lib/online/raceEventStore";
 import { formatResult } from "@/lib/online/raceEvent";
 import { LIVERY_KEY, loadSimPrefs, saveSimPrefs } from "./simPrefs";
 import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
-import type { CircleCollider } from "./trackGeometry";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -1438,10 +1438,12 @@ export default function TrackDriveSim({
     };
 
     // Online race --------------------------------------------------------
-    // Other drivers' cars: drawn where their packets say, and solid to ours.
+    // Other drivers' cars: drawn where their packets say, and solid to ours
+    // (remoteStates: their poses and velocities, for collideCars; their own
+    // game moves them, so only our car takes its share of a knock).
     type RemoteCar = { model: ReturnType<typeof buildCarModel>; livery: LiveryId; tag: ReturnType<typeof makeNameTag>; lastSeen: number };
     const remotes = new Map<string, RemoteCar>();
-    const remoteCircles: CircleCollider[] = [];
+    const remoteStates: CarState[] = [];
     const disposeRemote = (id: string) => {
       const remote = remotes.get(id);
       if (!remote) return;
@@ -1462,7 +1464,7 @@ export default function TrackDriveSim({
       for (const spinner of model.spinners) spinner.rotation.z = -wheelSpin;
     };
     const updateRemotes = (wallNow: number) => {
-      remoteCircles.length = 0;
+      remoteStates.length = 0;
       const online = onlineRef.current;
       if (!online) {
         for (const id of [...remotes.keys()]) disposeRemote(id);
@@ -1488,11 +1490,11 @@ export default function TrackDriveSim({
         remote.model.root.position.set(p.x, 0, p.y);
         remote.model.root.rotation.y = -p.heading;
         poseWheels(remote.model, p.steer, p.wheelSpin);
-        const c = Math.cos(p.heading);
-        const sn = Math.sin(p.heading);
-        for (const lx of CAR.hitCircles) {
-          remoteCircles.push({ c: { x: p.x + c * lx, y: p.y + sn * lx }, r: CAR.hitRadius * 0.9 });
-        }
+        const otherCar = createCarState(p.x, p.y, p.heading);
+        otherCar.vx = p.vx;
+        otherCar.vy = p.vy;
+        otherCar.yawRate = p.yawRate;
+        remoteStates.push(otherCar);
       }
       for (const [id, remote] of remotes) {
         if (remote.lastSeen !== wallNow) remote.model.root.visible = false;
@@ -1684,7 +1686,7 @@ export default function TrackDriveSim({
       }
       carModel.root.visible = !watching;
       updateRemotes(wallNow);
-      const colliders = remoteCircles.length > 0 ? track.circles.concat(remoteCircles) : track.circles;
+      const colliders = track.circles;
 
       const rawInput = readInput(dt);
       const input = holding ? { throttle: 0, brake: 1, steer: rawInput.steer } : rawInput;
@@ -1698,6 +1700,7 @@ export default function TrackDriveSim({
         previous.y = car.y;
         previous.heading = car.heading;
         stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current);
+        for (const other of remoteStates) collideCars(car, other, false);
         simTime += PHYSICS_DT;
         updateLaps();
         accumulator -= PHYSICS_DT;

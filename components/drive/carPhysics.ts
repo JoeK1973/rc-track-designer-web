@@ -418,3 +418,95 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
     }
   }
 }
+
+// --- Car against car ----------------------------------------------------------
+// Two movable bodies: equal and opposite impulses at the contact, from the
+// relative velocity of the two contact points (momentum is conserved), with
+// the spin each impulse gives about each car's centre of mass. Polycarbonate
+// shells over foam bumpers give a soft knock: much less bounce than a barrier,
+// and the shells grip a little as they rub. The tyres (stepCar) then fight the
+// sideways slide. The same as the Godot game's CarPhysics.collide_cars.
+
+const CAR_RESTITUTION = 0.2;
+const CAR_FRICTION = 0.3;
+
+/**
+ * Resolves contact between cars a and b (same mass and inertia). With moveB
+ * false, b is someone else's car (online): only a is changed, by its share of
+ * the impulse, and a takes all of the push out of overlap.
+ */
+export function collideCars(a: CarState, b: CarState, moveB = true): void {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  if (dx * dx + dy * dy > 0.36) return; // further apart than any hit circles can reach
+  const afx = Math.cos(a.heading);
+  const afy = Math.sin(a.heading);
+  const bfx = Math.cos(b.heading);
+  const bfy = Math.sin(b.heading);
+  const minDist = CAR.hitRadius * 1.9; // cars meet a touch inside their hit circles, as before
+  const m = CAR.mass;
+  const inertia = CAR.inertia;
+  for (const oa of CAR.hitCircles) {
+    for (const ob of CAR.hitCircles) {
+      const pax = a.x + afx * oa;
+      const pay = a.y + afy * oa;
+      const pbx = b.x + bfx * ob;
+      const pby = b.y + bfy * ob;
+      let nx = pax - pbx;
+      let ny = pay - pby;
+      const dist = Math.hypot(nx, ny);
+      if (dist >= minDist) continue;
+      if (dist < 1e-6) {
+        nx = afx;
+        ny = afy;
+      } else {
+        nx /= dist;
+        ny /= dist;
+      }
+      // Push apart (half each, or all on a).
+      const pen = minDist - dist;
+      const share = moveB ? 0.5 : 1;
+      a.x += nx * pen * share;
+      a.y += ny * pen * share;
+      if (moveB) {
+        b.x -= nx * pen * 0.5;
+        b.y -= ny * pen * 0.5;
+      }
+      // The contact point, between the two circles' surfaces.
+      const cx = (pax + pbx) * 0.5;
+      const cy = (pay + pby) * 0.5;
+      const rax = cx - a.x;
+      const ray = cy - a.y;
+      const rbx = cx - b.x;
+      const rby = cy - b.y;
+      const rvx = a.vx - a.yawRate * ray - (b.vx - b.yawRate * rby);
+      const rvy = a.vy + a.yawRate * rax - (b.vy + b.yawRate * rbx);
+      const vn = rvx * nx + rvy * ny;
+      if (vn >= 0) continue;
+      const raN = rax * ny - ray * nx;
+      const rbN = rbx * ny - rby * nx;
+      const k = 2 / m + (raN * raN + rbN * rbN) / inertia;
+      const j = (-(1 + CAR_RESTITUTION) * vn) / k;
+      // Rubbing along the shells, limited by the knock.
+      const tx = -ny;
+      const ty = nx;
+      const vt = rvx * tx + rvy * ty;
+      const raT = rax * ty - ray * tx;
+      const rbT = rbx * ty - rby * tx;
+      const kt = 2 / m + (raT * raT + rbT * rbT) / inertia;
+      const jt = Math.max(-CAR_FRICTION * j, Math.min(CAR_FRICTION * j, -vt / kt));
+      const ix = j * nx + jt * tx;
+      const iy = j * ny + jt * ty;
+      a.vx += ix / m;
+      a.vy += iy / m;
+      a.yawRate += (rax * iy - ray * ix) / inertia;
+      a.impact = Math.max(a.impact, -vn);
+      if (moveB) {
+        b.vx -= ix / m;
+        b.vy -= iy / m;
+        b.yawRate -= (rbx * iy - rby * ix) / inertia;
+        b.impact = Math.max(b.impact, -vn);
+      }
+    }
+  }
+}
