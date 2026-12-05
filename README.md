@@ -76,9 +76,10 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   part throttle through corners, blue only for the short coast into a slow
   corner after a long run on power) or in one colour. Same method as the
   Godot game's computer drivers. Code: `components/drive/racingLine.ts`
-- Grip is set for club carpet: about 2.4 g steady cornering (an expert's
-  8.7 s on Frome Track 4 needs that), a little more front grip off power and
-  rear grip on power (`carSetup.ts`, matching the Godot game)
+- Grip is set for club carpet: about 2.1 g steady cornering (with club
+  punch, an expert's 8.7 s on Frome Track 4 needs that). Off power the car
+  stays settled rather than snapping round; on power the rear squats and
+  calms the steering (`carSetup.ts`, matching the Godot game)
 - Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
   roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
   positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and
@@ -125,7 +126,8 @@ where it is (a marshal); Space / reset does it at once.
 
 The car weighs 1.3 kg. Classes are set by motor kV on a 2S LiPo: Beginner
 2300kV, Club 3450kV, Modified 5000kV; top speed is the motor's no-load speed
-through the setup sheet's final drive (Club at 5.5:1 is about 56 km/h).
+through the setup sheet's final drive on a loaded pack (Club at 5.5:1 is
+about 58 km/h; it reaches 5 m/s in about 0.45 s and 45 km/h in 18 m).
 
 Starts are as at a club meeting (`components/drive/startSpots.ts`, the same
 as the Godot game's `start_spots.gd`): in seeding and qualifying the heat

@@ -25,7 +25,7 @@ export { LINE_STYLES, RESERVED_KEYS, type LineStyle } from "./simPrefs";
 const GRID = 0.1; // m, the route search's grid
 const MIN_CLEAR = 0.14; // m from a barrier: room for half the car
 const G = 9.81;
-const GRIP_G = 2.1; // cornering the plan allows (the car manages about 2.4 g)
+const GRIP_G = 1.85; // cornering the plan allows (the car manages about 2.1 g)
 const BRAKE_DECEL = 9; // m/s² the plan brakes at
 const COAST_SLOW = 0.6; // a corner is slow if its apex is under this share of the speed in
 const COAST_RUN = 2; // m of power before it that makes it worth a coast
@@ -33,10 +33,10 @@ const COAST_TIME = 0.12; // s of coasting
 // The car the line is optimised for (a quick club car: cornering g, braking
 // m/s², standing pull m/s², top speed m/s) and how close to a barrier the
 // line may go.
-const OPT_GRIP = 2.3;
+const OPT_GRIP = 2.0;
 const OPT_BRAKE = 9;
-const OPT_DRIVE = 10;
-const OPT_TOP = 14.3;
+const OPT_DRIVE = 16;
+const OPT_TOP = 14.9;
 const OPT_MARGIN = 0.23;
 const WIDTH = 0.05; // m
 const HEIGHT = 0.0025; // m above the carpet

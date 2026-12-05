@@ -22,17 +22,17 @@ import { DEFAULT_DERIVED, type DerivedSetup } from "./carSetup";
 export type SpeedClass = "beginner" | "club" | "modified";
 
 /**
- * Wheel speed (m/s) per motor kV: a 2S LiPo (7.4 V), the setup sheet's default
+ * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
  * 5.5:1 final drive and 64 mm tyres. A class's maxSpeed is the motor's
  * no-load speed (the drive force falls to nothing there, like a motor's torque
  * curve); the setup's FDR scales it (maxSpeedFactor).
  */
-const SPEED_PER_KV = (7.4 / 5.5 / 60) * (Math.PI * 2) * 0.032;
+const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
 /** drive: pull at a standstill per kg (m/s²) before grip limits it. */
 export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number }> = {
-  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV, drive: 7 },
-  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 10 },
-  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 12 },
+  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV, drive: 11 },
+  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16 },
+  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19 },
 };
 
 export const CAR = {
@@ -521,7 +521,7 @@ export function stepCar(
   const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1);
   const peakSlip = (Math.tan(Math.PI / (2 * SHAPE)) * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
   const maxSteer = CAR.maxSteer * s.steerRate;
-  let steerLimit = Math.min(maxSteer, peakSlip * 1.15 + (L * s.mu * G) / Math.max(1, u * u));
+  let steerLimit = Math.min(maxSteer, peakSlip * 1.1 + (L * s.mu * G) / Math.max(1, u * u));
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
   const servoRate = 6.5; // rad/s
