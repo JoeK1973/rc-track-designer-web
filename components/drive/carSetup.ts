@@ -849,7 +849,9 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
   const sum = (list: number[]) => list.reduce((acc, v) => acc + v, 0);
   const clampGrip = (v: number) => Math.min(1.25, Math.max(0.75, 1 + v));
 
-  const mu = 1.4 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip];
+  // Foam-era grip: a touring car on club carpet corners at about 2.4 g
+  // (Frome Track 4: an expert's 8.7 s lap needs about that).
+  const mu = 3.0 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip];
   const speedFactor = d.fdr / s.fdr;
 
   return {
@@ -871,9 +873,9 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     steerRate: s.steeringRate / 100,
     // Off-power (lifting or braking) the front bites harder and the rear
     // lightens: weight moves forward and the drag brake slows all four wheels.
-    gripF: { mid: clampGrip(sum(fMid)), on: sum(fOn), off: 0.055 + sum(fOff) },
+    gripF: { mid: clampGrip(sum(fMid)), on: sum(fOn), off: 0.08 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
-    gripR: { mid: clampGrip(0.025 + sum(rMid)), on: sum(rOn), off: -0.015 + sum(rOff) },
+    gripR: { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: -0.015 + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)),
     toeDrag: 0.035 * Math.max(0, s.rear.toe),

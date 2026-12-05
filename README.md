@@ -70,10 +70,15 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   are drawn in code, so nothing is downloaded
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
 - Racing line (`L` to show or hide; the key and colour are chosen in Options):
-  the cheapest way round on a 10 cm grid, pulled tight in the lane, coloured
-  from a speed plan for the car's class and setup (red brake, blue coast,
-  green power) or in one colour. Same method as the Godot game's computer
-  drivers. Code: `components/drive/racingLine.ts`
+  the cheapest way round on a 10 cm grid, pulled tight in the lane, then
+  shaped for the quickest lap (wide entries, late apexes), coloured from a
+  speed plan for the car's class and setup (red brake, green power including
+  part throttle through corners, blue only for the short coast into a slow
+  corner after a long run on power) or in one colour. Same method as the
+  Godot game's computer drivers. Code: `components/drive/racingLine.ts`
+- Grip is set for club carpet: about 2.4 g steady cornering (an expert's
+  8.7 s on Frome Track 4 needs that), a little more front grip off power and
+  rear grip on power (`carSetup.ts`, matching the Godot game)
 - Setup sheet (🔧 Setup): ride height, downstops, camber, toe, caster, track width,
   roll centres, wheelbase, anti-dive/squat, springs, shock oil, pistons, shock
   positions, anti-roll bars, diffs, weight balance, tyres, carpet grip, FDR and

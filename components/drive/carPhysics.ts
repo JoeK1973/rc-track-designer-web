@@ -521,7 +521,7 @@ export function stepCar(
   const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1);
   const peakSlip = (Math.tan(Math.PI / (2 * SHAPE)) * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
   const maxSteer = CAR.maxSteer * s.steerRate;
-  let steerLimit = Math.min(maxSteer, peakSlip * 1.05 + (L * s.mu * G) / Math.max(1, u * u));
+  let steerLimit = Math.min(maxSteer, peakSlip * 1.15 + (L * s.mu * G) / Math.max(1, u * u));
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
   const servoRate = 6.5; // rad/s

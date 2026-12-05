@@ -6,10 +6,14 @@
 // The line: the cheapest route on a 10 cm grid from just past the start line
 // back to just before it (the line itself is blocked, so the route has to go
 // the whole way round in the race direction), keeping clear of barriers,
-// then pulled tight inside the lane. What to do along it comes from a speed
+// then pulled tight inside the lane and shaped for the quickest lap (wide
+// entries, late apexes). What to do along it comes from a speed
 // plan for the player's car: the fastest each point can be taken (corner
 // grip), how fast the car can get there from behind (the motor's pull, which
 // fades towards top speed) and how fast it can be and still brake in time.
+// Braking sets the speed: red. Everywhere else: green (held at a corner's
+// limit is still part throttle). Blue only for the short coast into a slow
+// corner after a long run on power, as a quick driver does.
 
 import * as THREE from "three";
 import type { DistanceField } from "./laneLine";
@@ -21,8 +25,19 @@ export { LINE_STYLES, RESERVED_KEYS, type LineStyle } from "./simPrefs";
 const GRID = 0.1; // m, the route search's grid
 const MIN_CLEAR = 0.14; // m from a barrier: room for half the car
 const G = 9.81;
-const GRIP_G = 1.2; // cornering the plan allows (the car manages about 1.3 g)
-const BRAKE_DECEL = 8; // m/s² the plan brakes at
+const GRIP_G = 2.1; // cornering the plan allows (the car manages about 2.4 g)
+const BRAKE_DECEL = 9; // m/s² the plan brakes at
+const COAST_SLOW = 0.6; // a corner is slow if its apex is under this share of the speed in
+const COAST_RUN = 2; // m of power before it that makes it worth a coast
+const COAST_TIME = 0.12; // s of coasting
+// The car the line is optimised for (a quick club car: cornering g, braking
+// m/s², standing pull m/s², top speed m/s) and how close to a barrier the
+// line may go.
+const OPT_GRIP = 2.3;
+const OPT_BRAKE = 9;
+const OPT_DRIVE = 10;
+const OPT_TOP = 14.3;
+const OPT_MARGIN = 0.23;
 const WIDTH = 0.05; // m
 const HEIGHT = 0.0025; // m above the carpet
 
@@ -184,8 +199,113 @@ export function buildRacingLine(field: DistanceField, line: StartLine | null): R
   let points = resample(path, 0.1);
   points.pop();
   points = tighten(field, points);
+  points = optimise(field, points);
   if (points.length <= 20) return null;
   return { points, curvature: measure(points) };
+}
+
+/** Lap time (s) round a closed line for the car the line is optimised for. */
+function lapTime(pts: Vec2[], curv: number[]): number {
+  const n = pts.length;
+  const ds = pts.map((p, i) => dist(p, pts[(i + 1) % n]));
+  const lim = curv.map((k) => Math.min(OPT_TOP, Math.sqrt((OPT_GRIP * G) / Math.max(k, 1e-3))));
+  const v = lim.slice();
+  // Start the passes from the slowest point so one lap closes the loop.
+  let slow = 0;
+  for (let i = 0; i < n; i += 1) if (lim[i] < lim[slow]) slow = i;
+  for (let k = 0; k < n; k += 1) {
+    const j = (slow + k) % n;
+    const i = (j + 1) % n;
+    const a = OPT_DRIVE * Math.max(0, 1 - v[j] / OPT_TOP);
+    v[i] = Math.min(lim[i], Math.sqrt(v[j] * v[j] + 2 * a * ds[j]));
+  }
+  for (let k = 0; k < n; k += 1) {
+    const i = (slow - k + n) % n;
+    const j = (i + 1) % n;
+    v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * OPT_BRAKE * ds[i]));
+  }
+  let t = 0;
+  for (let i = 0; i < n; i += 1) t += ds[i] / Math.max(0.3, v[i]);
+  return t;
+}
+
+function menger(a: Vec2, b: Vec2, c: Vec2): number {
+  const ab = dist(a, b);
+  const bc = dist(b, c);
+  const ca = dist(c, a);
+  const area2 = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  return ab * bc * ca < 1e-9 ? 0 : (2 * area2) / (ab * bc * ca);
+}
+
+/**
+ * Moves the line sideways, a bump at a time, wherever that makes the lap
+ * quicker: wide entries, late apexes and straighter exits rather than the
+ * shortest way. Works on a coarse copy (30 cm) and resamples back to 10 cm.
+ */
+function optimise(field: DistanceField, points: Vec2[]): Vec2[] {
+  let coarse: Vec2[] = [];
+  for (let i = 0; i < points.length; i += 3) coarse.push(points[i]);
+  const n = coarse.length;
+  if (n < 20) return points;
+  let curv = coarse.map((p, i) => menger(coarse[(i - 1 + n) % n], p, coarse[(i + 1) % n]));
+  let best = lapTime(coarse, curv);
+  const weights = [1, 0.8, 0.45, 0.15];
+  let step = 0.06;
+  for (let sweep = 0; sweep < 40; sweep += 1) {
+    let improved = false;
+    for (let c = 0; c < n; c += 1) {
+      const p0 = coarse[(c - 1 + n) % n];
+      const p1 = coarse[(c + 1) % n];
+      const tl = dist(p0, p1) || 1;
+      const nrm = { x: -(p1.y - p0.y) / tl, y: (p1.x - p0.x) / tl };
+      for (const dir of [1, -1]) {
+        const trial = coarse.slice();
+        let clear = true;
+        for (let k = -3; k <= 3; k += 1) {
+          const i = (c + k + n) % n;
+          const d = step * dir * weights[Math.abs(k)];
+          const q = { x: trial[i].x + nrm.x * d, y: trial[i].y + nrm.y * d };
+          if (field.at(q.x, q.y) < OPT_MARGIN) {
+            clear = false;
+            break;
+          }
+          trial[i] = q;
+        }
+        if (!clear) continue;
+        const tc = curv.slice();
+        for (let k = -4; k <= 4; k += 1) {
+          const i = (c + k + n) % n;
+          tc[i] = menger(trial[(i - 1 + n) % n], trial[i], trial[(i + 1) % n]);
+        }
+        const lt = lapTime(trial, tc);
+        if (lt < best - 1e-5) {
+          best = lt;
+          coarse = trial;
+          curv = tc;
+          improved = true;
+          break;
+        }
+      }
+    }
+    if (!improved) {
+      if (step < 0.02) break;
+      step *= 0.5;
+    }
+  }
+  coarse.push(coarse[0]);
+  let fine = resample(coarse, 0.1);
+  fine.pop();
+  // Smooth out the coarse corners for the curvature estimate.
+  const m = fine.length;
+  for (let it = 0; it < 6; it += 1) {
+    fine = fine.map((p, i) => {
+      const a = fine[(i - 1 + m) % m];
+      const b = fine[(i + 1) % m];
+      const q = { x: (a.x + p.x * 2 + b.x) * 0.25, y: (a.y + p.y * 2 + b.y) * 0.25 };
+      return field.at(q.x, q.y) >= OPT_MARGIN - 0.02 ? q : p;
+    });
+  }
+  return fine;
 }
 
 /** Pulls the line tight (shorter, straighter) while keeping the car's half width plus a margin away from the barriers. */
@@ -254,18 +374,33 @@ export function linePhases(line: RacingLine, topSpeed: number, drive: number): n
       bwd[i] = Math.min(limit[i], Math.sqrt(bwd[j] * bwd[j] + 2 * BRAKE_DECEL * ds[i]));
     }
   }
+  const v = fwd.map((f, i) => Math.min(f, bwd[i]));
   const out = new Array<number>(n);
-  for (let i = 0; i < n; i += 1) {
-    const v = Math.min(fwd[i], bwd[i]);
-    const vNext = Math.min(fwd[(i + 1) % n], bwd[(i + 1) % n]);
-    if (bwd[i] < fwd[i] - 0.05 && vNext < v - 1e-4) out[i] = BRAKE;
-    else if (vNext > v + 1e-4 && v < limit[i] - 0.05) out[i] = POWER;
-    else out[i] = COAST;
-  }
-  // Real drivers ease off between braking and power: a short coast where one meets the other.
+  for (let i = 0; i < n; i += 1) out[i] = bwd[i] < fwd[i] - 0.05 && v[(i + 1) % n] < v[i] - 1e-4 ? BRAKE : POWER;
+  // A short coast after the brakes into a slow corner reached from a long
+  // run on power: from where braking ends towards the apex.
   const marks = out.slice();
-  for (let i = 0; i < n; i += 1) {
-    if (out[i] === BRAKE && out[(i + 1) % n] === POWER) for (let d = -2; d <= 2; d += 1) marks[(i + d + n) % n] = COAST;
+  const at = (i: number) => ((i % n) + n) % n;
+  for (let e = 0; e < n; e += 1) {
+    if (out[e] !== BRAKE || out[at(e + 1)] === BRAKE) continue;
+    let s = e;
+    while (out[at(s - 1)] === BRAKE && s > e - n) s -= 1;
+    let run = 0;
+    let k = s - 1;
+    while (out[at(k)] === POWER && run < COAST_RUN && k > s - n) {
+      run += ds[at(k)];
+      k -= 1;
+    }
+    // The apex: the slowest point after the brakes.
+    let apex = e + 1;
+    while (v[at(apex + 1)] < v[at(apex)] && apex < e + n) apex += 1;
+    if (run < COAST_RUN || v[at(apex)] > COAST_SLOW * v[at(s)]) continue;
+    const want = Math.max(0.15, v[at(apex)] * COAST_TIME);
+    let d = 0;
+    for (let i = e + 1; d < want && i <= apex; i += 1) {
+      marks[at(i)] = COAST;
+      d += ds[at(i)];
+    }
   }
   return marks;
 }
