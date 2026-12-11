@@ -990,6 +990,11 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         if (point && pivot) {
           pivot.position.copy(point.position);
           pivotBase[i] = point.position.y;
+          // The model's own tyres touch the floor, so its pivot height is
+          // their radius: draw the wheel that size to fill the arch (looks
+          // only; the physics keep CAR.wheelRadius).
+          const k = THREE.MathUtils.clamp(point.position.y / CAR.wheelRadius, 0.8, 1.3);
+          wheelGroups[i]?.scale.set(k, k, Math.sign(wheelGroups[i].scale.z) * k);
         }
       });
       root.add(touringBody);
