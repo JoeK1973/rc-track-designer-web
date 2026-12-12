@@ -753,7 +753,7 @@ export default function TrackDriveSim({
 
     // Lighting: soft hall fill, plus an overhead key light for shadows. Most
     // of the look comes from the hall itself, captured as an environment map.
-    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x6b5a44, 0.8));
+    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0xb0a89c, 1.7));
     const overhead = new THREE.DirectionalLight(0xfff6ea, 1.1);
     const span = Math.max(trackLength, trackWidth);
     overhead.position.set(trackLength / 2 + span * 0.12, 12, trackWidth / 2 + span * 0.18);
@@ -1934,6 +1934,8 @@ export default function TrackDriveSim({
 
       vrMenu.mesh.visible = menu.open && renderer.xr.isPresenting;
       updateRacingLine();
+      // Seen from the top, the roof would be in the way.
+      environment.roof.visible = settingsRef.current.inVr || settingsRef.current.cameraMode !== "top";
       renderer.render(scene, camera);
     };
     // An error must never stop the render loop: in VR that would freeze the

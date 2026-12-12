@@ -1,7 +1,7 @@
-// The indoor venue for the driving simulator: a sports hall with blockwork
-// walls, a varnished wooden floor and overhead lighting, with dark race
-// carpet, foil-wrapped barrier pipes, rubber corner markers and a driver
-// rostrum. All textures are drawn procedurally, so nothing is downloaded.
+// The indoor venue for the driving simulator: the club's sports hall (its
+// walls and roof are in clubHall.ts) with a varnished wooden floor, dark race
+// carpet, foil-wrapped barrier pipes, rubber corner markers, pit tables and a
+// driver rostrum.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -12,10 +12,13 @@ import {
   type RostrumSide,
 } from "./trackGeometry";
 import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
+import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
   effectiveMargins,
   HALL_SIDES,
   MIN_HALL,
+  OPPOSITE,
+  RIGHT_OF,
   ROSTRUM_ROOM,
   TABLE_ROOM,
   WALL_DEPTH,
@@ -27,7 +30,6 @@ import {
 export const ROSTRUM_HEIGHT = 1.0;
 /** Height of the rostrum handrail above the deck (metres). */
 export const ROSTRUM_RAIL_HEIGHT = 1.0;
-const HALL_HEIGHT = 7.5;
 
 type Keep = <T extends { dispose: () => void }>(item: T) => T;
 
@@ -172,61 +174,6 @@ function makeFloorTexture(renderer: THREE.WebGLRenderer) {
   return toTexture(element, renderer);
 }
 
-/** Painted concrete blockwork (440 × 215 mm blocks). One tile = 10 × 20 blocks. */
-const BLOCK_W = 0.44;
-const BLOCK_H = 0.215;
-function makeBlockTextures(renderer: THREE.WebGLRenderer) {
-  const width = 1024;
-  const height = 1024;
-  const random = seededRandom(5);
-  const { element, ctx } = canvas(width, height);
-  const bump = canvas(width, height);
-  ctx.fillStyle = "#a99877";
-  ctx.fillRect(0, 0, width, height);
-  bump.ctx.fillStyle = "#202020";
-  bump.ctx.fillRect(0, 0, width, height);
-  const bw = width / 10;
-  const bh = height / 20;
-  const mortar = 3;
-  for (let row = 0; row < 20; row += 1) {
-    const offset = row % 2 === 0 ? 0 : bw / 2;
-    for (let col = -1; col < 11; col += 1) {
-      const x = col * bw + offset;
-      const y = row * bh;
-      const l = 70 + random() * 5;
-      ctx.fillStyle = `hsl(${38 + random() * 4}, ${30 + random() * 6}%, ${l}%)`;
-      ctx.fillRect(x + mortar / 2, y + mortar / 2, bw - mortar, bh - mortar);
-      bump.ctx.fillStyle = "#d0d0d0";
-      bump.ctx.fillRect(x + mortar / 2, y + mortar / 2, bw - mortar, bh - mortar);
-      // Porous speckle.
-      for (let s = 0; s < 90; s += 1) {
-        ctx.fillStyle = random() > 0.5 ? "rgba(90,75,50,0.18)" : "rgba(255,250,235,0.18)";
-        ctx.fillRect(x + random() * bw, y + random() * bh, 1.5, 1.5);
-      }
-    }
-  }
-  addPixelNoise(ctx, width, 8, random);
-  addPixelNoise(bump.ctx, width, 40, random);
-  return { map: toTexture(element, renderer), bumpMap: toTexture(bump.element, renderer, false) };
-}
-
-/** Vertical shading for the walls: darker where they meet the floor and ceiling. */
-function makeWallShadeTexture() {
-  const { element, ctx } = canvas(4, 256);
-  const gradient = ctx.createLinearGradient(0, 256, 0, 0); // bottom (v=0) to top (v=1)
-  gradient.addColorStop(0, "rgb(120,120,120)");
-  gradient.addColorStop(0.03, "rgb(185,185,185)");
-  gradient.addColorStop(0.12, "rgb(238,238,238)");
-  gradient.addColorStop(0.3, "rgb(255,255,255)");
-  gradient.addColorStop(0.88, "rgb(250,250,250)");
-  gradient.addColorStop(1, "rgb(170,170,170)");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 4, 256);
-  const texture = new THREE.CanvasTexture(element);
-  texture.channel = 1;
-  return texture;
-}
-
 function makeCheckerTexture() {
   const { element, ctx } = canvas(64, 16);
   for (let x = 0; x < 8; x += 1) {
@@ -238,19 +185,6 @@ function makeCheckerTexture() {
   const texture = new THREE.CanvasTexture(element);
   texture.wrapS = THREE.RepeatWrapping;
   texture.magFilter = THREE.NearestFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function makeBackboardTexture() {
-  const { element, ctx } = canvas(256, 150);
-  ctx.fillStyle = "#f7f7f5";
-  ctx.fillRect(0, 0, 256, 150);
-  ctx.strokeStyle = "#d9481c";
-  ctx.lineWidth = 7;
-  ctx.strokeRect(6, 6, 244, 138);
-  ctx.strokeRect(88, 64, 80, 62);
-  const texture = new THREE.CanvasTexture(element);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -272,21 +206,6 @@ function makeBannerTexture(text: string) {
   return texture;
 }
 
-function makeExitSignTexture() {
-  const { element, ctx } = canvas(128, 48);
-  ctx.fillStyle = "#16a34a";
-  ctx.fillRect(0, 0, 128, 48);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 26px Arial, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("EXIT", 70, 25);
-  ctx.fillRect(10, 20, 22, 8);
-  const texture = new THREE.CanvasTexture(element);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** Loads a tiling texture from /public. */
 function loadTexture(renderer: THREE.WebGLRenderer, keep: Keep, path: string, colour: boolean) {
   return new Promise<THREE.Texture>((resolve, reject) =>
@@ -303,21 +222,6 @@ function loadTexture(renderer: THREE.WebGLRenderer, keep: Keep, path: string, co
       reject
     )
   );
-}
-
-/** Multiplies an ambient-occlusion image into a colour image (both the same size). */
-function multiplyAo(colour: THREE.Texture, ao: THREE.Texture) {
-  const image = colour.image as HTMLImageElement;
-  const { element, ctx } = canvas(image.width, image.height);
-  ctx.drawImage(image, 0, 0);
-  ctx.globalCompositeOperation = "multiply";
-  ctx.drawImage(ao.image as HTMLImageElement, 0, 0);
-  const texture = new THREE.CanvasTexture(element);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = colour.anisotropy;
-  return texture;
 }
 
 /**
@@ -467,7 +371,8 @@ export function buildEnvironment(
   const random = seededRandom(99);
   const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins);
 
-  // Hall size: the track plus the gap on each side, with room for the rostrum.
+  // Hall size: the track plus the gap on each side. A track with no gaps of
+  // its own gets a hall with room for all of the club's doors and so on.
   const margins = effectiveMargins(trackMargins, rostrumSide);
   const wallAt = (side: HallSide) => margins[side].gap + WALL_DEPTH;
   const bounds: HallBounds = {
@@ -475,19 +380,21 @@ export function buildEnvironment(
     maxX: trackLength + wallAt("right"),
     minZ: -wallAt("top"),
     maxZ: trackWidth + wallAt("bottom"),
-    height: HALL_HEIGHT,
+    height: 0,
   };
-  // Tiny tracks: extra length goes on the far side from the rostrum, extra
-  // width on both.
+  // Extra length goes on the far side from the rostrum, extra width on both.
+  const alongX = rostrumSide === "left" || rostrumSide === "right";
   const least = MIN_HALL + 2 * WALL_DEPTH;
-  const shortX = Math.max(0, least - (bounds.maxX - bounds.minX));
-  const shortZ = Math.max(0, least - (bounds.maxZ - bounds.minZ));
+  const [leastLength, leastWidth] = trackMargins ? [least, least] : [MIN_LENGTH, MIN_WIDTH];
+  const shortX = Math.max(0, (alongX ? leastLength : leastWidth) - (bounds.maxX - bounds.minX));
+  const shortZ = Math.max(0, (alongX ? leastWidth : leastLength) - (bounds.maxZ - bounds.minZ));
   const toMinX = { right: 1, left: 0, top: 0.5, bottom: 0.5 }[rostrumSide];
   const toMinZ = { bottom: 1, top: 0, left: 0.5, right: 0.5 }[rostrumSide];
   bounds.minX -= shortX * toMinX;
   bounds.maxX += shortX * (1 - toMinX);
   bounds.minZ -= shortZ * toMinZ;
   bounds.maxZ += shortZ * (1 - toMinZ);
+  bounds.height = ridgeHeight(alongX ? bounds.maxZ - bounds.minZ : bounds.maxX - bounds.minX);
   const hallW = bounds.maxX - bounds.minX;
   const hallD = bounds.maxZ - bounds.minZ;
   const cx = (bounds.minX + bounds.maxX) / 2;
@@ -588,161 +495,43 @@ export function buildEnvironment(
   courtRect(1.6, lineMaterials[1], -0.0021);
   courtRect(2.2, lineMaterials[2], -0.0022);
 
-  // Walls ---------------------------------------------------------------
-  const blocks = makeBlockTextures(renderer);
-  keep(blocks.map);
-  keep(blocks.bumpMap);
-  const wallShade = keep(makeWallShadeTexture());
-  const wallMaterial = keep(
-    new THREE.MeshStandardMaterial({
-      map: blocks.map,
-      bumpMap: blocks.bumpMap,
-      bumpScale: 1.2,
-      roughness: 0.85,
-      aoMap: wallShade,
-      aoMapIntensity: 1,
-    })
-  );
-  void Promise.all([
-    loadTexture(renderer, keep, "/textures/wall/wall_diff.jpg", true),
-    loadTexture(renderer, keep, "/textures/wall/wall_ao.jpg", false),
-    loadTexture(renderer, keep, "/textures/wall/wall_nor_gl.jpg", false),
-  ])
-    .then(([colour, ao, normal]) => {
-      wallMaterial.map = keep(multiplyAo(colour, ao));
-      wallMaterial.normalMap = normal;
-      wallMaterial.bumpMap = null;
-      wallMaterial.color.setRGB(1.3, 1.27, 1.2); // lighter, warmer paint
-      wallMaterial.needsUpdate = true;
-    })
-    .catch(() => undefined);
-  const tileW = BLOCK_W * 10;
-  const tileH = BLOCK_H * 20;
-  const walls: Array<{ length: number; x: number; z: number; rot: number }> = [
-    { length: hallW, x: cx, z: bounds.minZ, rot: 0 },
-    { length: hallW, x: cx, z: bounds.maxZ, rot: Math.PI },
-    { length: hallD, x: bounds.minX, z: cz, rot: Math.PI / 2 },
-    { length: hallD, x: bounds.maxX, z: cz, rot: -Math.PI / 2 },
-  ];
-  const skirtingMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.7 }));
-  for (const wall of walls) {
-    const mesh = new THREE.Mesh(
-      keep(scaleUv(new THREE.PlaneGeometry(wall.length, HALL_HEIGHT), wall.length / tileW, HALL_HEIGHT / tileH)),
-      wallMaterial
-    );
-    mesh.position.set(wall.x, HALL_HEIGHT / 2, wall.z);
-    mesh.rotation.y = wall.rot;
-    mesh.receiveShadow = true;
-    mesh.userData.noBake = true;
-    // uv1: height up the wall, for the shading gradient.
-    const position = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const uv1 = new Float32Array(position.count * 2);
-    for (let i = 0; i < position.count; i += 1) uv1[i * 2 + 1] = (position.getY(i) + HALL_HEIGHT / 2) / HALL_HEIGHT;
-    mesh.geometry.setAttribute("uv1", new THREE.BufferAttribute(uv1, 2));
-    hall.add(mesh);
-    const skirting = new THREE.Mesh(keep(new THREE.PlaneGeometry(wall.length, 0.12)), skirtingMaterial);
-    skirting.position.set(wall.x, 0.06, wall.z);
-    skirting.rotation.y = wall.rot;
-    skirting.translateZ(0.005);
-    hall.add(skirting);
-  }
+  // The club's hall round it: walls, roof and everything on them. Too close
+  // behind the drivers, the hoop is folded up out of their way.
+  const behind = wallAt(rostrumSide) - 0.665 - Math.min(1.3, margins[rostrumSide].gap - 0.685);
+  const club = buildClubHall(hall, keep, {
+    bounds,
+    facing: placement.facing,
+    hoopFolded: behind < 1.3,
+    track,
+    trackLength,
+    trackWidth,
+    random: seededRandom(12),
+    anisotropy: renderer.capabilities.getMaxAnisotropy(),
+  });
+  /** Which side of the track each wall is on. */
+  const wallSides = {
+    a: OPPOSITE[rostrumSide],
+    b: RIGHT_OF[rostrumSide],
+    c: rostrumSide,
+    d: OPPOSITE[RIGHT_OF[rostrumSide]],
+  };
+  const gapAt = (wall: keyof typeof wallSides) => margins[wallSides[wall]].gap;
+  /** Puts something where this is in a wall's own frame. */
+  const stand = (object: THREE.Object3D, wall: keyof typeof wallSides, place: THREE.Matrix4) =>
+    club.walls[wall].clone().multiply(place).decompose(object.position, object.quaternion, object.scale);
 
-  // High windows along one long wall and an end wall.
-  const windowMaterial = keep(
-    new THREE.MeshStandardMaterial({ color: 0xdfe8f0, emissive: 0xe8f0f8, emissiveIntensity: 1.4, roughness: 0.2 })
-  );
-  const frameMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5b6168, roughness: 0.5, metalness: 0.4 }));
-  const windowCount = Math.max(2, Math.floor(hallW / 3.2));
-  for (let i = 0; i < windowCount; i += 1) {
-    const x = bounds.minX + (hallW * (i + 0.5)) / windowCount;
-    box(keep, hall, frameMaterial, [2.3, 1.5, 0.06], [x, 5.6, bounds.minZ + 0.03]).userData.noBake = true;
-    box(keep, hall, windowMaterial, [2.1, 1.3, 0.02], [x, 5.6, bounds.minZ + 0.07]).userData.noBake = true;
-    box(keep, hall, frameMaterial, [0.05, 1.3, 0.03], [x, 5.6, bounds.minZ + 0.085]).userData.noBake = true;
-  }
-  box(keep, hall, frameMaterial, [0.06, 1.8, 4.6], [bounds.maxX - 0.03, 5.8, cz]).userData.noBake = true;
-  box(keep, hall, windowMaterial, [0.02, 1.6, 4.4], [bounds.maxX - 0.07, 5.8, cz]).userData.noBake = true;
-
-  // Ceiling, steel roof beams and light fittings ------------------------
-  const ceiling = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(hallW, hallD)),
-    // Lit by bounce light from the floor, which the scene doesn't simulate.
-    keep(new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.9, emissive: 0x9a9da2, emissiveIntensity: 0.55 }))
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(cx, HALL_HEIGHT, cz);
-  ceiling.userData.noBake = true;
-  hall.add(ceiling);
-  const beamMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x6b7480, roughness: 0.6, metalness: 0.5 }));
-  const beamCount = Math.max(2, Math.round(hallW / 5));
-  for (let i = 0; i <= beamCount; i += 1) {
-    const x = bounds.minX + (hallW * i) / beamCount;
-    box(keep, hall, beamMaterial, [0.22, 0.55, hallD], [x, HALL_HEIGHT - 0.28, cz]).userData.noBake = true;
-  }
-  const lampMaterial = keep(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 6 })
-  );
-  const lampHousing = keep(new THREE.MeshStandardMaterial({ color: 0x9aa1a8, roughness: 0.4, metalness: 0.6 }));
-  const lampsX = Math.max(2, Math.round(hallW / 4.5));
-  const lampsZ = Math.max(2, Math.round(hallD / 4.5));
-  for (let i = 0; i < lampsX; i += 1) {
-    for (let j = 0; j < lampsZ; j += 1) {
-      const x = bounds.minX + (hallW * (i + 0.5)) / lampsX;
-      const z = bounds.minZ + (hallD * (j + 0.5)) / lampsZ;
-      box(keep, hall, lampHousing, [0.7, 0.1, 0.7], [x, HALL_HEIGHT - 0.9, z]).userData.noBake = true;
-      box(keep, hall, lampMaterial, [0.6, 0.02, 0.6], [x, HALL_HEIGHT - 0.96, z]).userData.noBake = true;
-      tube(keep, hall, lampHousing, 0.01, new THREE.Vector3(x, HALL_HEIGHT - 0.85, z), new THREE.Vector3(x, HALL_HEIGHT - 0.3, z)).userData.noBake = true;
+  // Blue crash mats, stood in the corner by the single door.
+  if (gapAt("d") >= 0.6 && gapAt("a") >= 1 && club.length - club.bays[club.bays.length - 2] > 2.6) {
+    club.keepClear.d.push([club.length - 1.5, club.length]);
+    const matMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1d3f7e, roughness: 0.6 }));
+    for (let i = 0; i < 3; i += 1) {
+      const mat = box(keep, hall, matMaterial, [1.25, 1.2, 0.05], [0, 0, 0], { receive: true });
+      stand(
+        mat,
+        "d",
+        new THREE.Matrix4().makeRotationX(-0.12).setPosition(club.length - 0.72 - i * 0.05, 0.6, 0.12 + i * 0.06)
+      );
     }
-  }
-
-  // Basketball backboards on the end walls -------------------------------
-  const backboardTexture = keep(makeBackboardTexture());
-  const backboardMaterial = keep(new THREE.MeshStandardMaterial({ map: backboardTexture, roughness: 0.3 }));
-  const rimMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xe0531f, roughness: 0.4, metalness: 0.5 }));
-  const netMaterial = keep(
-    new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.6 })
-  );
-  for (const [wallX, dir, side] of [
-    [bounds.minX, 1, "left"],
-    [bounds.maxX, -1, "right"],
-  ] as Array<[number, number, HallSide]>) {
-    const group = new THREE.Group();
-    // Too close behind the drivers, the hoop is raised out of their way.
-    const raised = side === rostrumSide && margins[side].gap < 3.5 ? 1.1 : 0;
-    group.position.set(wallX, raised, cz);
-    group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    // In the group's frame +z points into the hall.
-    box(keep, group, backboardMaterial, [1.8, 1.05, 0.03], [0, 3.45, 1.2]);
-    box(keep, group, beamMaterial, [0.08, 0.08, 1.2], [0.5, 3.6, 0.6]);
-    box(keep, group, beamMaterial, [0.08, 0.08, 1.2], [-0.5, 3.6, 0.6]);
-    const rim = new THREE.Mesh(keep(new THREE.TorusGeometry(0.23, 0.01, 8, 32)), rimMaterial);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(0, 3.05, 1.2 + 0.25);
-    group.add(rim);
-    const net = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.23, 0.14, 0.4, 12, 3, true)), netMaterial);
-    net.position.set(0, 2.85, 1.45);
-    group.add(net);
-    hall.add(group);
-  }
-
-  // Fire doors and exit sign on one end wall.
-  const doorMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb3201c, roughness: 0.45 }));
-  const exitTexture = keep(makeExitSignTexture());
-  const exitMaterial = keep(
-    new THREE.MeshStandardMaterial({ map: exitTexture, emissive: 0xffffff, emissiveMap: exitTexture, emissiveIntensity: 1.2 })
-  );
-  const doorZ = bounds.minZ + Math.min(3, hallD * 0.2);
-  box(keep, hall, frameMaterial, [0.08, 2.25, 1.95], [bounds.minX + 0.04, 1.12, doorZ]);
-  box(keep, hall, doorMaterial, [0.05, 2.1, 0.88], [bounds.minX + 0.09, 1.05, doorZ - 0.45]);
-  box(keep, hall, doorMaterial, [0.05, 2.1, 0.88], [bounds.minX + 0.09, 1.05, doorZ + 0.45]);
-  box(keep, hall, exitMaterial, [0.04, 0.16, 0.42], [bounds.minX + 0.08, 2.5, doorZ]);
-
-  // Blue crash mats against the far long wall, if there's room to leave them.
-  const matsFit = margins.bottom.gap >= 0.3 && !margins.bottom.pitTables && rostrumSide !== "bottom" && hallW > 12;
-  const matMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1d3f9e, roughness: 0.8 }));
-  for (let i = 0; i < (matsFit || !trackMargins ? 2 : 0); i += 1) {
-    box(keep, hall, matMaterial, [2, 1.2, 0.12], [bounds.maxX - 2.5 - i * 2.2, 0.6, bounds.maxZ - 0.07], {
-      receive: true,
-    });
   }
 
   // Pit tables along the walls that have them, clear of the doors, the
@@ -754,46 +543,36 @@ export function buildEnvironment(
   );
   const pits = new THREE.Group();
   hall.add(pits);
-  // Each side's wall: its left-hand corner seen from inside, which way it runs
-  // from there, and how far a table turns to stand against it.
-  const wallFrames: Record<HallSide, { x: number; z: number; dx: number; dz: number; turn: number; long: number }> = {
-    top: { x: bounds.minX, z: bounds.minZ, dx: 1, dz: 0, turn: 0, long: hallW },
-    right: { x: bounds.maxX, z: bounds.minZ, dx: 0, dz: 1, turn: -Math.PI / 2, long: hallD },
-    bottom: { x: bounds.maxX, z: bounds.maxZ, dx: -1, dz: 0, turn: Math.PI, long: hallW },
-    left: { x: bounds.minX, z: bounds.maxZ, dx: 0, dz: -1, turn: Math.PI / 2, long: hallD },
-  };
-  const pitSpots: Array<{ x: number; z: number; turn: number }> = [];
-  const withTables = HALL_SIDES.filter((side) => margins[side].pitTables);
-  for (const side of withTables) {
-    const wall = wallFrames[side];
-    const end = withTables.length > 1 ? 1.6 : 1;
-    const along = (x: number, z: number) => (x - wall.x) * wall.dx + (z - wall.z) * wall.dz;
+  const pitSpots: Array<{ wall: keyof typeof wallSides; place: THREE.Matrix4 }> = [];
+  const withTables = HALL_SIDES.filter((side) => margins[side].pitTables).length;
+  for (const wall of ["a", "b", "c", "d"] as const) {
+    if (!margins[wallSides[wall]].pitTables) continue;
+    const long = wall === "a" || wall === "c" ? club.width : club.length;
+    // The ends stay clear, for the corner numbers, signs and the next wall's.
     const clear: Array<[number, number]> = [
-      [-1, end],
-      [wall.long - end, wall.long + 1],
+      ...club.keepClear[wall],
+      [-1, withTables === 1 ? 1.1 : 1.6],
+      [long - (withTables === 1 ? 0.8 : 1.6), long + 1],
     ];
-    if (side === "left") clear.push([along(0, doorZ) - 1.1, along(0, doorZ) + 1.1]);
-    if (side === rostrumSide && margins[side].gap < ROSTRUM_ROOM + TABLE_ROOM) {
-      const mid = along(placement.x, placement.y);
-      clear.push([mid - placement.span / 2 - 1.5, mid + placement.span / 2 + 0.1]); // with its steps
+    if (wall === "c" && gapAt("c") < ROSTRUM_ROOM + TABLE_ROOM) {
+      const mid = new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls.c.clone().invert()).x;
+      clear.push([mid - placement.span / 2 - 1.35, mid + placement.span / 2 + 0.1]); // with its steps
+    } else if (wall === "b" && club.width < 8) {
+      clear.push([long - gapAt("c") - 0.3, long]);
     }
     clear.sort((a, b) => a[0] - b[0]);
     let from = clear[0][1];
     for (const [start, stop] of clear) {
       const room = start - from;
       const tables = room > 1.85 ? Math.max(1, Math.floor(room / 2.2)) : 0;
-      for (let i = 0; i < tables; i += 1) {
-        const u = from + (room * (i + 0.5)) / tables;
-        // 0.6 m out from the wall.
-        pitSpots.push({ x: wall.x + wall.dx * u - wall.dz * 0.6, z: wall.z + wall.dz * u + wall.dx * 0.6, turn: wall.turn });
-      }
+      for (let i = 0; i < tables; i += 1)
+        pitSpots.push({ wall, place: new THREE.Matrix4().makeTranslation(from + (room * (i + 0.5)) / tables, 0, 0.6) });
       from = Math.max(from, stop);
     }
   }
   for (const spot of pitSpots) {
     const pit = new THREE.Group();
-    pit.position.set(spot.x, 0, spot.z);
-    pit.rotation.y = spot.turn;
+    stand(pit, spot.wall, spot.place);
     pits.add(pit);
     box(keep, pit, tableTop, [1.8, 0.04, 0.75], [0, 0.74, 0], { cast: true, receive: true });
     for (const lx of [-0.8, 0.8]) {
@@ -1178,8 +957,7 @@ export function buildEnvironment(
           pits.clear();
           pitSpots.forEach((spot, i) => {
             const pit = pitModels[i % pitModels.length].clone();
-            pit.position.set(spot.x, 0, spot.z);
-            pit.rotation.set(0, spot.turn, 0);
+            stand(pit, spot.wall, spot.place);
             pits.add(pit);
           });
         }
@@ -1211,6 +989,7 @@ export function buildEnvironment(
     bounds,
     margins,
     hall,
+    roof: club.roof,
     ground: [floor, carpet],
     dispose: () => {
       disposed = true;
