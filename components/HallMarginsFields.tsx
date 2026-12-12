@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { rostrumPlacement } from "@/components/drive/trackGeometry";
+import { rostrumPlacement, STEPS_RUN } from "@/components/drive/trackGeometry";
 import {
   effectiveMargins,
   HALL_SIDES,
@@ -122,6 +122,8 @@ function HallPlan({
   const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins);
   const upright = rostrum === "left" || rostrum === "right";
   const [sw, sh] = upright ? [1.33, spot.span] : [spot.span, 1.33];
+  // With the steps at its ends.
+  const [keepW, keepH] = upright ? [sw, sh + 2 * STEPS_RUN] : [sw + 2 * STEPS_RUN, sh];
   const tables = HALL_SIDES.filter((side) => real[side].pitTables).flatMap((side) => {
     const level = side === "top" || side === "bottom";
     const long = level ? w : h;
@@ -135,8 +137,8 @@ function HallPlan({
     }).filter(
       (t) =>
         t.side !== rostrum ||
-        Math.abs(t.cx - spot.x) > (t.tw + sw) / 2 + 0.3 ||
-        Math.abs(t.cy - spot.y) > (t.th + sh) / 2 + 0.3
+        Math.abs(t.cx - spot.x) > (t.tw + keepW) / 2 + 0.3 ||
+        Math.abs(t.cy - spot.y) > (t.th + keepH) / 2 + 0.3
     );
   });
   return (
@@ -160,6 +162,13 @@ function HallPlan({
           strokeWidth={line / 4}
         />
       ))}
+      <rect
+        x={spot.x - (upright ? 0.4 : keepW / 2)}
+        y={spot.y - (upright ? keepH / 2 : 0.4)}
+        width={upright ? 0.8 : keepW}
+        height={upright ? keepH : 0.8}
+        fill="#a33a2c"
+      />
       <rect x={spot.x - sw / 2} y={spot.y - sh / 2} width={sw} height={sh} fill="#e54b38" />
     </svg>
   );

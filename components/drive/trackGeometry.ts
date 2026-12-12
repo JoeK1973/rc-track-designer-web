@@ -59,6 +59,9 @@ export const MARKER_RADIUS = 0.15;
 /** Perimeter fence offset outside the track area. */
 const FENCE_OFFSET = 0.25;
 const FENCE_RADIUS = 0.05;
+/** The steps at each end of the rostrum: how far they run, and the room they need. */
+export const STEPS_RUN = 1;
+export const STEPS_ROOM = 1.05;
 
 const deg = (d: number) => (d * Math.PI) / 180;
 
@@ -233,16 +236,15 @@ export function rostrumPlacement(
   let span = Math.min(6, across * 0.6);
   let shift = 0;
   if (margins) {
-    // The steps are at the drivers' right-hand end. Where the walls leave no
-    // room for them the rostrum moves over, then gets shorter.
-    const steps = 1.25;
+    // There are steps at both ends. Where the walls leave no room for them the
+    // rostrum moves over, then gets shorter.
     let right = across / 2 + m[RIGHT_OF[side]].gap;
     let left = across / 2 + m[OPPOSITE[RIGHT_OF[side]]].gap;
     const narrow = Math.max(0, MIN_HALL - left - right) / 2;
     left += narrow;
     right += narrow;
-    span = Math.max(1.5, Math.min(span, left + right - steps - 0.1));
-    shift = Math.max(0, span / 2 + steps - right);
+    span = Math.max(0.9, Math.min(span, left + right - 2 * STEPS_ROOM));
+    shift = Math.max(0, span / 2 + STEPS_ROOM - right) - Math.max(0, span / 2 + STEPS_ROOM - left);
   }
   switch (side) {
     case "top":

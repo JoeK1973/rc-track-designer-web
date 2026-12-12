@@ -13,6 +13,8 @@ import { buildEnvironment, ROSTRUM_HEIGHT, ROSTRUM_RAIL_HEIGHT } from "./hallSce
 
 /** Driver eye height above the rostrum deck: at least 40 cm over the rail. */
 const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
+/** How far ahead of the middle of the rostrum a driver's eyes are in VR: 5 cm behind the front rail. */
+const VR_EYE_AHEAD = 0.56;
 const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose } from "./laneLine";
@@ -1347,6 +1349,30 @@ export default function TrackDriveSim({
     const viewQuat = new THREE.Quaternion();
     const previousQuat = new THREE.Quaternion();
 
+    // Where in the room the player's head is when standing at the rostrum's
+    // rail: found when VR starts, the headset goes back on or the view is
+    // recentred, so the rail is the same distance away for everyone.
+    const vrHome = { x: 0, z: 0, due: 0 };
+    const findVrHome = (delay: number) => {
+      vrHome.due = performance.now() + delay;
+    };
+    const watchVrHome = () => {
+      const session = renderer.xr.getSession();
+      let hidden = false;
+      vrHome.x = 0;
+      vrHome.z = 0;
+      findVrHome(1000);
+      session?.addEventListener("visibilitychange", () => {
+        if (session.visibilityState === "hidden") hidden = true;
+        else if (session.visibilityState === "visible" && hidden) {
+          hidden = false;
+          findVrHome(1000);
+        }
+      });
+      renderer.xr.getReferenceSpace()?.addEventListener("reset", () => findVrHome(100));
+    };
+    const vrOffset = new THREE.Vector3();
+
     const updateCamera = (dt: number) => {
       const mode = settingsRef.current.cameraMode;
       const fx = Math.cos(view.heading);
@@ -1377,13 +1403,20 @@ export default function TrackDriveSim({
           // rail) whatever their real height, or if they're sitting down.
           const realEye = camera.position.y;
           const eyeLift = realEye > 0.2 ? THREE.MathUtils.clamp(realEye, EYE_MIN, EYE_MAX) - realEye : 0;
+          if (vrHome.due && performance.now() > vrHome.due && realEye > 0.2) {
+            vrHome.x = camera.position.x;
+            vrHome.z = camera.position.z;
+            vrHome.due = 0;
+          }
           // Stand at the front of the deck, just behind the rail, like a driver.
+          const turn = -rostrumPlacementData.facing - Math.PI / 2;
+          vrOffset.set(vrHome.x, 0, vrHome.z).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
           rig.position.set(
-            rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.45,
+            rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * VR_EYE_AHEAD - vrOffset.x,
             ROSTRUM_HEIGHT + eyeLift,
-            rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
+            rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * VR_EYE_AHEAD - vrOffset.z
           );
-          rig.rotation.set(0, -rostrumPlacementData.facing - Math.PI / 2, 0);
+          rig.rotation.set(0, turn, 0);
           // On the rostrum the timing board does the job of the readout.
           vrHud.mesh.visible = false;
         }
@@ -1715,6 +1748,7 @@ export default function TrackDriveSim({
 
       if (renderer.xr.isPresenting !== wasPresenting) {
         wasPresenting = renderer.xr.isPresenting;
+        if (wasPresenting) watchVrHome();
         cameraState.initialised = false;
         // VR renders everything twice at a high frame rate: use a lighter shadow map.
         const size = wasPresenting || lowPower ? 2048 : 4096;

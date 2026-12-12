@@ -8,6 +8,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   rostrumPlacement,
   OVAL_LOOP_RADIUS,
+  STEPS_ROOM,
+  STEPS_RUN,
   type BuiltTrack,
   type RostrumSide,
 } from "./trackGeometry";
@@ -556,9 +558,12 @@ export function buildEnvironment(
     ];
     if (wall === "c" && gapAt("c") < ROSTRUM_ROOM + TABLE_ROOM) {
       const mid = new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls.c.clone().invert()).x;
-      clear.push([mid - placement.span / 2 - 1.35, mid + placement.span / 2 + 0.1]); // with its steps
+      const half = placement.span / 2 + STEPS_ROOM + 0.1; // with its steps
+      clear.push([mid - half, mid + half]);
     } else if (wall === "b" && club.width < 8) {
       clear.push([long - gapAt("c") - 0.3, long]);
+    } else if (wall === "d" && club.width < 8) {
+      clear.push([0, gapAt("c") + 0.3]);
     }
     clear.sort((a, b) => a[0] - b[0]);
     let from = clear[0][1];
@@ -907,22 +912,23 @@ export function buildEnvironment(
   bannerBack.position.copy(banner.position).setX(banner.position.x - 0.004);
   bannerBack.rotation.y = -Math.PI / 2;
   rostrum.add(bannerBack);
-  // Steps at one end.
-  const stepCount = Math.max(3, Math.round(ROSTRUM_HEIGHT / 0.2));
-  for (let i = 0; i < stepCount; i += 1) {
-    const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
-    box(keep, rostrumFrame, deckMaterial, [0.9, 0.04, 0.26], [-0.1, h - 0.02, span / 2 + 0.2 + (stepCount - i) * 0.24], {
-      cast: true,
-    });
+  // Steps up at both ends.
+  const stepCount = 5;
+  for (const end of [-1, 1]) {
+    for (let i = 0; i < stepCount; i += 1) {
+      const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
+      const out = STEPS_RUN * (1 - (i + 0.5) / stepCount);
+      box(keep, rostrumFrame, deckMaterial, [0.8, 0.04, 0.23], [-0.1, h - 0.02, end * (span / 2 + out)], { cast: true });
+    }
+    tube(
+      keep,
+      rostrumFrame,
+      aluminium,
+      0.018,
+      new THREE.Vector3(0.32, 0.9, end * (span / 2 + STEPS_RUN)),
+      new THREE.Vector3(0.32, ROSTRUM_HEIGHT + 0.9, (end * span) / 2)
+    );
   }
-  tube(
-    keep,
-    rostrumFrame,
-    aluminium,
-    0.018,
-    new THREE.Vector3(0.36, 0.9, span / 2 + 0.2 + stepCount * 0.24),
-    new THREE.Vector3(0.36, ROSTRUM_HEIGHT + 0.9, span / 2 + 0.2)
-  );
   hall.add(rostrum);
 
   // Detailed pit set-ups and rostrum staging modelled in Blender
@@ -971,10 +977,13 @@ export function buildEnvironment(
             section.scale.set(1, 1, span / (count * bayLength));
             rostrumFrame.add(section);
           }
-          const stairs = steps.clone();
-          stairs.position.set(-0.1, 0, span / 2);
-          stairs.rotation.set(0, Math.PI, 0);
-          rostrumFrame.add(stairs);
+          for (const end of [-1, 1]) {
+            const stairs = steps.clone();
+            stairs.position.set(-0.1, 0, (end * span) / 2);
+            stairs.rotation.set(0, end > 0 ? Math.PI : 0, 0);
+            stairs.scale.set(1, 1, STEPS_RUN / 1.2); // the model's run 1.2 m
+            rostrumFrame.add(stairs);
+          }
         }
         resolve(true);
       },
