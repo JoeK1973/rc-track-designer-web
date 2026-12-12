@@ -28,6 +28,8 @@ import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
+import { noMargins, normaliseMargins, type HallMargins } from "@/lib/hallMargins";
+import HallMarginsFields from "@/components/HallMarginsFields";
 import jsPDF from "jspdf";
 import dynamic from "next/dynamic";
 
@@ -655,6 +657,8 @@ export default function TrackDesigner() {
   const [trackLength, setTrackLength] = useState(12);
   const [trackWidth, setTrackWidth] = useState(8);
   const [rostrum, setRostrum] = useState<RostrumPosition>("bottom");
+  // null: a saved track that has never had any margins set.
+  const [hallMargins, setHallMargins] = useState<HallMargins | null>(noMargins);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [pickingListOpen, setPickingListOpen] = useState(false);
   const [comments, setComments] = useState<TrackComment[]>([]);
@@ -923,6 +927,7 @@ useEffect(() => {
       ) {
         setRostrum(data.rostrum);
       }
+      setHallMargins(normaliseMargins(data.hallMargins));
 
       setSavedTrackSetId(data.trackSetId ?? "");
 
@@ -3382,6 +3387,7 @@ async function copyPublicTrack() {
         trackLength: safeLength,
         trackWidth: safeWidth,
         rostrum,
+        ...(hallMargins ? { hallMargins } : {}),
         trackSetId: selectedSetId,
         placedPieces,
         measurements,
@@ -3495,6 +3501,7 @@ async function saveTrackDesign() {
       trackLength: safeLength,
       trackWidth: safeWidth,
       rostrum,
+      ...(hallMargins ? { hallMargins } : {}),
       trackSetId: selectedSetId,
       placedPieces,
       measurements,
@@ -3946,6 +3953,7 @@ setSnapIndicator(null);
     trackLength={safeLength}
     trackWidth={safeWidth}
     rostrum={rostrum}
+    hallMargins={hallMargins}
     directionArrow={directionArrow}
     trackName={designName}
     onClose={() => setDriveOpen(false)}
@@ -3963,7 +3971,7 @@ setSnapIndicator(null);
           <div className="settings-heading">
             <div>
               <h2>Track settings</h2>
-              <p>Set the physical size of the racing area and where the rostrum is located.</p>
+              <p>Set the size of the racing area, where the rostrum is and the gaps to the walls.</p>
             </div>
             <button onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button>
           </div>
@@ -4002,6 +4010,14 @@ setSnapIndicator(null);
                 ))}
               </div>
             </fieldset>
+            <HallMarginsFields
+              margins={hallMargins}
+              rostrum={rostrum}
+              trackLength={safeLength}
+              trackWidth={safeWidth}
+              disabled={readOnly}
+              onChange={setHallMargins}
+            />
             {((userRole === "clubRep" && !!userClubId) || userRole === "admin") && (
               <fieldset className="official-track-picker">
                 <legend>Club publishing</legend>

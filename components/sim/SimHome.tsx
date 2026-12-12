@@ -15,6 +15,7 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { normaliseRoomCode } from "@/lib/online/room";
+import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
 import type { DriveDirectionArrow, DrivePiece, RostrumSide } from "@/components/drive/trackGeometry";
 import type { SpeedClass } from "@/components/drive/carPhysics";
 import {
@@ -48,6 +49,7 @@ type SimTrack = {
   trackLength: number;
   trackWidth: number;
   rostrum: RostrumSide;
+  hallMargins: HallMargins | null;
   directionArrow: DriveDirectionArrow | null;
   updated: number;
 };
@@ -77,6 +79,7 @@ function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     trackLength: Number(d.trackLength) || 12,
     trackWidth: Number(d.trackWidth) || 8,
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
+    hallMargins: normaliseMargins(d.hallMargins),
     directionArrow: arrow && Number.isFinite(arrow.x) && Number.isFinite(arrow.y) ? arrow : null,
     updated: updated?.toMillis?.() ?? 0,
   };
@@ -101,6 +104,7 @@ export default function SimHome() {
         trackLength={drive.track.trackLength}
         trackWidth={drive.track.trackWidth}
         rostrum={drive.track.rostrum}
+        hallMargins={drive.track.hallMargins}
         directionArrow={drive.track.directionArrow}
         trackName={drive.track.name}
         timedMinutes={drive.timedMinutes}

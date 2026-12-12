@@ -26,11 +26,14 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 
+import type { HallMargins } from "@/lib/hallMargins";
+
 export type RoomTrack = {
   name: string;
   trackLength: number;
   trackWidth: number;
   rostrum: string;
+  hallMargins?: HallMargins | null;
   directionArrow: { x: number; y: number; rotation: number } | null;
   pieces: Array<{ type: string; length: number; x: number; y: number; rotation: number }>;
 };

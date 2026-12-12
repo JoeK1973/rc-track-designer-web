@@ -6,6 +6,8 @@
 //   y: 0 → trackWidth, top → bottom
 // The 3D scene maps x → world X and y → world Z (Y is up).
 
+import { effectiveMargins, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins } from "@/lib/hallMargins";
+
 export type DrivePieceType = "straight" | "oval" | "yellow-marker" | "red-marker";
 
 export type DrivePiece = {
@@ -56,6 +58,7 @@ export const OVAL_LOOP_RADIUS = 0.075;
 export const MARKER_RADIUS = 0.15;
 /** Perimeter fence offset outside the track area. */
 const FENCE_OFFSET = 0.25;
+const FENCE_RADIUS = 0.05;
 
 const deg = (d: number) => (d * Math.PI) / 180;
 
@@ -101,7 +104,9 @@ export function buildTrack(
   pieces: DrivePiece[],
   trackLength: number,
   trackWidth: number,
-  directionArrow: DriveDirectionArrow | null
+  directionArrow: DriveDirectionArrow | null,
+  margins: HallMargins | null = null,
+  rostrum: RostrumSide = "bottom"
 ): BuiltTrack {
   const segments: SegmentCollider[] = [];
   const circles: CircleCollider[] = [];
@@ -134,16 +139,18 @@ export function buildTrack(
     }
   }
 
-  // Perimeter fence just outside the track area.
-  const o = FENCE_OFFSET;
+  // Perimeter fence just outside the track area, or the hall's wall where
+  // that is closer.
+  const m = effectiveMargins(margins, rostrum);
+  const o = (side: RostrumSide) => Math.min(FENCE_OFFSET, m[side].gap + FENCE_RADIUS);
   const corners = [
-    { x: -o, y: -o },
-    { x: trackLength + o, y: -o },
-    { x: trackLength + o, y: trackWidth + o },
-    { x: -o, y: trackWidth + o },
+    { x: -o("left"), y: -o("top") },
+    { x: trackLength + o("right"), y: -o("top") },
+    { x: trackLength + o("right"), y: trackWidth + o("bottom") },
+    { x: -o("left"), y: trackWidth + o("bottom") },
   ];
   for (let i = 0; i < 4; i += 1) {
-    segments.push({ a: corners[i], b: corners[(i + 1) % 4], r: 0.05 });
+    segments.push({ a: corners[i], b: corners[(i + 1) % 4], r: FENCE_RADIUS });
   }
 
   let start: BuiltTrack["start"];
@@ -210,18 +217,42 @@ export function buildTrack(
   return { segments, circles, pipes, markers, bumps, start, startLine };
 }
 
-/** Where the rostrum (driver stand) sits, in track metres. */
-export function rostrumPlacement(side: RostrumSide, trackLength: number, trackWidth: number) {
-  const offset = 1.3;
+/**
+ * Where the rostrum (driver stand) sits, in track metres. With little room
+ * behind it, it moves up to the track.
+ */
+export function rostrumPlacement(
+  side: RostrumSide,
+  trackLength: number,
+  trackWidth: number,
+  margins: HallMargins | null = null
+) {
+  const m = effectiveMargins(margins, side);
+  const offset = Math.min(1.3, m[side].gap - 0.685);
+  const across = side === "left" || side === "right" ? trackWidth : trackLength;
+  let span = Math.min(6, across * 0.6);
+  let shift = 0;
+  if (margins) {
+    // The steps are at the drivers' right-hand end. Where the walls leave no
+    // room for them the rostrum moves over, then gets shorter.
+    const steps = 1.25;
+    let right = across / 2 + m[RIGHT_OF[side]].gap;
+    let left = across / 2 + m[OPPOSITE[RIGHT_OF[side]]].gap;
+    const narrow = Math.max(0, MIN_HALL - left - right) / 2;
+    left += narrow;
+    right += narrow;
+    span = Math.max(1.5, Math.min(span, left + right - steps - 0.1));
+    shift = Math.max(0, span / 2 + steps - right);
+  }
   switch (side) {
     case "top":
-      return { x: trackLength / 2, y: -offset, facing: Math.PI / 2, span: Math.min(6, trackLength * 0.6) };
+      return { x: trackLength / 2 + shift, y: -offset, facing: Math.PI / 2, span };
     case "left":
-      return { x: -offset, y: trackWidth / 2, facing: 0, span: Math.min(6, trackWidth * 0.6) };
+      return { x: -offset, y: trackWidth / 2 - shift, facing: 0, span };
     case "right":
-      return { x: trackLength + offset, y: trackWidth / 2, facing: Math.PI, span: Math.min(6, trackWidth * 0.6) };
+      return { x: trackLength + offset, y: trackWidth / 2 + shift, facing: Math.PI, span };
     case "bottom":
     default:
-      return { x: trackLength / 2, y: trackWidth + offset, facing: -Math.PI / 2, span: Math.min(6, trackLength * 0.6) };
+      return { x: trackLength / 2 - shift, y: trackWidth + offset, facing: -Math.PI / 2, span };
   }
 }

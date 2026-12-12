@@ -10,6 +10,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
+import { normaliseMargins } from "@/lib/hallMargins";
 import type { DriveDirectionArrow, DrivePiece, RostrumSide } from "@/components/drive/trackGeometry";
 
 export default function RaceRoom({ room }: { room: string }) {
@@ -45,6 +46,7 @@ export default function RaceRoom({ room }: { room: string }) {
         trackLength={info.track.trackLength}
         trackWidth={info.track.trackWidth}
         rostrum={info.track.rostrum as RostrumSide}
+        hallMargins={normaliseMargins(info.track.hallMargins)}
         directionArrow={info.track.directionArrow as DriveDirectionArrow | null}
         trackName={info.track.name}
         joinRoom={code}

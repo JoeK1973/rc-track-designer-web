@@ -1,0 +1,85 @@
+.margins {
+  grid-column: 1 / -1;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.margins legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.rows {
+  display: grid;
+  gap: 7px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 90px 120px 110px 270px;
+  align-items: center;
+  gap: 12px;
+}
+
+.row .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.row .check:first-child {
+  text-transform: capitalize;
+}
+
+.row .check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.row .check:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.row input[type="number"] {
+  padding: 8px 12px;
+}
+
+.row input[type="number"]:disabled {
+  color: var(--muted);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.plan {
+  width: 230px;
+  height: 150px;
+}
+
+@media (max-width: 760px) {
+  .row {
+    grid-template-columns: 80px 105px minmax(0, 1fr);
+  }
+
+  .note {
+    grid-column: 1 / -1;
+  }
+
+  .note:empty {
+    display: none;
+  }
+}

@@ -172,7 +172,8 @@ const LAYOUT = [
 
 type FieldKey = (typeof LAYOUT)[number]["key"];
 
-export function createTimingBoard(trackName: string) {
+/** standing: on its own legs, not hung on a wall. */
+export function createTimingBoard(trackName: string, standing = true) {
   const disposables: Array<{ dispose: () => void }> = [];
   const keep = <T extends { dispose: () => void }>(item: T) => {
     disposables.push(item);
@@ -229,11 +230,11 @@ export function createTimingBoard(trackName: string) {
   const frameMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.5, metalness: 0.3 }));
   const frame = new THREE.Mesh(keep(new THREE.BoxGeometry(boardW + 0.12, boardH + 0.12, 0.1)), frameMaterial);
   frame.position.y = centreY;
-  frame.castShadow = true;
+  frame.castShadow = standing; // not on the track under it
   group.add(frame);
   const postGeometry = keep(new THREE.BoxGeometry(0.08, centreY, 0.08));
   const footGeometry = keep(new THREE.BoxGeometry(0.12, 0.04, 0.7));
-  for (const x of [-boardW / 2 + 0.25, boardW / 2 - 0.25]) {
+  for (const x of standing ? [-boardW / 2 + 0.25, boardW / 2 - 0.25] : []) {
     const post = new THREE.Mesh(postGeometry, frameMaterial);
     post.position.set(x, centreY / 2, -0.06);
     post.castShadow = true;

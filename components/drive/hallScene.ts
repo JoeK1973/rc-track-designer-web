@@ -12,6 +12,16 @@ import {
   type RostrumSide,
 } from "./trackGeometry";
 import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
+import {
+  effectiveMargins,
+  HALL_SIDES,
+  MIN_HALL,
+  ROSTRUM_ROOM,
+  TABLE_ROOM,
+  WALL_DEPTH,
+  type HallMargins,
+  type HallSide,
+} from "@/lib/hallMargins";
 
 /** Height of the rostrum deck above the floor (metres). */
 export const ROSTRUM_HEIGHT = 1.0;
@@ -446,7 +456,8 @@ export function buildEnvironment(
   trackLength: number,
   trackWidth: number,
   rostrumSide: RostrumSide,
-  bannerText: string
+  bannerText: string,
+  trackMargins: HallMargins | null = null
 ) {
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
@@ -454,17 +465,29 @@ export function buildEnvironment(
     return item;
   };
   const random = seededRandom(99);
-  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth);
+  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins);
 
-  // Hall size: the track plus a run-off margin, always containing the rostrum.
-  const margin = 3.2;
+  // Hall size: the track plus the gap on each side, with room for the rostrum.
+  const margins = effectiveMargins(trackMargins, rostrumSide);
+  const wallAt = (side: HallSide) => margins[side].gap + WALL_DEPTH;
   const bounds: HallBounds = {
-    minX: Math.min(-margin, placement.x - 2.6),
-    maxX: Math.max(trackLength + margin, placement.x + 2.6),
-    minZ: Math.min(-margin, placement.y - 2.6),
-    maxZ: Math.max(trackWidth + margin, placement.y + 2.6),
+    minX: -wallAt("left"),
+    maxX: trackLength + wallAt("right"),
+    minZ: -wallAt("top"),
+    maxZ: trackWidth + wallAt("bottom"),
     height: HALL_HEIGHT,
   };
+  // Tiny tracks: extra length goes on the far side from the rostrum, extra
+  // width on both.
+  const least = MIN_HALL + 2 * WALL_DEPTH;
+  const shortX = Math.max(0, least - (bounds.maxX - bounds.minX));
+  const shortZ = Math.max(0, least - (bounds.maxZ - bounds.minZ));
+  const toMinX = { right: 1, left: 0, top: 0.5, bottom: 0.5 }[rostrumSide];
+  const toMinZ = { bottom: 1, top: 0, left: 0.5, right: 0.5 }[rostrumSide];
+  bounds.minX -= shortX * toMinX;
+  bounds.maxX += shortX * (1 - toMinX);
+  bounds.minZ -= shortZ * toMinZ;
+  bounds.maxZ += shortZ * (1 - toMinZ);
   const hallW = bounds.maxX - bounds.minX;
   const hallD = bounds.maxZ - bounds.minZ;
   const cx = (bounds.minX + bounds.maxX) / 2;
@@ -518,7 +541,15 @@ export function buildEnvironment(
   floor.receiveShadow = true;
   hall.add(floor);
 
-  // Court markings on the wood (only the parts outside the carpet show).
+  // The race carpet covers 0.45 m past the track all round, or up to the wall.
+  const over = (side: HallSide) => Math.min(0.45, wallAt(side));
+  const carpetX = -over("left");
+  const carpetZ = -over("top");
+  const carpetW = trackLength + over("left") + over("right");
+  const carpetD = trackWidth + over("top") + over("bottom");
+
+  // Court markings on the wood, only the parts outside the carpet: they are
+  // pulled towards the camera, so they would show through it.
   const lineMaterials = [
     keep(new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.4, ...DECAL })),
     keep(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4, ...DECAL })),
@@ -537,10 +568,21 @@ export function buildEnvironment(
       line.receiveShadow = true;
       hall.add(line);
     };
-    add(x1 - x0, w, (x0 + x1) / 2, z0);
-    add(x1 - x0, w, (x0 + x1) / 2, z1);
-    add(w, z1 - z0, x0, (z0 + z1) / 2);
-    add(w, z1 - z0, x1, (z0 + z1) / 2);
+    // A line from a to b, less what the carpet (from..to) covers of it.
+    const pieces = (a: number, b: number, crosses: boolean, from: number, to: number) =>
+      (crosses
+        ? [
+            [a, Math.min(b, from)],
+            [Math.max(a, to), b],
+          ]
+        : [[a, b]]
+      ).filter(([p, q]) => q > p);
+    for (const z of [z0, z1])
+      for (const [p, q] of pieces(x0, x1, z > carpetZ && z < carpetZ + carpetD, carpetX, carpetX + carpetW))
+        add(q - p, w, (p + q) / 2, z);
+    for (const x of [x0, x1])
+      for (const [p, q] of pieces(z0, z1, x > carpetX && x < carpetX + carpetW, carpetZ, carpetZ + carpetD))
+        add(w, q - p, x, (p + q) / 2);
   };
   courtRect(0.9, lineMaterials[0], -0.002);
   courtRect(1.6, lineMaterials[1], -0.0021);
@@ -659,12 +701,14 @@ export function buildEnvironment(
   const netMaterial = keep(
     new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.6 })
   );
-  for (const [wallX, dir] of [
-    [bounds.minX, 1],
-    [bounds.maxX, -1],
-  ] as Array<[number, number]>) {
+  for (const [wallX, dir, side] of [
+    [bounds.minX, 1, "left"],
+    [bounds.maxX, -1, "right"],
+  ] as Array<[number, number, HallSide]>) {
     const group = new THREE.Group();
-    group.position.set(wallX, 0, cz);
+    // Too close behind the drivers, the hoop is raised out of their way.
+    const raised = side === rostrumSide && margins[side].gap < 3.5 ? 1.1 : 0;
+    group.position.set(wallX, raised, cz);
     group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
     // In the group's frame +z points into the hall.
     box(keep, group, backboardMaterial, [1.8, 1.05, 0.03], [0, 3.45, 1.2]);
@@ -692,33 +736,68 @@ export function buildEnvironment(
   box(keep, hall, doorMaterial, [0.05, 2.1, 0.88], [bounds.minX + 0.09, 1.05, doorZ + 0.45]);
   box(keep, hall, exitMaterial, [0.04, 0.16, 0.42], [bounds.minX + 0.08, 2.5, doorZ]);
 
-  // Blue crash mats against the far long wall.
+  // Blue crash mats against the far long wall, if there's room to leave them.
+  const matsFit = margins.bottom.gap >= 0.3 && !margins.bottom.pitTables && rostrumSide !== "bottom" && hallW > 12;
   const matMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1d3f9e, roughness: 0.8 }));
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < (matsFit || !trackMargins ? 2 : 0); i += 1) {
     box(keep, hall, matMaterial, [2, 1.2, 0.12], [bounds.maxX - 2.5 - i * 2.2, 0.6, bounds.maxZ - 0.07], {
       receive: true,
     });
   }
 
-  // Pit tables along the long wall away from the rostrum.
+  // Pit tables along the walls that have them, clear of the doors, the
+  // rostrum and each other.
   const tableTop = keep(new THREE.MeshStandardMaterial({ color: 0xe7e7e2, roughness: 0.6 }));
   const tableLeg = keep(new THREE.MeshStandardMaterial({ color: 0x4b5058, roughness: 0.4, metalness: 0.6 }));
   const boxColours = [0xe11d48, 0x111827, 0x2563eb, 0xf59e0b, 0x16a34a, 0x9ca3af].map((c) =>
     keep(new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }))
   );
-  const pitZ = rostrumSide === "top" ? bounds.maxZ - 0.6 : bounds.minZ + 0.6;
-  const pitFacing = rostrumSide === "top" ? -1 : 1;
-  const tables = Math.max(2, Math.floor((hallW - 4) / 2.2));
   const pits = new THREE.Group();
   hall.add(pits);
-  const pitSpots: number[] = [];
-  for (let i = 0; i < tables; i += 1) {
-    const x = bounds.minX + 2 + i * 2.2 + 1;
-    if (x > bounds.maxX - 2) break;
-    pitSpots.push(x);
-    box(keep, pits, tableTop, [1.8, 0.04, 0.75], [x, 0.74, pitZ], { cast: true, receive: true });
+  // Each side's wall: its left-hand corner seen from inside, which way it runs
+  // from there, and how far a table turns to stand against it.
+  const wallFrames: Record<HallSide, { x: number; z: number; dx: number; dz: number; turn: number; long: number }> = {
+    top: { x: bounds.minX, z: bounds.minZ, dx: 1, dz: 0, turn: 0, long: hallW },
+    right: { x: bounds.maxX, z: bounds.minZ, dx: 0, dz: 1, turn: -Math.PI / 2, long: hallD },
+    bottom: { x: bounds.maxX, z: bounds.maxZ, dx: -1, dz: 0, turn: Math.PI, long: hallW },
+    left: { x: bounds.minX, z: bounds.maxZ, dx: 0, dz: -1, turn: Math.PI / 2, long: hallD },
+  };
+  const pitSpots: Array<{ x: number; z: number; turn: number }> = [];
+  const withTables = HALL_SIDES.filter((side) => margins[side].pitTables);
+  for (const side of withTables) {
+    const wall = wallFrames[side];
+    const end = withTables.length > 1 ? 1.6 : 1;
+    const along = (x: number, z: number) => (x - wall.x) * wall.dx + (z - wall.z) * wall.dz;
+    const clear: Array<[number, number]> = [
+      [-1, end],
+      [wall.long - end, wall.long + 1],
+    ];
+    if (side === "left") clear.push([along(0, doorZ) - 1.1, along(0, doorZ) + 1.1]);
+    if (side === rostrumSide && margins[side].gap < ROSTRUM_ROOM + TABLE_ROOM) {
+      const mid = along(placement.x, placement.y);
+      clear.push([mid - placement.span / 2 - 1.5, mid + placement.span / 2 + 0.1]); // with its steps
+    }
+    clear.sort((a, b) => a[0] - b[0]);
+    let from = clear[0][1];
+    for (const [start, stop] of clear) {
+      const room = start - from;
+      const tables = room > 1.85 ? Math.max(1, Math.floor(room / 2.2)) : 0;
+      for (let i = 0; i < tables; i += 1) {
+        const u = from + (room * (i + 0.5)) / tables;
+        // 0.6 m out from the wall.
+        pitSpots.push({ x: wall.x + wall.dx * u - wall.dz * 0.6, z: wall.z + wall.dz * u + wall.dx * 0.6, turn: wall.turn });
+      }
+      from = Math.max(from, stop);
+    }
+  }
+  for (const spot of pitSpots) {
+    const pit = new THREE.Group();
+    pit.position.set(spot.x, 0, spot.z);
+    pit.rotation.y = spot.turn;
+    pits.add(pit);
+    box(keep, pit, tableTop, [1.8, 0.04, 0.75], [0, 0.74, 0], { cast: true, receive: true });
     for (const lx of [-0.8, 0.8]) {
-      for (const lz of [-0.3, 0.3]) box(keep, pits, tableLeg, [0.035, 0.72, 0.035], [x + lx, 0.36, pitZ + lz]);
+      for (const lz of [-0.3, 0.3]) box(keep, pit, tableLeg, [0.035, 0.72, 0.035], [lx, 0.36, lz]);
     }
     // Pit boxes, chargers and a car on a stand.
     for (let k = 0; k < 3; k += 1) {
@@ -726,24 +805,22 @@ export function buildEnvironment(
       const h = 0.08 + random() * 0.22;
       box(
         keep,
-        pits,
+        pit,
         boxColours[Math.floor(random() * boxColours.length)],
         [w, h, 0.3],
-        [x - 0.6 + k * 0.6, 0.76 + h / 2, pitZ - pitFacing * (0.1 - random() * 0.15)],
+        [-0.6 + k * 0.6, 0.76 + h / 2, random() * 0.15 - 0.1],
         { cast: true }
       );
     }
     // Chair.
-    box(keep, pits, tableLeg, [0.45, 0.04, 0.45], [x, 0.45, pitZ + pitFacing * 0.75], { cast: true });
-    box(keep, pits, tableLeg, [0.45, 0.45, 0.04], [x, 0.7, pitZ + pitFacing * 0.98]);
+    box(keep, pit, tableLeg, [0.45, 0.04, 0.45], [0, 0.45, 0.75], { cast: true });
+    box(keep, pit, tableLeg, [0.45, 0.45, 0.04], [0, 0.7, 0.98]);
   }
 
   // Race carpet ----------------------------------------------------------
   const carpetTextures = makeCarpetTextures(renderer);
   keep(carpetTextures.map);
   keep(carpetTextures.bumpMap);
-  const carpetW = trackLength + 0.9;
-  const carpetD = trackWidth + 0.9;
   // Standard (not physical/sheen) material: the carpet fills most of the
   // view, and a cheaper shader helps hold the frame rate in VR.
   const carpetMaterial = keep(
@@ -759,7 +836,7 @@ export function buildEnvironment(
     carpetMaterial
   );
   carpet.rotation.x = -Math.PI / 2;
-  carpet.position.set(trackLength / 2, 0, trackWidth / 2);
+  carpet.position.set(carpetX + carpetW / 2, 0, carpetZ + carpetD / 2);
   carpet.receiveShadow = true;
   hall.add(carpet);
   void Promise.all([
@@ -782,7 +859,7 @@ export function buildEnvironment(
   const tapePositions: Array<[number, number, number]> = [];
   for (let z = 2; z < carpetD - 0.45; z += 2) {
     for (let x = 0.3; x < carpetW - 0.6; x += 0.55 + random() * 0.5) {
-      tapePositions.push([x - 0.45, z - 0.45 + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
+      tapePositions.push([x + carpetX, z + carpetZ + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
     }
   }
   const tapes = new THREE.InstancedMesh(tapeGeometry, tapeMaterial, tapePositions.length);
@@ -796,17 +873,24 @@ export function buildEnvironment(
   tapes.receiveShadow = true;
   hall.add(tapes);
 
-  // Low black edging boards around the carpet.
+  // Low black edging boards around the carpet, except where there's only the
+  // wall: the others run up to it.
   const boardMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.55 }));
   const capMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.35, metalness: 0.7 }));
-  const o = 0.25;
-  const sides: Array<[number, number, number, number]> = [
-    [trackLength / 2, -o, trackLength + 2 * o, 0],
-    [trackLength / 2, trackWidth + o, trackLength + 2 * o, 0],
-    [-o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
-    [trackLength + o, trackWidth / 2, trackWidth + 2 * o, Math.PI / 2],
+  const boarded = (side: HallSide) => margins[side].gap >= 0.3;
+  const o = (side: HallSide) => (boarded(side) ? 0.25 : wallAt(side));
+  const edgeW = trackLength + o("left") + o("right");
+  const edgeD = trackWidth + o("top") + o("bottom");
+  const edgeX = (trackLength + o("right") - o("left")) / 2;
+  const edgeZ = (trackWidth + o("bottom") - o("top")) / 2;
+  const sides: Array<[HallSide, number, number, number, number]> = [
+    ["top", edgeX, -o("top"), edgeW, 0],
+    ["bottom", edgeX, trackWidth + o("bottom"), edgeW, 0],
+    ["left", -o("left"), edgeZ, edgeD, Math.PI / 2],
+    ["right", trackLength + o("right"), edgeZ, edgeD, Math.PI / 2],
   ];
-  for (const [x, z, len, rot] of sides) {
+  for (const [side, x, z, len, rot] of sides) {
+    if (!boarded(side)) continue;
     box(keep, hall, boardMaterial, [len, 0.18, 0.025], [x, 0.09, z], { rotationY: rot, cast: true, receive: true });
     box(keep, hall, capMaterial, [len, 0.012, 0.035], [x, 0.186, z], { rotationY: rot });
   }
@@ -1092,10 +1176,10 @@ export function buildEnvironment(
         const steps = find("RostrumSteps");
         if (pitModels.length) {
           pits.clear();
-          pitSpots.forEach((x, i) => {
+          pitSpots.forEach((spot, i) => {
             const pit = pitModels[i % pitModels.length].clone();
-            pit.position.set(x, 0, pitZ);
-            pit.rotation.set(0, pitFacing > 0 ? 0 : Math.PI, 0);
+            pit.position.set(spot.x, 0, spot.z);
+            pit.rotation.set(0, spot.turn, 0);
             pits.add(pit);
           });
         }
@@ -1125,6 +1209,7 @@ export function buildEnvironment(
     propsReady,
     rostrum: placement,
     bounds,
+    margins,
     hall,
     ground: [floor, carpet],
     dispose: () => {

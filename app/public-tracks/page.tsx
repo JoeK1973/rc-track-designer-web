@@ -42,6 +42,7 @@ type TrackDesign = {
   trackLength: number;
   trackWidth: number;
   rostrum: string;
+  hallMargins?: unknown;
   trackSetId: string;
   placedPieces: unknown[];
   createdAt?: { toDate?: () => Date };
@@ -285,6 +286,7 @@ export default function PublicTracksPage() {
         trackLength: Number(track.trackLength) || 12,
         trackWidth: Number(track.trackWidth) || 8,
         rostrum: track.rostrum,
+        ...(track.hallMargins ? { hallMargins: track.hallMargins } : {}),
         trackSetId: track.trackSetId,
         placedPieces: Array.isArray(track.placedPieces)
           ? track.placedPieces

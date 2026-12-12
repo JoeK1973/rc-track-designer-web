@@ -47,11 +47,15 @@ import { formatResult } from "@/lib/online/raceEvent";
 import { LIVERY_KEY, keyLabel, loadSimPrefs, saveSimPrefs } from "./simPrefs";
 import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
 
+import { RIGHT_OF, WALL_DEPTH, type HallMargins } from "@/lib/hallMargins";
+
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
   trackLength: number;
   trackWidth: number;
   rostrum: RostrumSide;
+  /** The gaps between the track and the walls (null: the standard hall). */
+  hallMargins?: HallMargins | null;
   directionArrow: DriveDirectionArrow | null;
   trackName?: string;
   onClose: () => void;
@@ -412,6 +416,7 @@ export default function TrackDriveSim({
   trackLength,
   trackWidth,
   rostrum,
+  hallMargins = null,
   directionArrow,
   trackName,
   onClose,
@@ -584,6 +589,7 @@ export default function TrackDriveSim({
     trackLength,
     trackWidth,
     rostrum,
+    hallMargins,
     directionArrow: directionArrow
       ? { x: directionArrow.x, y: directionArrow.y, rotation: directionArrow.rotation }
       : null,
@@ -705,7 +711,7 @@ export default function TrackDriveSim({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow);
+    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum);
 
     // Create the WebGL context VR-ready from the start (like the WebXR samples)
     // rather than converting it when entering VR, which can reset the context.
@@ -776,22 +782,33 @@ export default function TrackDriveSim({
       trackLength,
       trackWidth,
       rostrum,
-      trackName?.trim() ? trackName.trim().toUpperCase() : "RC TRACK SIM"
+      trackName?.trim() ? trackName.trim().toUpperCase() : "RC TRACK SIM",
+      hallMargins
     );
 
     // LED timing board just off the right-hand edge of the track, as seen
     // from the rostrum, angled to face the drivers.
-    const board = createTimingBoard(trackName?.trim() || "RC Track Sim");
+    // Where the gap there is too small for it to stand in, or has pit tables,
+    // it hangs on the wall above the cars instead.
+    const boardGap = environment.margins[RIGHT_OF[rostrum]];
+    const boardOnWall = boardGap.gap < 2.6 || boardGap.pitTables;
+    const board = createTimingBoard(trackName?.trim() || "RC Track Sim", !boardOnWall);
     {
       const r = environment.rostrum;
       const fwd = { x: Math.cos(r.facing), y: Math.sin(r.facing) };
       const right = { x: -fwd.y, y: fwd.x };
       const halfRight = (Math.abs(right.x) * trackLength + Math.abs(right.y) * trackWidth) / 2;
       const halfFwd = (Math.abs(fwd.x) * trackLength + Math.abs(fwd.y) * trackWidth) / 2;
-      const bx = trackLength / 2 + right.x * (halfRight + 1.2) - fwd.x * halfFwd * 0.4;
-      const bz = trackWidth / 2 + right.y * (halfRight + 1.2) - fwd.y * halfFwd * 0.4;
-      board.group.position.set(bx, 0, bz);
-      board.group.rotation.y = Math.atan2(r.x - bx, r.y - bz);
+      // On the wall, one edge touches it and the other swings out towards them.
+      const boardScale = boardOnWall ? Math.min(1, Math.max(0.4, halfRight / 3)) : 1;
+      const out = boardOnWall ? boardGap.gap + WALL_DEPTH - 1.05 * boardScale : 1.2;
+      const bx = trackLength / 2 + right.x * (halfRight + out) - fwd.x * halfFwd * 0.4;
+      const bz = trackWidth / 2 + right.y * (halfRight + out) - fwd.y * halfFwd * 0.4;
+      board.group.position.set(bx, boardOnWall ? 2.24 - 1.24 * boardScale : 0, bz);
+      board.group.scale.setScalar(boardScale);
+      board.group.rotation.y = boardOnWall
+        ? Math.atan2(-right.x, -right.y) + THREE.MathUtils.degToRad(48)
+        : Math.atan2(r.x - bx, r.y - bz);
       scene.add(board.group);
     }
 
@@ -801,7 +818,7 @@ export default function TrackDriveSim({
       try {
         const b = environment.bounds;
         const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
-        const occlusion = bakeGroundOcclusion(renderer, [environment.hall, board.group], groundBounds);
+        const occlusion = bakeGroundOcclusion(renderer, boardOnWall ? [environment.hall] : [environment.hall, board.group], groundBounds);
         const previous = groundOcclusion;
         groundOcclusion = occlusion;
         for (const mesh of environment.ground) {
