@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RC Track Designer — Home (Redesign Mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#131417;
+    --panel:#1d1f24;
+    --panel-2:#24262c;
+    --line:rgba(255,255,255,.09);
+    --orange:#ff8a1e;
+    --orange-deep:#f26b00;
+    --text:#f4f4f5;
+    --muted:#9ba0a8;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    font-family:'Inter',system-ui,sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    min-height:100vh;
+  }
+  /* ambient glow like the screenshot's blurred backdrop */
+  .backdrop{
+    position:fixed;inset:0;z-index:-1;
+    background:
+      radial-gradient(900px 500px at 78% -10%, rgba(255,138,30,.14), transparent 60%),
+      radial-gradient(700px 450px at 8% 110%, rgba(255,138,30,.08), transparent 60%),
+      linear-gradient(160deg,#1a1b1f 0%,#131417 45%,#0e0f11 100%);
+  }
+  .wrap{max-width:1200px;margin:0 auto;padding:0 32px}
+
+  /* ---------- NAV ---------- */
+  nav{display:flex;align-items:center;justify-content:space-between;padding:26px 0}
+  .logo{display:flex;align-items:center;gap:14px;text-decoration:none;color:var(--text)}
+  .flag{
+    width:38px;height:52px;border-radius:4px;transform:skewX(-8deg);
+    background:repeating-conic-gradient(#e8e8e8 0% 25%, #17181b 0% 50%) 0 0/19px 19px;
+    border-right:4px solid var(--orange);
+    box-shadow:0 6px 18px rgba(0,0,0,.5);
+  }
+  .logo-text{font-family:'Oswald',sans-serif;font-style:italic;font-weight:700;font-size:26px;letter-spacing:.5px;line-height:1}
+  .logo-text span{color:var(--orange)}
+  .logo-sub{display:block;font-family:'Inter';font-style:normal;font-weight:600;font-size:10px;letter-spacing:6px;color:var(--muted);margin-top:4px}
+  .nav-links{display:flex;align-items:center;gap:8px}
+  .nav-links a{color:var(--muted);text-decoration:none;font-weight:500;font-size:14px;padding:9px 16px;border-radius:8px;transition:.15s}
+  .nav-links a:hover{color:var(--text);background:rgba(255,255,255,.06)}
+  .btn{display:inline-flex;align-items:center;gap:9px;font-family:'Oswald',sans-serif;font-weight:600;font-style:italic;letter-spacing:1.2px;text-transform:uppercase;text-decoration:none;border-radius:10px;padding:13px 26px;font-size:15px;transition:.15s;cursor:pointer}
+  .btn-primary{background:linear-gradient(180deg,var(--orange),var(--orange-deep));color:#17110a;box-shadow:0 8px 24px rgba(242,107,0,.35)}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 10px 28px rgba(242,107,0,.45)}
+  .btn-ghost{background:var(--panel);border:1px solid var(--line);color:var(--text)}
+  .btn-ghost:hover{border-color:rgba(255,138,30,.5);color:var(--orange)}
+
+  /* ---------- HERO ---------- */
+  .hero{text-align:center;padding:74px 0 60px}
+  .kicker{display:inline-flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--orange);background:rgba(255,138,30,.1);border:1px solid rgba(255,138,30,.3);padding:8px 18px;border-radius:999px;margin-bottom:26px}
+  .kicker::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--orange)}
+  h1{font-family:'Oswald',sans-serif;font-style:italic;font-weight:700;text-transform:uppercase;font-size:64px;line-height:1.02;letter-spacing:.5px}
+  h1 .accent{color:transparent;background:linear-gradient(180deg,#ffb35c,var(--orange-deep));-webkit-background-clip:text;background-clip:text}
+  .hero p{max-width:620px;margin:22px auto 0;color:var(--muted);font-size:17px;line-height:1.65}
+  .hero-ctas{display:flex;justify-content:center;gap:14px;margin-top:36px}
+
+  /* ---------- FEATURE CARDS (like the menu cards in screenshot) ---------- */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding-bottom:80px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px;position:relative;overflow:hidden;transition:.18s}
+  .card:hover{transform:translateY(-3px);border-color:rgba(255,138,30,.4)}
+  .card::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--orange),transparent)}
+  .card .icon{width:46px;height:46px;border-radius:12px;background:#17181b;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;margin-bottom:18px}
+  .card h3{font-family:'Oswald',sans-serif;font-style:italic;font-weight:600;text-transform:uppercase;font-size:19px;letter-spacing:.8px;margin-bottom:8px}
+  .card p{color:var(--muted);font-size:14px;line-height:1.6}
+
+  /* ---------- TRACK STRIP (visual flavour) ---------- */
+  .strip{padding-bottom:90px}
+  .strip-inner{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:34px;display:flex;align-items:center;gap:36px}
+  .strip svg{flex-shrink:0}
+  .strip h4{font-family:'Oswald',sans-serif;font-style:italic;text-transform:uppercase;font-size:22px;letter-spacing:.5px;margin-bottom:8px}
+  .strip p{color:var(--muted);font-size:14.5px;line-height:1.6;max-width:520px}
+
+  footer{border-top:1px solid var(--line);padding:26px 0;color:#6b7078;font-size:13px;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+
+<div class="wrap">
+  <nav>
+    <a class="logo" href="#">
+      <div class="flag"></div>
+      <div>
+        <span class="logo-text">RC <span>TRACK</span></span>
+        <span class="logo-sub">DESIGNER</span>
+      </div>
+    </a>
+    <div class="nav-links">
+      <a href="#">My Tracks</a>
+      <a href="#">Track Sets</a>
+      <a href="#">Public Tracks</a>
+      <a href="#">Log in</a>
+      <a class="btn btn-primary" style="padding:10px 20px;font-size:13px" href="#">Sign up</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="kicker">Club-ready track layouts</div>
+    <h1>Design your perfect<br><span class="accent">RC track.</span></h1>
+    <p>Create, experiment with and save RC racing track layouts using the exact track pieces available at your club — on a 1&nbsp;metre grid, with smart piece labels.</p>
+    <div class="hero-ctas">
+      <a class="btn btn-primary" href="#">🏁&nbsp; Create a Track</a>
+      <a class="btn btn-ghost" href="#">View My Tracks</a>
+    </div>
+  </section>
+
+  <section class="cards">
+    <div class="card">
+      <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff8a1e" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg></div>
+      <h3>Set your dimensions</h3>
+      <p>Define the exact size of your track area and lay pieces out on a precise 1&nbsp;metre grid.</p>
+    </div>
+    <div class="card">
+      <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff8a1e" stroke-width="2"><path d="M4 17l6-6-6-6M12 17h8"/></svg></div>
+      <h3>Use your club's pieces</h3>
+      <p>Create named track-piece sets with the straight and oval-end lengths your club actually owns.</p>
+    </div>
+    <div class="card">
+      <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff8a1e" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></div>
+      <h3>Save every layout</h3>
+      <p>Come back and edit your designs whenever you like — or publish them as official club tracks.</p>
+    </div>
+  </section>
+
+  <section class="strip">
+    <div class="strip-inner">
+      <svg width="240" height="130" viewBox="0 0 240 130">
+        <rect x="1" y="1" width="238" height="128" rx="14" fill="#17181b" stroke="rgba(255,255,255,.09)"/>
+        <path d="M60 100 h120 a28 28 0 0 0 0-56 h-120 a28 28 0 0 0 0 56 z" fill="none" stroke="#ff8a1e" stroke-width="7" stroke-linecap="round"/>
+        <path d="M60 100 h120 a28 28 0 0 0 0-56 h-120 a28 28 0 0 0 0 56 z" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="8 10"/>
+        <rect x="104" y="93" width="26" height="14" rx="2" fill="#e8e8e8"/>
+        <g fill="#17181b"><rect x="104" y="93" width="6.5" height="7" /><rect x="117" y="93" width="6.5" height="7"/><rect x="110.5" y="100" width="6.5" height="7"/></g>
+      </svg>
+      <div>
+        <h4>Built for club nights</h4>
+        <p>Position rostrums, rotate pieces at 45°, and get smart piece-length labels as you build. Publish your layout as an official track so members can race the same circuit.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 RC Track Designer</span>
+    <span>Next.js · Firebase · Vercel</span>
+  </footer>
+</div>
+</body>
+</html>
