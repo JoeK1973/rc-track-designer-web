@@ -419,3 +419,12 @@ main:not(.home-page) h1 {
   border: 1px solid rgba(239, 83, 80, 0.45);
   color: #ff8a80;
 }
+
+/* Buttons that globals.css fixes at 154px: let them fit the wider display type */
+.tracks-secondary-button,
+.tracks-export-button,
+.tracks-cancel-button {
+  width: auto;
+  min-width: 154px;
+  padding: 0 18px;
+}
