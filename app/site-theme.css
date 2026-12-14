@@ -428,3 +428,18 @@ main:not(.home-page) h1 {
   min-width: 154px;
   padding: 0 18px;
 }
+
+/* ---------- designer: track pieces drawn in white on the dark grid ---------- */
+.piece-line,
+.placed-line {
+  background: #f4f4f5;
+}
+
+.placed-line {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.designer-piece-graphic.oval .piece-oval,
+.placed-piece.oval .placed-oval {
+  border-color: #f4f4f5;
+}
