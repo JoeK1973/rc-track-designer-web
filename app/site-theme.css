@@ -1,0 +1,421 @@
+/* ============================================================
+   Site-wide dark "game menu" theme, matching the home page.
+   Loaded after globals.css and theme-dark.generated.css:
+   - theme-dark.generated.css swaps every light colour in
+     globals.css for its dark equivalent (colour only);
+   - this file adds the home page's type, buttons, pills,
+     backdrop and header on every page.
+   ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Oswald:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&display=swap");
+
+:root {
+  --background: #131417;
+  --surface: #1d1f24;
+  --surface-alt: #17181b;
+  --text: #f4f4f5;
+  --muted: #9ba0a8;
+  --border: rgba(255, 255, 255, 0.09);
+  --accent: #ff8a1e;
+  --accent-dark: #f26b00;
+  --dark: #2a2d33;
+
+  --hp-bg: #131417;
+  --hp-panel: #1d1f24;
+  --hp-inset: #17181b;
+  --hp-line: rgba(255, 255, 255, 0.09);
+  --hp-orange: #ff8a1e;
+  --hp-orange-deep: #f26b00;
+  --hp-text: #f4f4f5;
+  --hp-muted: #9ba0a8;
+  --hp-display: "Oswald", sans-serif;
+  --hp-body: "Inter", system-ui, sans-serif;
+
+  color-scheme: dark;
+}
+
+/* ---------- page + ambient glow ---------- */
+html,
+body {
+  background: var(--hp-bg);
+}
+
+body {
+  color: var(--hp-text);
+  font-family: var(--hp-body);
+  background:
+    radial-gradient(900px 500px at 78% -10%, rgba(255, 138, 30, 0.14), transparent 60%),
+    radial-gradient(700px 450px at 8% 110%, rgba(255, 138, 30, 0.08), transparent 60%),
+    linear-gradient(160deg, #1a1b1f 0%, #131417 45%, #0e0f11 100%);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+::selection {
+  background: rgba(255, 138, 30, 0.35);
+}
+
+/* ---------- header (same look the home page already had) ---------- */
+.site-header {
+  position: relative;
+  z-index: 20;
+  background: rgba(19, 20, 23, 0.85);
+  border-bottom: 1px solid var(--hp-line);
+  backdrop-filter: blur(8px);
+}
+
+.brand {
+  color: var(--hp-text);
+  gap: 12px;
+}
+
+.brand-logo {
+  display: block;
+  flex-shrink: 0;
+}
+
+.brand-wordmark {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.brand-wordmark-main {
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.brand-wordmark-main span {
+  color: var(--hp-orange);
+}
+
+.brand-wordmark-sub {
+  font-family: var(--hp-display);
+  font-weight: 500;
+  font-size: 10.5px;
+  letter-spacing: 5px;
+  color: var(--hp-muted);
+  margin-top: 4px;
+}
+
+.nav-button {
+  color: var(--hp-muted);
+}
+
+.nav-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--hp-text);
+}
+
+.nav-dropdown-menu {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.nav-dropdown-item {
+  color: var(--hp-text);
+}
+
+.nav-dropdown-item:hover {
+  background: rgba(255, 138, 30, 0.12);
+  color: var(--hp-orange);
+}
+
+.user-email,
+.auth-loading {
+  color: var(--hp-muted);
+}
+
+.login-button {
+  background: linear-gradient(180deg, var(--hp-orange), var(--hp-orange-deep));
+  color: #17110a;
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* ---------- headings + eyebrow pills ---------- */
+main h1,
+.auth-card h1,
+.page-heading h1,
+.designer-toolbar h1 {
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  line-height: 1.05;
+  color: var(--hp-text);
+}
+
+main h2,
+main h3 {
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  font-family: var(--hp-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--hp-orange);
+  background: rgba(255, 138, 30, 0.1);
+  border: 1px solid rgba(255, 138, 30, 0.3);
+  padding: 8px 18px;
+  border-radius: 999px;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hp-orange);
+  flex-shrink: 0;
+}
+
+/* ---------- buttons ---------- */
+.primary-button,
+.tracks-primary-button,
+.public-tracks-new-button,
+.saved-track-open-button,
+.public-track-view-button,
+.create-track-set-button,
+.create-track-set-header-button,
+.admin-primary-button,
+.save-design-button,
+.drive-track-button {
+  background: linear-gradient(180deg, var(--hp-orange), var(--hp-orange-deep));
+  border: 0;
+  color: #17110a;
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  box-shadow: 0 8px 24px rgba(242, 107, 0, 0.3);
+  transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
+}
+
+.primary-button:hover,
+.tracks-primary-button:hover,
+.public-tracks-new-button:hover,
+.saved-track-open-button:hover,
+.public-track-view-button:hover,
+.create-track-set-button:hover,
+.create-track-set-header-button:hover,
+.admin-primary-button:hover,
+.save-design-button:hover,
+.drive-track-button:hover {
+  background: linear-gradient(180deg, #ff9a3a, var(--hp-orange-deep));
+  color: #17110a;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(242, 107, 0, 0.42);
+}
+
+.primary-button:disabled,
+.save-design-button:disabled {
+  filter: grayscale(0.6) brightness(0.7);
+  transform: none;
+  box-shadow: none;
+}
+
+.secondary-button,
+.tracks-secondary-button,
+.tracks-export-button,
+.tracks-cancel-button,
+.public-track-copy-button,
+.public-track-qr-button,
+.designer-settings-toggle {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  color: var(--hp-text);
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.secondary-button:hover,
+.tracks-secondary-button:hover,
+.tracks-export-button:hover,
+.tracks-cancel-button:hover,
+.public-track-copy-button:hover,
+.public-track-qr-button:hover,
+.designer-settings-toggle:hover {
+  border-color: rgba(255, 138, 30, 0.5);
+  color: var(--hp-orange);
+}
+
+.rostrum-options button.active {
+  background: linear-gradient(180deg, var(--hp-orange), var(--hp-orange-deep));
+  border-color: transparent;
+  color: #17110a;
+  font-weight: 600;
+}
+
+/* ---------- cards & panels ---------- */
+.auth-card,
+.saved-track-card,
+.public-track-card,
+.public-track-set-card,
+.track-set-card,
+.admin-card {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+}
+
+.saved-track-card,
+.public-track-card,
+.public-track-set-card,
+.track-set-card {
+  transition: transform 0.18s, border-color 0.18s;
+}
+
+.saved-track-card:hover,
+.public-track-card:hover,
+.public-track-set-card:hover,
+.track-set-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 138, 30, 0.4);
+}
+
+/* ---------- form fields ---------- */
+main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+main select,
+main textarea,
+.username-setup-form input {
+  background: var(--hp-inset);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--hp-text);
+}
+
+main input::placeholder,
+main textarea::placeholder,
+.username-setup-form input::placeholder {
+  color: #6f747c;
+}
+
+main input:focus,
+main select:focus,
+main textarea:focus,
+.username-setup-form input:focus {
+  border-color: var(--hp-orange);
+  box-shadow: 0 0 0 3px rgba(255, 138, 30, 0.18);
+  outline: none;
+}
+
+main label {
+  color: #c9ccd1;
+}
+
+/* ---------- misc ---------- */
+.username-setup-modal {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  color: var(--hp-text);
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--hp-orange);
+  outline-offset: 2px;
+}
+
+/* ---------- sizing + designer details ---------- */
+main:not(.home-page) h1 {
+  font-size: clamp(40px, 5vw, 60px);
+}
+
+.primary-button,
+.secondary-button,
+.tracks-primary-button,
+.tracks-secondary-button,
+.tracks-export-button,
+.tracks-cancel-button,
+.public-tracks-new-button,
+.create-track-set-header-button {
+  white-space: nowrap;
+}
+
+.track-canvas::after {
+  opacity: 0.15;
+}
+
+.rostrum-label {
+  background: linear-gradient(180deg, var(--hp-orange), var(--hp-orange-deep));
+  color: #17110a;
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+}
+
+/* ---------- saved / public track cards ---------- */
+.saved-track-card-footer {
+  opacity: 1;
+  display: flex;
+  gap: 10px;
+}
+
+.saved-track-details div,
+.public-track-details div {
+  background: var(--hp-inset);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.saved-track-piece-count {
+  background: var(--hp-inset);
+  border: 1px solid var(--hp-line);
+  color: var(--hp-text);
+}
+
+.saved-track-delete-button,
+.danger-action {
+  margin-left: 0;
+  background: transparent;
+  border: 1px solid rgba(239, 83, 80, 0.45);
+  color: #ff8a80;
+  font-family: var(--hp-display);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+}
+
+.saved-track-delete-button:hover,
+.danger-action:hover {
+  background: rgba(239, 83, 80, 0.12);
+  border-color: rgba(239, 83, 80, 0.7);
+  color: #ffb3ad;
+}
+
+.saved-track-card h2,
+.public-track-card h2 {
+  color: var(--hp-text);
+}
+
+.track-set-manager-v2 .danger-action,
+.track-set-manager-v2 .track-set-inventory-actions .danger-action,
+.track-set-manager-v2 .track-set-card-actions .danger-action {
+  background: transparent;
+  border: 1px solid rgba(239, 83, 80, 0.45);
+  color: #ff8a80;
+}
