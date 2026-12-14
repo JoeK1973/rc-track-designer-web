@@ -1,0 +1,358 @@
+/* ============================================================
+   Home page redesign — dark "game menu" theme.
+   Everything is scoped to .home-page (plus body:has() overrides
+   for the shared header) so other pages are unaffected.
+   ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Oswald:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&display=swap");
+
+.home-page {
+  --hp-bg: #131417;
+  --hp-panel: #1d1f24;
+  --hp-line: rgba(255, 255, 255, 0.09);
+  --hp-orange: #ff8a1e;
+  --hp-orange-deep: #f26b00;
+  --hp-text: #f4f4f5;
+  --hp-muted: #9ba0a8;
+
+  position: relative;
+  min-height: calc(100vh - 76px);
+  background: var(--hp-bg);
+  color: var(--hp-text);
+  font-family: "Inter", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+/* ambient glow backdrop */
+.hp-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 500px at 78% -10%, rgba(255, 138, 30, 0.14), transparent 60%),
+    radial-gradient(700px 450px at 8% 110%, rgba(255, 138, 30, 0.08), transparent 60%),
+    linear-gradient(160deg, #1a1b1f 0%, #131417 45%, #0e0f11 100%);
+}
+
+/* ---------- shared header, dark only on the home page ---------- */
+body:has(.home-page) {
+  background: var(--hp-bg, #131417);
+}
+
+body:has(.home-page) .site-header {
+  position: relative;
+  z-index: 2;
+  background: rgba(19, 20, 23, 0.85);
+  border-bottom: 1px solid var(--hp-line);
+  backdrop-filter: blur(8px);
+}
+
+body:has(.home-page) .brand {
+  color: #f4f4f5;
+}
+
+body:has(.home-page) .brand > span {
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+body:has(.home-page) .brand-mark {
+  background: linear-gradient(180deg, #ff8a1e, #f26b00);
+  color: #17110a;
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  font-weight: 700;
+}
+
+body:has(.home-page) .nav-button {
+  color: #9ba0a8;
+}
+
+body:has(.home-page) .nav-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f4f5;
+}
+
+body:has(.home-page) .nav-dropdown-menu {
+  background: #1d1f24;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+body:has(.home-page) .nav-dropdown-item:hover {
+  background: rgba(255, 138, 30, 0.12);
+  color: #ff8a1e;
+}
+
+body:has(.home-page) .user-email,
+body:has(.home-page) .auth-loading {
+  color: #9ba0a8;
+}
+
+body:has(.home-page) .login-button {
+  background: linear-gradient(180deg, #ff8a1e, #f26b00);
+  color: #17110a;
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+/* ---------- hero ---------- */
+.hp-hero {
+  position: relative;
+  text-align: center;
+  padding: 74px 32px 56px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.hp-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--hp-orange);
+  background: rgba(255, 138, 30, 0.1);
+  border: 1px solid rgba(255, 138, 30, 0.3);
+  padding: 8px 18px;
+  border-radius: 999px;
+  margin-bottom: 26px;
+}
+
+.hp-kicker::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hp-orange);
+}
+
+.home-page h1 {
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: clamp(44px, 6vw, 68px);
+  line-height: 1.05;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+.hp-accent {
+  color: transparent;
+  background: linear-gradient(180deg, #ffb35c, var(--hp-orange-deep));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.hp-lead {
+  max-width: 620px;
+  margin: 22px auto 0;
+  color: var(--hp-muted);
+  font-size: 17px;
+  line-height: 1.65;
+}
+
+.hp-ctas {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 36px;
+  flex-wrap: wrap;
+}
+
+.hp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: "Oswald", sans-serif;
+  font-weight: 600;
+  font-style: italic;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  text-decoration: none !important;
+  border-radius: 10px;
+  padding: 13px 26px;
+  font-size: 15px;
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.hp-btn-primary {
+  background: linear-gradient(180deg, var(--hp-orange), var(--hp-orange-deep));
+  color: #17110a !important;
+  box-shadow: 0 8px 24px rgba(242, 107, 0, 0.35);
+}
+
+.hp-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(242, 107, 0, 0.45);
+}
+
+.hp-btn-ghost {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  color: var(--hp-text) !important;
+}
+
+.hp-btn-ghost:hover {
+  border-color: rgba(255, 138, 30, 0.5);
+  color: var(--hp-orange) !important;
+}
+
+/* hero track preview */
+.hp-preview {
+  margin-top: 48px;
+}
+
+.hp-preview svg {
+  width: min(640px, 100%);
+  height: auto;
+  filter: drop-shadow(0 20px 50px rgba(0, 0, 0, 0.45));
+}
+
+/* ---------- feature cards ---------- */
+.hp-cards {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 8px 32px 72px;
+}
+
+.hp-card {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  border-radius: 16px;
+  padding: 26px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.18s, border-color 0.18s;
+}
+
+.hp-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 138, 30, 0.4);
+}
+
+.hp-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--hp-orange), transparent);
+}
+
+.hp-card-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #17181b;
+  border: 1px solid var(--hp-line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
+.hp-card h3 {
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 19px;
+  letter-spacing: 0.8px;
+  margin: 0 0 8px;
+}
+
+.hp-card p {
+  color: var(--hp-muted);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+/* ---------- club strip ---------- */
+.hp-strip {
+  position: relative;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px 84px;
+}
+
+.hp-strip-inner {
+  background: var(--hp-panel);
+  border: 1px solid var(--hp-line);
+  border-radius: 20px;
+  padding: 34px;
+  display: flex;
+  align-items: center;
+  gap: 36px;
+}
+
+.hp-strip-inner svg {
+  flex-shrink: 0;
+}
+
+.hp-strip h4 {
+  font-family: "Oswald", sans-serif;
+  font-style: italic;
+  text-transform: uppercase;
+  font-size: 22px;
+  letter-spacing: 0.5px;
+  margin: 0 0 8px;
+}
+
+.hp-strip p {
+  color: var(--hp-muted);
+  font-size: 14.5px;
+  line-height: 1.6;
+  max-width: 520px;
+  margin: 0;
+}
+
+/* ---------- footer ---------- */
+.hp-footer {
+  position: relative;
+  border-top: 1px solid var(--hp-line);
+  padding: 26px 32px;
+  color: #6b7078;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.hp-footer a {
+  color: #6b7078;
+  text-decoration: none;
+}
+
+.hp-footer a:hover {
+  color: var(--hp-orange);
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 900px) {
+  .hp-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .hp-strip-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .hp-hero {
+    padding-top: 48px;
+  }
+}
