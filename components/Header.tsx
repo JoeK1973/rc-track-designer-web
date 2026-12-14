@@ -202,7 +202,8 @@ export default function Header() {
           <span className="auth-loading">Loading...</span>
         ) : user ? (
           <>
-            {roleLabel && (
+            {/* Admins already get the Admin nav link, so only club reps need the badge. */}
+            {roleLabel && role !== "admin" && (
               <span
                 className={`header-role-badge header-role-badge-${role}`}
                 title={`Your account role: ${roleLabel}`}

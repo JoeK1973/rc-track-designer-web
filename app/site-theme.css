@@ -443,3 +443,8 @@ main:not(.home-page) h1 {
 .placed-piece.oval .placed-oval {
   border-color: #f4f4f5;
 }
+
+/* globals.css caps every h1 at 700px wide, which pushed the centred home headline left */
+.home-page h1 {
+  max-width: none;
+}
