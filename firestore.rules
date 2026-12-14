@@ -49,17 +49,10 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.usernameKey == usernameKey;
-      allow update: if signedIn()
-        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
-        && resource.data.authorId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 1000;
-
-      allow delete: if signedIn()
-        && get(/databases/$(database)/documents/trackDesigns/$(trackId)).data.visibility == 'public'
-        && resource.data.authorId == request.auth.uid;
+      // A claimed username never changes hands.
+      allow update: if false;
+      // Only the owner can release it (the register form does this when a sign-up fails).
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     match /trackSets/{trackSetId} {
