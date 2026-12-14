@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./theme-dark.generated.css";
+import "./site-theme.css";
 import Header from "@/components/Header";
 
 export const metadata: Metadata = {

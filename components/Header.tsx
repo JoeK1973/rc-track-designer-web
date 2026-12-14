@@ -126,9 +126,29 @@ export default function Header() {
   return (
     <>
     <header className="site-header">
-      <Link href="/" className="brand">
-        <div className="brand-mark">RC</div>
-        <span>TRACK DESIGNER</span>
+      <Link href="/" className="brand" aria-label="RC Track Designer home">
+        <svg className="brand-logo" width="52" height="36" viewBox="0 0 52 36" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-logo-track" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ffb35c" />
+              <stop offset="100%" stopColor="#f26b00" />
+            </linearGradient>
+          </defs>
+          <rect x="1" y="1" width="50" height="34" rx="9" fill="#17181b" stroke="rgba(255,255,255,.14)" />
+          <path d="M17 27h18a9 9 0 0 0 0-18H17a9 9 0 0 0 0 18z" fill="none" stroke="url(#brand-logo-track)" strokeWidth="4.5" />
+          <path d="M17 27h18a9 9 0 0 0 0-18H17a9 9 0 0 0 0 18z" fill="none" stroke="#fff" strokeWidth="0.9" strokeDasharray="2.5 3.5" opacity="0.75" />
+          <rect x="22" y="24.6" width="8" height="4.8" fill="#e8e8e8" />
+          <g fill="#17181b">
+            <rect x="22" y="24.6" width="2" height="2.4" />
+            <rect x="26" y="24.6" width="2" height="2.4" />
+            <rect x="24" y="27" width="2" height="2.4" />
+            <rect x="28" y="27" width="2" height="2.4" />
+          </g>
+        </svg>
+        <span className="brand-wordmark">
+          <span className="brand-wordmark-main"><span>RC</span> Track</span>
+          <span className="brand-wordmark-sub">DESIGNER</span>
+        </span>
       </Link>
 
       <nav className="header-actions">
@@ -182,7 +202,8 @@ export default function Header() {
           <span className="auth-loading">Loading...</span>
         ) : user ? (
           <>
-            {roleLabel && (
+            {/* Admins already get the Admin nav link, so only club reps need the badge. */}
+            {roleLabel && role !== "admin" && (
               <span
                 className={`header-role-badge header-role-badge-${role}`}
                 title={`Your account role: ${roleLabel}`}

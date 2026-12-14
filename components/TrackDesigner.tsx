@@ -3899,15 +3899,17 @@ setSnapIndicator(null);
         minHeight: "38px",
         padding: "9px 15px",
         borderRadius: "9px",
-        border: "1px solid #1d4ed8",
-        background: placedPieces.length === 0 ? "#e5e7eb" : "#2563eb",
-        color: placedPieces.length === 0 ? "#9ca3af" : "#ffffff",
+        border: "1px solid rgba(255, 255, 255, 0.09)",
+        background: "#1d1f24",
+        color: "#f4f4f5",
+        opacity: placedPieces.length === 0 ? 0.45 : 1,
         cursor: placedPieces.length === 0 ? "not-allowed" : "pointer",
-        fontWeight: 700,
-        boxShadow:
-          placedPieces.length === 0
-            ? "none"
-            : "0 2px 5px rgba(37, 99, 235, 0.22)",
+        fontFamily: '"Oswald", sans-serif',
+        fontStyle: "italic",
+        fontWeight: 600,
+        letterSpacing: "1.1px",
+        textTransform: "uppercase",
+        boxShadow: "none",
       }}
       title={
         placedPieces.length === 0

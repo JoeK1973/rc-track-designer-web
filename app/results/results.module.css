@@ -12,26 +12,28 @@
   font: inherit;
   padding: 14px 18px;
   border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #1d1f24;
+  color: #f4f4f5;
   cursor: pointer;
 }
 .item:hover {
-  border-color: #e54b38;
+  border-color: rgba(255, 138, 30, 0.5);
 }
 .item strong {
   font-size: 17px;
 }
 .meta {
-  color: #5b6670;
+  color: #9ba0a8;
   font-size: 14px;
 }
 .card {
   margin-top: 18px;
   padding: 18px 22px 22px;
   border-radius: 16px;
-  background: #17212b;
-  color: #f3f6f8;
+  background: #1d1f24;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #f4f4f5;
 }
 .card h2 {
   margin: 0 0 4px;
@@ -41,7 +43,8 @@
   margin-top: 14px;
   padding: 8px 14px;
   border-radius: 9px;
-  border: 1px solid rgba(0, 0, 0, 0.2);
-  background: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #1d1f24;
+  color: #f4f4f5;
   cursor: pointer;
 }
