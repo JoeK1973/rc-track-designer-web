@@ -1,6 +1,29 @@
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "@/lib/firestore";
+import { auth } from "@/lib/firebase";
+
+/**
+ * While the register form is setting up a brand-new account, other code that
+ * reacts to the sign-in (the header, mainly) must not create a profile of its
+ * own: that one would have no username, the register form's save would then be
+ * refused as an edit, and the failed sign-up left an orphan profile behind.
+ * ensureUserProfile() waits for this to settle first.
+ */
+let registrationInProgress: Promise<void> | null = null;
+
+/** Call before creating the account; call the returned function when done (success or failure). */
+export function beginRegistration(): () => void {
+  let finish: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  registrationInProgress = pending;
+  return () => {
+    if (registrationInProgress === pending) registrationInProgress = null;
+    finish();
+  };
+}
 
 export type UserRole = "user" | "clubRep" | "admin";
 
@@ -23,6 +46,14 @@ export type UserProfile = {
  * now has a displayName, synchronise that name into Firestore.
  */
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
+  if (registrationInProgress) {
+    await registrationInProgress;
+    // A failed sign-up deletes its account; never create a profile for it.
+    if (auth.currentUser?.uid !== user.uid) {
+      throw new Error("This sign-in is no longer active.");
+    }
+  }
+
   const profileRef = doc(db, "profiles", user.uid);
   const snapshot = await getDoc(profileRef);
 
@@ -32,9 +63,15 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const existingProfile = snapshot.data() as UserProfile;
 
     if (!existingProfile.displayName?.trim() && firebaseDisplayName) {
-      await updateDoc(profileRef, {
-        displayName: firebaseDisplayName,
-      });
+      // Best effort: the Firestore rules only let users change their username,
+      // so this can be refused. Never let that stop the profile loading.
+      try {
+        await updateDoc(profileRef, {
+          displayName: firebaseDisplayName,
+        });
+      } catch {
+        return existingProfile;
+      }
 
       return {
         ...existingProfile,

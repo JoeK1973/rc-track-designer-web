@@ -14,8 +14,8 @@ import {
   deleteUser,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { ensureUserProfile } from "@/lib/userProfile";
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { beginRegistration, ensureUserProfile } from "@/lib/userProfile";
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 
 /** Where to go after signing in: a same-site `?next=` path (e.g. a race invite), else the account page. */
@@ -75,62 +75,77 @@ export default function AuthForm({ mode }: AuthFormProps) {
           return;
         }
 
-        const userCredential = await createUserWithEmailAndPassword(
-          auth,
-          email.trim(),
-          password
-        );
-
-        await updateProfile(userCredential.user, {
-          displayName: trimmedDisplayName,
-        });
-
-        const usernameRef = doc(db, "usernames", usernameKey);
-        const profileRef = doc(db, "profiles", userCredential.user.uid);
-        let usernameCreatedByThisRegistration = false;
-
+        // Hold back the header's own profile set-up until this form has
+        // finished (see beginRegistration in lib/userProfile.ts).
+        const finishRegistration = beginRegistration();
+        let userCredential;
         try {
-          // Claim the username before creating the profile. The Firestore
-          // rules can then validate the profile against an already-existing
-          // username document, avoiding transaction/getAfter permission
-          // issues for new and existing accounts.
-          const usernameSnapshot = await getDoc(usernameRef);
+          userCredential = await createUserWithEmailAndPassword(
+            auth,
+            email.trim(),
+            password
+          );
 
-          if (usernameSnapshot.exists()) {
-            throw new Error("That username is already taken. Please choose another one.");
-          }
-
-          await setDoc(usernameRef, {
-            uid: userCredential.user.uid,
-            username: trimmedUsername,
-            usernameKey,
-            createdAt: serverTimestamp(),
-          });
-          usernameCreatedByThisRegistration = true;
-
-          await setDoc(profileRef, {
-            email: userCredential.user.email ?? "",
+          await updateProfile(userCredential.user, {
             displayName: trimmedDisplayName,
-            username: trimmedUsername,
-            usernameKey,
-            role: "user",
-            createdAt: serverTimestamp(),
           });
-        } catch (profileError) {
-          if (usernameCreatedByThisRegistration) {
-            try {
-              await deleteDoc(usernameRef);
-            } catch {
-              // Best-effort cleanup before removing the new auth account.
-            }
-          }
+
+          const usernameRef = doc(db, "usernames", usernameKey);
+          const profileRef = doc(db, "profiles", userCredential.user.uid);
+          let usernameCreatedByThisRegistration = false;
+
           try {
-            await deleteUser(userCredential.user);
-          } catch {
-            // If cleanup is not possible, the useful error below is still shown.
+            // Claim the username before creating the profile. The Firestore
+            // rules can then validate the profile against an already-existing
+            // username document, avoiding transaction/getAfter permission
+            // issues for new and existing accounts.
+            const usernameSnapshot = await getDoc(usernameRef);
+
+            if (usernameSnapshot.exists()) {
+              throw new Error("That username is already taken. Please choose another one.");
+            }
+
+            await setDoc(usernameRef, {
+              uid: userCredential.user.uid,
+              username: trimmedUsername,
+              usernameKey,
+              createdAt: serverTimestamp(),
+            });
+            usernameCreatedByThisRegistration = true;
+
+            const existingProfile = await getDoc(profileRef);
+            if (existingProfile.exists()) {
+              // A profile was made for this account already (e.g. by another
+              // tab): only add the username, which the rules allow.
+              await updateDoc(profileRef, { username: trimmedUsername, usernameKey });
+            } else {
+              await setDoc(profileRef, {
+                email: userCredential.user.email ?? "",
+                displayName: trimmedDisplayName,
+                username: trimmedUsername,
+                usernameKey,
+                role: "user",
+                createdAt: serverTimestamp(),
+              });
+            }
+          } catch (profileError) {
+            if (usernameCreatedByThisRegistration) {
+              try {
+                await deleteDoc(usernameRef);
+              } catch {
+                // Best-effort cleanup before removing the new auth account.
+              }
+            }
+            try {
+              await deleteUser(userCredential.user);
+            } catch {
+              // If cleanup is not possible, the useful error below is still shown.
+            }
+            if (profileError instanceof Error) throw profileError;
+            throw new Error("Unable to create your user profile. Please try again.");
           }
-          if (profileError instanceof Error) throw profileError;
-          throw new Error("Unable to create your user profile. Please try again.");
+        } finally {
+          finishRegistration();
         }
 
         await ensureUserProfile(userCredential.user);
