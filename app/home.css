@@ -291,3 +291,8 @@
     padding-top: 48px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .hp-car {
+    display: none;
+  }
+}
