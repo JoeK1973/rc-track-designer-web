@@ -35,7 +35,90 @@ export type StartLine = {
   /** Unit vector pointing in the race direction. */
   dir: Vec2;
   centre: Vec2;
+  /** Where qualifying cars line up, in metres back from the line (a track's own line); absent: found by startSpots. */
+  release?: number;
 };
+
+/** A track's own start / timing line, as saved: metres. Cars cross it heading to the left of a -> b (on the plan, y down). */
+export type DriveStartLine = { a: Vec2; b: Vec2 };
+
+/** A saved start line, or null if it isn't a usable one. */
+export function cleanStartLine(value: unknown): DriveStartLine | null {
+  const v = value as { a?: { x?: unknown; y?: unknown }; b?: { x?: unknown; y?: unknown } } | null | undefined;
+  if (!v || !v.a || !v.b) return null;
+  const a = { x: Number(v.a.x), y: Number(v.a.y) };
+  const b = { x: Number(v.b.x), y: Number(v.b.y) };
+  if (![a.x, a.y, b.x, b.y].every(Number.isFinite) || Math.hypot(b.x - a.x, b.y - a.y) < 0.2) return null;
+  return { a, b };
+}
+
+/**
+ * A place on a track's own finals grid, as saved (pole first): x and y
+ * (metres) are the middle of the car, rotation (degrees) the way it faces.
+ */
+export type DriveGridPosition = { x: number; y: number; rotation: number };
+
+export const MAX_GRID = 12;
+
+/** Saved grid positions, without any that aren't usable. */
+export function cleanGrid(value: unknown): DriveGridPosition[] {
+  if (!Array.isArray(value)) return [];
+  const grid = value
+    .map((item) => {
+      const g = (item ?? {}) as { x?: unknown; y?: unknown; rotation?: unknown };
+      return { x: Number(g.x ?? NaN), y: Number(g.y ?? NaN), rotation: Number(g.rotation ?? 0) };
+    })
+    .filter((g) => Number.isFinite(g.x) && Number.isFinite(g.y) && Number.isFinite(g.rotation))
+    .slice(0, MAX_GRID);
+  return gridOrder(grid).map((i) => grid[i]);
+}
+
+/**
+ * The order a grid's positions count in, as indices into it: whichever is
+ * furthest forward is pole, then the next one back, however they were placed.
+ * Ones level with each other (within 5 cm) keep the order they were in, and so
+ * does a grid that doesn't all face roughly one way: it has no one "forward".
+ */
+export function gridOrder(grid: DriveGridPosition[]): number[] {
+  const order = grid.map((_, i) => i);
+  const facing = grid.map((g) => ({ x: Math.cos((g.rotation * Math.PI) / 180), y: Math.sin((g.rotation * Math.PI) / 180) }));
+  const fx = facing.reduce((sum, f) => sum + f.x, 0);
+  const fy = facing.reduce((sum, f) => sum + f.y, 0);
+  const size = Math.sqrt(fx * fx + fy * fy);
+  if (size < 0.001 || facing.some((f) => (f.x * fx + f.y * fy) / size < 0.5)) return order;
+  const ahead = grid.map((g) => Math.round(((g.x * fx + g.y * fy) / size) * 1000));
+  order.sort((a, b) => ahead[b] - ahead[a] || a - b);
+  const out: number[] = [];
+  let level: number[] = [];
+  for (const i of order) {
+    if (level.length > 0 && ahead[level[0]] - ahead[i] > 50) {
+      out.push(...level.sort((a, b) => a - b));
+      level = [];
+    }
+    level.push(i);
+  }
+  return [...out, ...level.sort((a, b) => a - b)];
+}
+
+/**
+ * The marking painted for a grid position: a 30 cm bar just ahead of the
+ * car's nose, with a short leg back down each side. Three rectangles of
+ * [x0, x1, y0, y1], metres from the middle of the car, x the way it faces.
+ */
+export const GRID_MARK: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0.215, 0.241, -0.15, 0.15],
+  [0.186, 0.215, -0.15, -0.11],
+  [0.186, 0.215, 0.11, 0.15],
+];
+
+/** The way cars cross a start line (a unit vector). */
+export function startLineDirection(line: DriveStartLine): Vec2 {
+  const len = Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+  return { x: -(line.b.y - line.a.y) / len, y: (line.b.x - line.a.x) / len };
+}
+
+/** Practice starts in the middle of the front row: its nose 10 cm behind the line (startSpots' FRONT_ROW_GAP + CAR_LENGTH / 2). */
+const FRONT_ROW_BACK = 0.1 + 0.41 / 2;
 
 export type BuiltTrack = {
   segments: SegmentCollider[];
@@ -48,6 +131,8 @@ export type BuiltTrack = {
   bumps: number[];
   start: { x: number; y: number; heading: number };
   startLine: StartLine | null;
+  /** The finals grid placed in the designer, pole first (empty: startSpots finds one). */
+  grid: Array<{ x: number; y: number; heading: number }>;
 };
 
 /** Half-width of the square taped foam beam used for straight/oval pieces. */
@@ -109,7 +194,9 @@ export function buildTrack(
   trackWidth: number,
   directionArrow: DriveDirectionArrow | null,
   margins: HallMargins | null = null,
-  rostrum: RostrumSide = "bottom"
+  rostrum: RostrumSide = "bottom",
+  ownLine: DriveStartLine | null = null,
+  gridPositions: DriveGridPosition[] = []
 ): BuiltTrack {
   const segments: SegmentCollider[] = [];
   const circles: CircleCollider[] = [];
@@ -159,7 +246,24 @@ export function buildTrack(
   let start: BuiltTrack["start"];
   let startLine: StartLine | null = null;
 
-  if (directionArrow) {
+  const drawn = cleanStartLine(ownLine);
+  if (drawn) {
+    // The track's own line, as drawn: across the lane its middle is in, up to
+    // the barriers (a short way past its ends at most).
+    const mid = { x: (drawn.a.x + drawn.b.x) / 2, y: (drawn.a.y + drawn.b.y) / 2 };
+    const length = Math.hypot(drawn.b.x - drawn.a.x, drawn.b.y - drawn.a.y);
+    const u = { x: (drawn.b.x - drawn.a.x) / length, y: (drawn.b.y - drawn.a.y) / length };
+    const dir = startLineDirection(drawn);
+    const toA = raycast(mid, { x: -u.x, y: -u.y }, length / 2 + 0.15, segments, circles);
+    const toB = raycast(mid, u, length / 2 + 0.15, segments, circles);
+    const a = { x: mid.x - u.x * toA, y: mid.y - u.y * toA };
+    const b = { x: mid.x + u.x * toB, y: mid.y + u.y * toB };
+    const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    startLine = { a, b, dir, centre, release: 0 };
+    const room = raycast(centre, { x: -dir.x, y: -dir.y }, 1, segments, circles) - 0.25;
+    const back = Math.min(FRONT_ROW_BACK, Math.max(0, room));
+    start = { x: centre.x - dir.x * back, y: centre.y - dir.y * back, heading: Math.atan2(dir.y, dir.x) };
+  } else if (directionArrow) {
     const centre = {
       x: (directionArrow.x / 100) * trackLength,
       y: (directionArrow.y / 100) * trackWidth,
@@ -217,7 +321,7 @@ export function buildTrack(
   }
 
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
-  return { segments, circles, pipes, markers, bumps, start, startLine };
+  return { segments, circles, pipes, markers, bumps, start, startLine, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
 }
 
 /**

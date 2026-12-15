@@ -8,6 +8,10 @@ import {
   type DriveDirectionArrow,
   type DrivePiece,
   type RostrumSide,
+  cleanGrid,
+  cleanStartLine,
+  type DriveGridPosition,
+  type DriveStartLine,
 } from "./trackGeometry";
 import { buildEnvironment, ROSTRUM_HEIGHT, ROSTRUM_RAIL_HEIGHT } from "./hallScene";
 
@@ -59,6 +63,10 @@ export type TrackDriveSimProps = {
   /** The gaps between the track and the walls (null: the standard hall). */
   hallMargins?: HallMargins | null;
   directionArrow: DriveDirectionArrow | null;
+  /** The start / timing line drawn in the designer (null: from the arrow, if any). */
+  startLine?: DriveStartLine | null;
+  /** The finals grid placed in the designer, pole first. */
+  gridPositions?: DriveGridPosition[];
   trackName?: string;
   onClose: () => void;
   /** Join this private room as soon as the driver is signed in (the /race invite page). */
@@ -420,6 +428,8 @@ export default function TrackDriveSim({
   rostrum,
   hallMargins = null,
   directionArrow,
+  startLine = null,
+  gridPositions = [],
   trackName,
   onClose,
   joinRoom,
@@ -496,7 +506,7 @@ export default function TrackDriveSim({
   settingsRef.current = { cameraMode, speedClass, soundOn, inVr, livery };
   onCloseRef.current = onClose;
 
-  const hasLapTiming = directionArrow !== null;
+  const hasLapTiming = directionArrow !== null || cleanStartLine(startLine) !== null;
 
   useEffect(() => {
     audioRef.current?.setEnabled(soundOn);
@@ -595,6 +605,8 @@ export default function TrackDriveSim({
     directionArrow: directionArrow
       ? { x: directionArrow.x, y: directionArrow.y, rotation: directionArrow.rotation }
       : null,
+    startLine: cleanStartLine(startLine),
+    gridPositions: cleanGrid(gridPositions),
     pieces: pieces.map((piece) => ({
       type: piece.type,
       length: piece.length,
@@ -713,7 +725,7 @@ export default function TrackDriveSim({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum);
+    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions);
 
     // Create the WebGL context VR-ready from the start (like the WebXR samples)
     // rather than converting it when entering VR, which can reset the context.
@@ -1641,12 +1653,30 @@ export default function TrackDriveSim({
 
     // Start spots for count cars: the qualifying queue (rolling), or a finals
     // grid past the line, or (a short straight) the old grid behind it.
-    const startSpots = (count: number, rolling: boolean): { poses: Pose[]; ahead: boolean } => {
+    const startSpots = (count: number, rolling: boolean): { poses: Pose[]; ahead: (slot: number) => boolean } => {
       const line = track.startLine;
-      if (line && rolling) return { poses: queuePoses(barrierField, line, count), ahead: false };
-      const grid = line ? gridPoses(barrierField, line, count) : [];
-      if (grid.length > 0) return { poses: grid, ahead: true };
-      return { poses: Array.from({ length: count }, (_, i) => gridPose(i)), ahead: false };
+      if (line && rolling) return { poses: queuePoses(barrierField, line, count), ahead: () => false };
+      const grid = line ? gridPoses(barrierField, line, count, track.grid) : [];
+      if (grid.length > 0) return { poses: grid, ahead: (slot) => track.grid.length === 0 || isPastLine(grid[slot]) };
+      return { poses: Array.from({ length: count }, (_, i) => gridPose(i)), ahead: () => false };
+    };
+
+    // Whether a grid place is past the start line (its first crossing then
+    // completes lap 1) or still has to reach it: near the line by which side
+    // it's on, further off by which half of the lap it's in.
+    const isPastLine = (pose: Pose) => {
+      const side = lineSide(pose.x, pose.y);
+      if ((withinLine(pose.x, pose.y) && Math.abs(side) < 2) || !racingLine) return side >= 0;
+      let nearest = 0;
+      let best = Infinity;
+      racingLine.points.forEach((p, i) => {
+        const d = Math.hypot(p.x - pose.x, p.y - pose.y);
+        if (d < best) {
+          best = d;
+          nearest = i;
+        }
+      });
+      return nearest < racingLine.points.length / 2;
     };
 
     raceHooksRef.current = {
@@ -1693,7 +1723,7 @@ export default function TrackDriveSim({
         race.rolling = rolling;
         race.releaseAt = startAtLocal + (rolling ? slot * RELEASE_MS : 0);
         race.ownStart = -1;
-        race.ahead = spots.ahead;
+        race.ahead = spots.ahead(slot);
         cameraState.initialised = false;
         keys.clear();
         setOnlineOpen(false);
@@ -1938,7 +1968,7 @@ export default function TrackDriveSim({
             `${(Math.abs(car.forwardSpeed) * 3.6).toFixed(0)} km/h`,
             track.startLine
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
-              : "No start line – add a direction arrow",
+              : "No start line – draw one in the designer",
             practice.active && !practice.finished && !race.active
               ? `Timed practice  ${(() => {
                   const left = practice.minutes * 60 - Math.max(0, wallNow - practice.startAt) / 1000;
@@ -2108,7 +2138,7 @@ export default function TrackDriveSim({
             </div>
           ) : (
             <p className={styles.note}>
-              Add a race-direction arrow in the designer to get a start/finish line and lap timing.
+              Draw a start line (or add a race-direction arrow) in the designer to get lap timing.
             </p>
           )}
         </div>

@@ -3545,8 +3545,42 @@
 }
 
 .cad-tool-group-direction {
-  grid-column: 2 / 4;
+  grid-column: 2;
   grid-row: 2;
+}
+
+.cad-tool-group-start {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.cad-tool-group-grid {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+
+.cad-tool-group-grid .cad-tool-group-buttons {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.cad-tool-group-grid .grid-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cad-tool-group-grid .grid-field input {
+  width: 72px;
+  height: 38px;
+  padding: 0 8px;
+}
+
+.cad-tool-group-grid .cad-tool-group-buttons > button {
+  flex: 0 0 auto;
 }
 
 .cad-tool-group-lock {
@@ -4162,7 +4196,12 @@
   }
 
   .cad-tool-group-direction {
-    grid-column: 2 / 4;
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .cad-tool-group-start {
+    grid-column: 3;
     grid-row: 2;
   }
 
@@ -4220,12 +4259,18 @@
   .cad-tool-group-angle,
   .cad-tool-group-validation,
   .cad-tool-group-direction,
+  .cad-tool-group-start,
   .cad-tool-group-lock {
     grid-column: auto;
     grid-row: auto;
   }
 
-  .cad-tool-group-direction .cad-tool-group-buttons {
+  .cad-tool-group-grid {
+    grid-row: auto;
+  }
+
+  .cad-tool-group-direction .cad-tool-group-buttons,
+  .cad-tool-group-start .cad-tool-group-buttons {
     flex-wrap: nowrap;
   }
 }
@@ -4305,7 +4350,8 @@
   margin-left: 1px;
 }
 
-.cad-tool-group-direction .direction-arrow-button {
+.cad-tool-group-direction .direction-arrow-button,
+.cad-tool-group-start .direction-arrow-button {
   min-height: 52px;
   font-size: 15px;
 }

@@ -16,7 +16,7 @@ import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { normaliseRoomCode } from "@/lib/online/room";
 import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
-import type { DriveDirectionArrow, DrivePiece, RostrumSide } from "@/components/drive/trackGeometry";
+import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DriveGridPosition, type DrivePiece, type DriveStartLine, type RostrumSide } from "@/components/drive/trackGeometry";
 import type { SpeedClass } from "@/components/drive/carPhysics";
 import {
   CAMERA_CHOICES,
@@ -51,6 +51,8 @@ type SimTrack = {
   rostrum: RostrumSide;
   hallMargins: HallMargins | null;
   directionArrow: DriveDirectionArrow | null;
+  startLine: DriveStartLine | null;
+  gridPositions: DriveGridPosition[];
   updated: number;
 };
 
@@ -81,6 +83,8 @@ function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
     hallMargins: normaliseMargins(d.hallMargins),
     directionArrow: arrow && Number.isFinite(arrow.x) && Number.isFinite(arrow.y) ? arrow : null,
+    startLine: cleanStartLine(d.startLine),
+    gridPositions: cleanGrid(d.gridPositions),
     updated: updated?.toMillis?.() ?? 0,
   };
 }
@@ -106,6 +110,8 @@ export default function SimHome() {
         rostrum={drive.track.rostrum}
         hallMargins={drive.track.hallMargins}
         directionArrow={drive.track.directionArrow}
+        startLine={drive.track.startLine}
+        gridPositions={drive.track.gridPositions}
         trackName={drive.track.name}
         timedMinutes={drive.timedMinutes}
         initialSpeedClass={drive.speedClass}
@@ -279,7 +285,7 @@ function TrackPicker({
               </span>
               <small>
                 {t.trackLength}×{t.trackWidth} m{t.owner && source !== "mine" ? ` · ${t.owner}` : ""}
-                {!t.directionArrow ? " · no lap timing" : ""}
+                {!t.directionArrow && !t.startLine ? " · no lap timing" : ""}
               </small>
             </button>
           ))
@@ -306,7 +312,7 @@ function TrackPicker({
         <p className={styles.hint}>
           Timed practice: a countdown, then the clock runs. When the time is up, finish the lap you&apos;re on: your result is
           laps plus time (e.g. 18 laps in 5:03.45).
-          {picked && !picked.directionArrow ? " This track has no race-direction arrow, so it has no start line to time." : ""}
+          {picked && !picked.directionArrow && !picked.startLine ? " This track has no start line to time." : ""}
         </p>
       )}
       <div className={styles.row}>
@@ -321,7 +327,7 @@ function TrackPicker({
         <button
           type="button"
           className={`${styles.button} ${styles.primary}`}
-          disabled={!picked || (timed && !hostMode && !picked.directionArrow)}
+          disabled={!picked || (timed && !hostMode && !picked.directionArrow && !picked.startLine)}
           onClick={go}
         >
           {hostMode === "meeting" ? "Open the meeting" : hostMode ? "Host room" : "Drive"}

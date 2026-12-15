@@ -35,6 +35,10 @@ export type RoomTrack = {
   rostrum: string;
   hallMargins?: HallMargins | null;
   directionArrow: { x: number; y: number; rotation: number } | null;
+  /** The designer's start / timing line, in metres (older rooms: absent). */
+  startLine?: { a: { x: number; y: number }; b: { x: number; y: number } } | null;
+  /** The designer's finals grid, pole first (older rooms: absent). */
+  gridPositions?: Array<{ x: number; y: number; rotation: number }>;
   pieces: Array<{ type: string; length: number; x: number; y: number; rotation: number }>;
 };
 

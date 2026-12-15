@@ -30,6 +30,17 @@ import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
 import { noMargins, normaliseMargins, type HallMargins } from "@/lib/hallMargins";
 import HallMarginsFields from "@/components/HallMarginsFields";
+import {
+  cleanGrid,
+  cleanStartLine,
+  GRID_MARK,
+  gridOrder,
+  MAX_GRID,
+  startLineDirection,
+  type DriveGridPosition,
+  type DriveStartLine,
+} from "@/components/drive/trackGeometry";
+import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gridPositions";
 import jsPDF from "jspdf";
 import dynamic from "next/dynamic";
 
@@ -84,7 +95,48 @@ type Measurement = {
 type HistoryState = {
   placedPieces: PlacedPiece[];
   measurements: Measurement[];
+  startLine: DriveStartLine | null;
+  gridPositions: DriveGridPosition[];
 };
+
+/** A rectangle of a grid position (metres from the middle of its car, x the way it faces) as points on the track. */
+function gridCorners(g: DriveGridPosition, x0: number, x1: number, y0: number, y1: number): Array<{ x: number; y: number }> {
+  const c = Math.cos((g.rotation * Math.PI) / 180);
+  const s = Math.sin((g.rotation * Math.PI) / 180);
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: g.x + c * x - s * y, y: g.y + s * x + c * y }));
+}
+
+/** The start / timing line from a to b (metres), the way round that agrees with the race direction arrow if there is one. */
+function orientStartLine(a: CanvasPoint, b: CanvasPoint, arrow: { rotation: number } | null): DriveStartLine {
+  const line = { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
+  if (!arrow) return line;
+  const dir = startLineDirection(line);
+  const heading = (arrow.rotation * Math.PI) / 180;
+  return dir.x * Math.cos(heading) + dir.y * Math.sin(heading) < 0 ? { a: line.b, b: line.a } : line;
+}
+
+/** Where a heat's six cars line up behind a start line (two rows of three, 10 cm apart), as the sim places them on a straight. */
+function startLineCarBoxes(line: DriveStartLine): Array<Array<{ x: number; y: number }>> {
+  const dir = startLineDirection(line);
+  const u = { x: dir.y, y: -dir.x };
+  const mid = { x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2 };
+  const carLength = 0.41;
+  const carWidth = 0.19;
+  const boxes: Array<Array<{ x: number; y: number }>> = [];
+  for (let row = 0; row < 2; row += 1) {
+    const back = 0.1 + carLength / 2 + row * (carLength + 0.1);
+    for (const across of [-1, 0, 1]) {
+      const c = { x: mid.x - dir.x * back + u.x * across * 0.26, y: mid.y - dir.y * back + u.y * across * 0.26 };
+      boxes.push(
+        [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([l, w]) => ({
+          x: c.x + (dir.x * l * carLength) / 2 + (u.x * w * carWidth) / 2,
+          y: c.y + (dir.y * l * carLength) / 2 + (u.y * w * carWidth) / 2,
+        }))
+      );
+    }
+  }
+  return boxes;
+}
 
 type DirectionArrow = {
   x: number;
@@ -210,7 +262,9 @@ function exportTrackLayoutPdf(
   pieces: PlacedPiece[],
   pickingList: PickingListRow[],
   directionArrow: DirectionArrow | null,
-  measurements: Measurement[]
+  measurements: Measurement[],
+  startLine: DriveStartLine | null = null,
+  gridPositions: DriveGridPosition[] = []
 ) {
   const pdf = new jsPDF({
     orientation: "landscape",
@@ -604,6 +658,75 @@ function exportTrackLayoutPdf(
     drawPdfMeasurement(measurement);
   }
 
+  // The finals grid: each position's marking, and its place behind it.
+  gridPositions.forEach((g, i) => {
+    pdf.setFillColor(20, 20, 20);
+    const bold = Math.max(1, 0.7 / (0.026 * scale)); // never thinner than 0.7 mm
+    for (const [x0, x1, y0, y1] of GRID_MARK) {
+      const front = y1 - y0 > 0.1;
+      const q = gridCorners(g, x0, front ? x0 + (x1 - x0) * bold : x1, y0, y1).map((p) => ({ x: toPdfX(p.x), y: toPdfY(p.y) }));
+      pdf.triangle(q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, "F");
+      pdf.triangle(q[0].x, q[0].y, q[2].x, q[2].y, q[3].x, q[3].y, "F");
+    }
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7);
+    pdf.setTextColor(20, 20, 20);
+    const width = pdf.getTextWidth(String(i + 1)) + 0.8;
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(toPdfX(g.x) - width / 2, toPdfY(g.y) - 1.3, width, 2.6, "F");
+    pdf.text(String(i + 1), toPdfX(g.x), toPdfY(g.y) + 0.9, { align: "center" });
+  });
+
+  // The start / timing line: chequered, with the race direction across it.
+  if (startLine) {
+    const ax = toPdfX(startLine.a.x);
+    const ay = toPdfY(startLine.a.y);
+    const bx = toPdfX(startLine.b.x);
+    const by = toPdfY(startLine.b.y);
+    const length = Math.hypot(bx - ax, by - ay);
+    const ux = (bx - ax) / length;
+    const uy = (by - ay) / length;
+    const dir = startLineDirection(startLine);
+    const squares = Math.max(2, Math.round(length / 5));
+    const step = length / squares;
+    const half = 1.25;
+    for (let i = 0; i < squares; i += 1) {
+      for (let row = 0; row < 2; row += 1) {
+        const x0 = ax + ux * step * i + dir.x * half * (row - 1);
+        const y0 = ay + uy * step * i + dir.y * half * (row - 1);
+        const corners = [
+          [x0, y0],
+          [x0 + ux * step, y0 + uy * step],
+          [x0 + ux * step + dir.x * half, y0 + uy * step + dir.y * half],
+          [x0 + dir.x * half, y0 + dir.y * half],
+        ];
+        if ((i + row) % 2 === 1) pdf.setFillColor(20, 20, 20);
+        else pdf.setFillColor(255, 255, 255);
+        pdf.triangle(corners[0][0], corners[0][1], corners[1][0], corners[1][1], corners[2][0], corners[2][1], "F");
+        pdf.triangle(corners[0][0], corners[0][1], corners[2][0], corners[2][1], corners[3][0], corners[3][1], "F");
+      }
+    }
+    pdf.setDrawColor(20, 20, 20);
+    pdf.setLineWidth(0.2);
+    pdf.lines(
+      [
+        [ux * length, uy * length],
+        [dir.x * half * 2, dir.y * half * 2],
+        [-ux * length, -uy * length],
+        [-dir.x * half * 2, -dir.y * half * 2],
+      ],
+      ax - dir.x * half,
+      ay - dir.y * half,
+      [1, 1],
+      "S",
+      true
+    );
+    const cx = (ax + bx) / 2 + dir.x * 2.5;
+    const cy = (ay + by) / 2 + dir.y * 2.5;
+    pdf.setFillColor(229, 75, 56);
+    pdf.triangle(cx + dir.x * 7, cy + dir.y * 7, cx + ux * 3.5, cy + uy * 3.5, cx - ux * 3.5, cy - uy * 3.5, "F");
+  }
+
   // Race-direction arrow: an annotation, not a track piece.
   // It is deliberately drawn after the physical track so it remains visible
   // in both the editor and the exported race plan.
@@ -691,6 +814,18 @@ const [measurementStart, setMeasurementStart] = useState<CanvasPoint | null>(nul
 const [measurements, setMeasurements] = useState<Measurement[]>([]);
 const [selectedMeasurementIndex, setSelectedMeasurementIndex] = useState<number | null>(null);
 const [directionArrow, setDirectionArrow] = useState<DirectionArrow | null>(null);
+// The start / timing line, and drawing it (two clicks, like a measurement).
+const [startLine, setStartLine] = useState<DriveStartLine | null>(null);
+const [startLineMode, setStartLineMode] = useState(false);
+// The finals grid, pole first, and placing it: a click puts gridCount
+// positions down, gridSpacing metres apart.
+const [gridPositions, setGridPositions] = useState<DriveGridPosition[]>([]);
+const [selectedGrid, setSelectedGrid] = useState<number[]>([]);
+const [gridMode, setGridMode] = useState(false);
+const [gridCount, setGridCount] = useState("1");
+const [gridSpacing, setGridSpacing] = useState("1.1");
+const [gridPointer, setGridPointer] = useState<CanvasPoint | null>(null);
+const gridDragRef = useRef<{ at: CanvasPoint; hit: number; ids: number[]; start: DriveGridPosition[]; moved: boolean } | null>(null);
 const directionArrowDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
 const [measurementCurrent, setMeasurementCurrent] = useState<CanvasPoint | null>(null);
 const [measurementSnapPoint, setMeasurementSnapPoint] =
@@ -940,6 +1075,11 @@ useEffect(() => {
       } else {
         setDirectionArrow(null);
       }
+      setStartLine(cleanStartLine(data.startLine));
+      setStartLineMode(false);
+      setGridPositions(cleanGrid(data.gridPositions));
+      setSelectedGrid([]);
+      setGridMode(false);
 
       setPlacedPieces(
         Array.isArray(data.placedPieces)
@@ -2821,6 +2961,7 @@ function updateDragPreview(clientX: number, clientY: number) {
 function startPaletteDrag(event: React.PointerEvent, piece: Piece) {
   if (readOnly) return;
   event.preventDefault();
+  setSelectedGrid([]);
   setSelectedPieceId(null);
   setSelectedPieceIds(new Set());
   setDraggingPiece({
@@ -2866,13 +3007,14 @@ function selectPiece(
 }
 
 function clearSelection() {
+  setSelectedGrid([]);
   setSelectedPieceId(null);
   setSelectedPieceIds(new Set());
   setSelectedMeasurementIndex(null);
 }
 
   function startMarqueeSelection(event: React.PointerEvent<HTMLDivElement>) {
-    if (readOnly || measureMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
+    if (readOnly || measureMode || startLineMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
 
     const point = pointToCanvas(event.clientX, event.clientY);
     if (!point) return;
@@ -2890,6 +3032,7 @@ function clearSelection() {
     setMarqueeSelection(selection);
     setSelectedMeasurementIndex(null);
     if (!additive) {
+      setSelectedGrid([]);
       setSelectedPieceId(null);
       setSelectedPieceIds(new Set());
     }
@@ -2900,6 +3043,7 @@ function clearSelection() {
 
   function startMoving(event: React.PointerEvent, instanceId: string) {
     if (readOnly) return;
+    setSelectedGrid([]);
     event.stopPropagation();
     event.preventDefault();
     setSelectedMeasurementIndex(null);
@@ -2964,6 +3108,138 @@ function clearSelection() {
     setSaveMessage("");
   }
 
+  function toggleStartLineMode() {
+    if (readOnly) return;
+    setStartLineMode((current) => !current);
+    setMeasureMode(false);
+    setGridMode(false);
+    setMeasurementStart(null);
+    setMeasurementCurrent(null);
+    setMeasurementSnapPoint(null);
+  }
+
+  const trackSize = { length: safeLength, width: safeWidth };
+
+  function toggleGridMode() {
+    if (readOnly) return;
+    setGridMode((current) => !current);
+    setGridPointer(null);
+    setMeasureMode(false);
+    setStartLineMode(false);
+    setMeasurementStart(null);
+    setMeasurementCurrent(null);
+    setMeasurementSnapPoint(null);
+  }
+
+  /** The positions a click at this point would add. */
+  function gridRowAt(point: CanvasPoint) {
+    const count = Math.min(MAX_GRID, Math.max(1, Math.round(Number(gridCount)) || 1));
+    const spacing = Math.min(10, Math.max(0.5, Number(gridSpacing) || 1.1));
+    return gridRow(gridPositions.length, point, gridRotation(startLine, directionArrow), count, spacing, trackSize);
+  }
+
+  /** Sets the grid after a change, in its order, with these of its positions selected. */
+  function applyGrid(grid: DriveGridPosition[], selected: number[]) {
+    const order = gridOrder(grid);
+    setGridPositions(order.map((i) => grid[i]));
+    setSelectedGrid(selected.map((i) => order.indexOf(i)));
+  }
+
+  function placeGrid(event: React.PointerEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    const point = getMeasurementPoint(event.clientX, event.clientY);
+    const row = point ? gridRowAt(point) : [];
+    if (readOnly || row.length === 0) return;
+    recordHistory();
+    clearSelection();
+    applyGrid([...gridPositions, ...row], row.map((_, i) => gridPositions.length + i));
+    setGridMode(false);
+    setGridPointer(null);
+    setSaveMessage("");
+  }
+
+  function rotateSelectedGrid(direction: -1 | 1) {
+    if (readOnly || selectedGrid.length === 0) return;
+    recordHistory();
+    applyGrid(rotateGrid(gridPositions, selectedGrid, direction * getRotationStep(), trackSize), selectedGrid);
+    setSaveMessage("");
+  }
+
+  function flipSelectedGrid() {
+    if (readOnly || gridPositions.length === 0) return;
+    recordHistory();
+    applyGrid(flipGrid(gridPositions, selectedGrid.length > 0 ? selectedGrid : gridPositions.map((_, i) => i)), selectedGrid);
+    setSaveMessage("");
+  }
+
+  function deleteSelectedGrid() {
+    if (readOnly || selectedGrid.length === 0) return;
+    recordHistory();
+    applyGrid(gridPositions.filter((_, i) => !selectedGrid.includes(i)), []);
+    setSaveMessage("");
+  }
+
+  function startMovingGrid(event: React.PointerEvent<SVGGElement>, index: number) {
+    if (readOnly || event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const already = selectedGrid.includes(index);
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      // Only selects.
+      clearSelection();
+      setSelectedMeasurementIndex(null);
+      setSelectedGrid(already ? selectedGrid.filter((i) => i !== index) : [...selectedGrid, index]);
+      return;
+    }
+    const point = getMeasurementPoint(event.clientX, event.clientY);
+    if (!point) return;
+    const ids = already ? selectedGrid : [index];
+    clearSelection();
+    setSelectedMeasurementIndex(null);
+    setSelectedGrid(ids);
+    gridDragRef.current = { at: point, hit: index, ids, start: gridPositions, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveGridDrag(event: React.PointerEvent<SVGGElement>) {
+    const drag = gridDragRef.current;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!drag || !rect) return;
+    // (Not getMeasurementPoint: the pointer may be past the track's edge.)
+    const dx = ((event.clientX - rect.left) / rect.width) * safeLength - drag.at.x;
+    const dy = ((event.clientY - rect.top) / rect.height) * safeWidth - drag.at.y;
+    if (!drag.moved && (Math.hypot(dx, dy) / safeLength) * rect.width < 4) return;
+    if (!drag.moved) recordHistory();
+    drag.moved = true;
+    setGridPositions(moveGrid(drag.start, drag.ids, dx, dy, trackSize));
+  }
+
+  function endGridDrag() {
+    const drag = gridDragRef.current;
+    gridDragRef.current = null;
+    if (!drag) return;
+    if (drag.moved) {
+      applyGrid(gridPositions, drag.ids);
+      setSaveMessage("");
+    } else setSelectedGrid([drag.hit]); // a plain click on one of several
+  }
+
+  function flipStartLine() {
+    if (readOnly || !startLine) return;
+    recordHistory();
+    setStartLine({ a: startLine.b, b: startLine.a });
+    setSaveMessage("");
+  }
+
+  function deleteStartLine() {
+    if (readOnly || !startLine) return;
+    recordHistory();
+    setStartLine(null);
+    setStartLineMode(false);
+    setSaveMessage("");
+  }
+
   function deleteDirectionArrow() {
     if (readOnly || !directionArrow) return;
     setDirectionArrow(null);
@@ -3002,6 +3278,8 @@ function clearSelection() {
     {
       placedPieces,
       measurements,
+      startLine,
+      gridPositions,
     },
   ]);
   setRedoStack([]);
@@ -3243,10 +3521,13 @@ function undo() {
   setUndoStack((current) => current.slice(0, -1));
   setRedoStack((current) => [
     ...current,
-    { placedPieces, measurements },
+    { placedPieces, measurements, startLine, gridPositions },
   ]);
   setPlacedPieces(previousState.placedPieces);
   setMeasurements(previousState.measurements);
+  setStartLine(previousState.startLine);
+  setGridPositions(previousState.gridPositions);
+  setSelectedGrid([]);
   setSelectedPieceId(null);
   setSelectedPieceIds(new Set());
 }
@@ -3259,10 +3540,13 @@ function redo() {
   setRedoStack((current) => current.slice(0, -1));
   setUndoStack((current) => [
     ...current,
-    { placedPieces, measurements },
+    { placedPieces, measurements, startLine, gridPositions },
   ]);
   setPlacedPieces(nextState.placedPieces);
   setMeasurements(nextState.measurements);
+  setStartLine(nextState.startLine);
+  setGridPositions(nextState.gridPositions);
+  setSelectedGrid([]);
   setSelectedPieceId(null);
 }
 
@@ -3312,9 +3596,20 @@ useEffect(() => {
         deleteSelectedMeasurement();
         return;
       }
+      if (selectedGrid.length > 0) {
+        event.preventDefault();
+        deleteSelectedGrid();
+        return;
+      }
       if (selectedPieceIdsRef.current.size === 0) return;
       event.preventDefault();
       deleteSelected();
+      return;
+    }
+
+    if (selectedGrid.length > 0 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      rotateSelectedGrid(event.key === "ArrowLeft" ? -1 : 1);
       return;
     }
 
@@ -3360,6 +3655,10 @@ useEffect(() => {
   selectedMeasurementIndex,
   undoStack.length,
   redoStack.length,
+  measurements,
+  startLine,
+  gridPositions,
+  selectedGrid,
   placedPieces,
   selectedPieceIds,
   selectedPieceIdsRef,
@@ -3392,6 +3691,8 @@ async function copyPublicTrack() {
         placedPieces,
         measurements,
         directionArrow,
+        startLine,
+        gridPositions,
         visibility: "private",
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3506,6 +3807,8 @@ async function saveTrackDesign() {
       placedPieces,
       measurements,
       directionArrow,
+      startLine,
+      gridPositions,
       visibility: officialClubTrack ? "public" : trackVisibility,
       ...(trackId
         ? {}
@@ -3563,7 +3866,7 @@ async function saveTrackDesign() {
         setMarqueeSelection(nextMarquee);
       }
       
-if (measureMode && measurementStart) {
+if ((measureMode || startLineMode) && measurementStart) {
   const target = event.target as HTMLElement;
   const pieceElement = target.closest("[data-instance-id]");
   const pieceId = pieceElement?.getAttribute("data-instance-id");
@@ -3713,6 +4016,21 @@ if (movingId) {
               }
             });
 
+          // Grid positions, when the box has no pieces in it.
+          const from = pointToCanvas(left, top);
+          const to = pointToCanvas(right, bottom);
+          if (selectedIds.size === 0 && from && to) {
+            setSelectedGrid(
+              gridPositions.flatMap((g, i) => {
+                const x = (g.x / safeLength) * 100;
+                const y = (g.y / safeWidth) * 100;
+                return x >= from.x && x <= to.x && y >= from.y && y <= to.y ? [i] : [];
+              })
+            );
+          } else {
+            setSelectedGrid([]);
+          }
+
           setSelectedPieceIds(selectedIds);
           setSelectedPieceId(
             selectedIds.size > 0 ? Array.from(selectedIds)[selectedIds.size - 1] : null
@@ -3765,6 +4083,8 @@ if (
     {
       placedPieces: previousState,
       measurements,
+      startLine,
+      gridPositions,
     },
   ]);
   setRedoStack([]);
@@ -3792,7 +4112,11 @@ setSnapIndicator(null);
   movingId,
   directionArrow,
   placedPieces,
+  measurements,
+  startLine,
+  gridPositions,
   measureMode,
+  startLineMode,
   measurementStart,
   safeLength,
   safeWidth,
@@ -3885,7 +4209,9 @@ setSnapIndicator(null);
           placedPieces,
           pickingList,
           directionArrow,
-          measurements
+          measurements,
+          startLine,
+          gridPositions
         )
       }
       disabled={placedPieces.length === 0}
@@ -3957,6 +4283,8 @@ setSnapIndicator(null);
     rostrum={rostrum}
     hallMargins={hallMargins}
     directionArrow={directionArrow}
+    startLine={startLine}
+    gridPositions={gridPositions}
     trackName={designName}
     onClose={() => setDriveOpen(false)}
   />
@@ -4389,6 +4717,8 @@ inventoryIssues.length === 0 ? (
           className={`measure-button ${measureMode ? "active" : ""}`}
           onClick={() => {
             setMeasureMode((current) => !current);
+            setStartLineMode(false);
+            setGridMode(false);
             setMeasurementStart(null);
             setMeasurementCurrent(null);
             setMeasurementSnapPoint(null);
@@ -4449,6 +4779,70 @@ inventoryIssues.length === 0 ? (
       </div>
     </div>
 
+    <div className="cad-tool-group cad-tool-group-start">
+      <span className="cad-tool-group-label">Start / timing line</span>
+      <div className="cad-tool-group-buttons">
+        <button
+          type="button"
+          className={`direction-arrow-button ${startLineMode || startLine ? "active" : ""}`}
+          onClick={toggleStartLineMode}
+          disabled={readOnly}
+          title="Click the two ends of the start line, across the track (on a pipe, it snaps to its centre line). Cars line up behind it for heats, practice and timed sessions, and laps are timed across it."
+        >
+          🏁 <span>{startLineMode ? "Cancel" : startLine ? "Redraw" : "Draw line"}</span>
+        </button>
+        {startLine && !startLineMode && (
+          <>
+            <button
+              type="button"
+              className="direction-arrow-rotate-button"
+              onClick={flipStartLine}
+              disabled={readOnly}
+              title="Race the other way across the start line"
+            >⇅</button>
+            <button
+              type="button"
+              className="direction-arrow-delete-button"
+              onClick={deleteStartLine}
+              disabled={readOnly}
+              title="Delete the start line"
+            >🗑</button>
+          </>
+        )}
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-grid">
+      <span className="cad-tool-group-label">Finals grid</span>
+      <div className="cad-tool-group-buttons">
+        <button
+          type="button"
+          className={`direction-arrow-button ${gridMode || gridPositions.length > 0 ? "active" : ""}`}
+          onClick={toggleGridMode}
+          disabled={readOnly || (!gridMode && gridPositions.length >= MAX_GRID)}
+          title={`Click where the front position goes: the rest line up behind it. Finals start from these, numbered from whichever is furthest forward (${MAX_GRID} at most). Drag them to move; Ctrl/Shift-click or drag a box to select several.`}
+        >
+          {gridMode ? "Cancel" : gridPositions.length > 0 ? `Place more (${gridPositions.length} of ${MAX_GRID})` : "Place grid"}
+        </button>
+        <label className="grid-field">
+          How many
+          <input type="number" min={1} max={MAX_GRID} step={1} value={gridCount} onChange={(event) => setGridCount(event.target.value)} disabled={readOnly} />
+        </label>
+        <label className="grid-field">
+          Spaced (m)
+          <input type="number" min={0.5} max={10} step={0.1} value={gridSpacing} onChange={(event) => setGridSpacing(event.target.value)} disabled={readOnly} />
+        </label>
+        {gridPositions.length > 0 && !gridMode && (
+          <>
+            <button type="button" className="direction-arrow-rotate-button" onClick={() => rotateSelectedGrid(-1)} disabled={readOnly || selectedGrid.length === 0} title="Turn the selected positions anti-clockwise, by the angle snapping step">↺</button>
+            <button type="button" className="direction-arrow-rotate-button" onClick={() => rotateSelectedGrid(1)} disabled={readOnly || selectedGrid.length === 0} title="Turn the selected positions clockwise, by the angle snapping step">↻</button>
+            <button type="button" className="direction-arrow-rotate-button" onClick={flipSelectedGrid} disabled={readOnly} title="For racing the other way: turns the selected positions (or all of them) round and reverses their order">⇅</button>
+            <button type="button" className="direction-arrow-delete-button" onClick={deleteSelectedGrid} disabled={readOnly || selectedGrid.length === 0} title="Delete the selected positions">🗑</button>
+          </>
+        )}
+      </div>
+    </div>
+
     <div className="cad-tool-group cad-tool-group-lock">
       <span className="cad-tool-group-label">Lock</span>
       <div className="cad-tool-group-buttons">
@@ -4473,7 +4867,7 @@ inventoryIssues.length === 0 ? (
 
               
               onPointerDown={(event) => {
-  if (measureMode) {
+  if (measureMode || startLineMode) {
     const measurementPoint = getMeasurementPoint(
       event.clientX,
       event.clientY
@@ -4484,6 +4878,18 @@ inventoryIssues.length === 0 ? (
     if (!measurementStart) {
       setMeasurementStart(measurementPoint);
       setMeasurementCurrent(measurementPoint);
+      return;
+    }
+
+    if (startLineMode) {
+      if (distanceBetween(measurementStart, measurementPoint) < 0.2) return;
+      recordHistory();
+      setStartLine(orientStartLine(measurementStart, measurementPoint, directionArrow));
+      setStartLineMode(false);
+      setMeasurementStart(null);
+      setMeasurementCurrent(null);
+      setMeasurementSnapPoint(null);
+      setSaveMessage("");
       return;
     }
 
@@ -4619,7 +5025,7 @@ className={`placed-piece ${piece.type} ${
         }}
 
   onPointerDown={(event) => {
-  if (measureMode) {
+  if (measureMode || startLineMode) {
     event.stopPropagation();
 
     const measurementPoint = getMeasurementPoint(
@@ -4634,6 +5040,18 @@ className={`placed-piece ${piece.type} ${
       setMeasurementStart(measurementPoint);
       setMeasurementCurrent(measurementPoint);
       setMeasurementSnapPoint(measurementPoint);
+      return;
+    }
+
+    if (startLineMode) {
+      if (distanceBetween(measurementStart, measurementPoint) < 0.2) return;
+      recordHistory();
+      setStartLine(orientStartLine(measurementStart, measurementPoint, directionArrow));
+      setStartLineMode(false);
+      setMeasurementStart(null);
+      setMeasurementCurrent(null);
+      setMeasurementSnapPoint(null);
+      setSaveMessage("");
       return;
     }
 
@@ -4835,6 +5253,7 @@ className={`placed-piece ${piece.type} ${
         if (measureMode) return;
         event.stopPropagation();
         setSelectedMeasurementIndex(index);
+        setSelectedGrid([]);
         setSelectedPieceId(null);
         setSelectedPieceIds(new Set());
       }}
@@ -4855,6 +5274,138 @@ className={`placed-piece ${piece.type} ${
     </div>
   );
 })}
+
+{(() => {
+  // The start line (and the one being drawn): chequered, the race direction
+  // across it, and where a heat's six cars line up behind it.
+  const drawing =
+    startLineMode && measurementStart && measurementCurrent && distanceBetween(measurementStart, measurementCurrent) >= 0.2
+      ? orientStartLine(measurementStart, measurementCurrent, directionArrow)
+      : null;
+  const line = drawing ?? (startLineMode ? null : startLine);
+  if (!line) return null;
+  const dir = startLineDirection(line);
+  const length = Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+  const u = { x: (line.b.x - line.a.x) / length, y: (line.b.y - line.a.y) / length };
+  const squares = Math.max(2, Math.round(length / 0.14));
+  const step = length / squares;
+  const half = 0.07;
+  const pts = (list: Array<{ x: number; y: number }>) => list.map((p) => `${p.x},${p.y}`).join(" ");
+  const mid = { x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2 };
+  const tip = { x: mid.x + dir.x * 0.55, y: mid.y + dir.y * 0.55 };
+  const base = { x: mid.x + dir.x * 0.3, y: mid.y + dir.y * 0.3 };
+  return (
+    <svg
+      className="start-line-overlay"
+      viewBox={`0 0 ${safeLength} ${safeWidth}`}
+      preserveAspectRatio="none"
+      aria-label="Start / timing line"
+      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", overflow: "visible", zIndex: 13, opacity: drawing ? 0.75 : 1 }}
+    >
+      {startLineCarBoxes(line).map((box, i) => (
+        <polygon key={i} points={pts(box)} fill="rgba(148, 163, 184, 0.22)" stroke="rgba(148, 163, 184, 0.75)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+      ))}
+      {Array.from({ length: squares * 2 }, (_, k) => {
+        const i = Math.floor(k / 2);
+        const row = k % 2;
+        const p0 = { x: line.a.x + u.x * step * i + dir.x * half * (row - 1), y: line.a.y + u.y * step * i + dir.y * half * (row - 1) };
+        return (
+          <polygon
+            key={`s${k}`}
+            points={pts([p0, { x: p0.x + u.x * step, y: p0.y + u.y * step }, { x: p0.x + u.x * step + dir.x * half, y: p0.y + u.y * step + dir.y * half }, { x: p0.x + dir.x * half, y: p0.y + dir.y * half }])}
+            fill={(i + row) % 2 === 0 ? "#f4f4f5" : "#111820"}
+          />
+        );
+      })}
+      <polygon
+        points={pts([
+          { x: line.a.x - dir.x * half, y: line.a.y - dir.y * half },
+          { x: line.b.x - dir.x * half, y: line.b.y - dir.y * half },
+          { x: line.b.x + dir.x * half, y: line.b.y + dir.y * half },
+          { x: line.a.x + dir.x * half, y: line.a.y + dir.y * half },
+        ])}
+        fill="none"
+        stroke="#9daab2"
+        strokeWidth={1}
+        vectorEffect="non-scaling-stroke"
+      />
+      <polygon
+        points={pts([tip, { x: base.x + u.x * 0.12, y: base.y + u.y * 0.12 }, { x: base.x - u.x * 0.12, y: base.y - u.y * 0.12 }])}
+        fill="#e54b38"
+      />
+    </svg>
+  );
+})()}
+
+{/* The finals grid (and the positions about to be placed): each one's
+    painted marking, its car's space and its place. */}
+{(gridPositions.length > 0 || gridMode) && (
+  <svg
+    viewBox={`0 0 ${safeLength} ${safeWidth}`}
+    preserveAspectRatio="none"
+    aria-label="Finals grid"
+    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", overflow: "visible", zIndex: 15 }}
+  >
+    {[...gridPositions, ...(gridMode && gridPointer ? gridRowAt(gridPointer) : [])].map((g, i, all) => {
+      const place = gridOrder(all).indexOf(i) + 1;
+      const selected = selectedGrid.includes(i);
+      const colour = selected ? "#ff8a1f" : "#f4f4f5";
+      const pts = (x0: number, x1: number, y0: number, y1: number) => gridCorners(g, x0, x1, y0, y1).map((p) => `${p.x},${p.y}`).join(" ");
+      const placed = i < gridPositions.length;
+      return (
+        <g
+          key={i}
+          data-grid-position={place}
+          opacity={placed ? 1 : 0.6}
+          style={{ pointerEvents: placed && !readOnly && !measureMode && !startLineMode && !gridMode ? "auto" : "none", cursor: "grab", touchAction: "none" }}
+          onPointerDown={(event) => startMovingGrid(event, i)}
+          onPointerMove={moveGridDrag}
+          onPointerUp={endGridDrag}
+          onPointerCancel={endGridDrag}
+        >
+          <title>{`Grid position ${place}`}</title>
+          <polygon points={pts(-0.205, 0.241, -0.15, 0.15)} fill={selected ? "rgba(255, 138, 31, 0.28)" : "rgba(20, 22, 26, 0.85)"} stroke={selected ? "#ff8a1f" : "rgba(148, 163, 184, 0.6)"} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          {GRID_MARK.map(([x0, x1, y0, y1], k) => (
+            <polygon key={k} points={pts(x0, x1, y0, y1)} fill={colour} stroke={colour} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          ))}
+          <text x={g.x} y={g.y} fill={colour} fontSize={0.24} fontWeight={700} textAnchor="middle" dominantBaseline="central" style={{ userSelect: "none" }}>
+            {place}
+          </text>
+        </g>
+      );
+    })}
+  </svg>
+)}
+
+{gridMode && (
+  <div
+    aria-label="Click to place the grid"
+    style={{ position: "absolute", inset: 0, zIndex: 20, cursor: "crosshair", touchAction: "none" }}
+    onPointerMove={(event) => setGridPointer(getMeasurementPoint(event.clientX, event.clientY))}
+    onPointerLeave={() => setGridPointer(null)}
+    onPointerDown={placeGrid}
+  />
+)}
+
+{startLineMode && measurementStart && (
+  <div
+    className="measurement-start-marker"
+    style={{
+      left: `${(measurementStart.x / safeLength) * 100}%`,
+      top: `${(measurementStart.y / safeWidth) * 100}%`,
+    }}
+  />
+)}
+
+{startLineMode && measurementSnapPoint && (
+  <div
+    className="measurement-snap-marker"
+    style={{
+      left: `${metresToCanvasPoint(measurementSnapPoint).x}%`,
+      top: `${metresToCanvasPoint(measurementSnapPoint).y}%`,
+    }}
+  />
+)}
 
 {measureMode && measurementStart && measurementCurrent && (
   (() => {

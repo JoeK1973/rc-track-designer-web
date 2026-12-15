@@ -1,13 +1,15 @@
 // Where cars start, as at a real club meeting (the same rules as the Godot
 // game's start_spots.gd):
-//   - Qualifying (and seeding): a heat (up to 6) lines up in rows of three
-//     behind a release line a little before the timing line, at the exit of
-//     the corner before it: the front row 10 cm behind it, the next 20 cm
-//     behind them. Cars are sent off one at a time; each car's own run starts
+//   - Qualifying (and seeding), open practice and timed sessions: a heat
+//     (up to 6) lines up in rows of three behind the start line the track's
+//     designer drew (or, on older tracks with only an arrow, a release line
+//     at the exit of the corner before the timing line): the front row
+//     10 cm behind it, the next 10 cm behind them. Cars are sent off one at a time; each car's own run starts
 //     when it first crosses the timing line.
-//   - Finals (and every other race): a grid past the timing line, each car
-//     1.5 m behind the one ahead, alternating sides, the back of the grid
-//     just past the line and pole furthest forward.
+//   - Finals (and every other race): the grid placed in the designer.
+//     Without one, a grid past the timing line, each car 1.5 m behind the
+//     one ahead, alternating sides, the back of the grid just past the line
+//     and pole furthest forward.
 // Both follow the lane the timing line sits in, by walking along the middle
 // of it in the barrier distance field, so they work on any track.
 
@@ -20,7 +22,7 @@ const STEP = 0.05; // m, the lane walk's step
 const CAR_LENGTH = 0.41;
 const ROW_SIZE = 3; // qualifying cars side by side
 const FRONT_ROW_GAP = 0.1; // m from the release line to the front row's noses
-const ROW_GAP = 0.2; // m between qualifying rows
+const ROW_GAP = 0.1; // m between qualifying rows
 const GRID_GAP = 1.5; // m between grid slots along the straight
 const GRID_MIN_GAP = 0.6;
 const GRID_BACK = 0.9; // m past the timing line for the last grid slot
@@ -73,9 +75,12 @@ export function queuePoses(field: DistanceField, line: StartLine, count: number)
   const rows = Math.ceil(count / ROW_SIZE);
   const back = lanePath(field, lineCentre(line), { x: -line.dir.x, y: -line.dir.y }, 3 + rows * (CAR_LENGTH + ROW_GAP));
   const length = (back.length - 1) * STEP;
-  // The release line: where the lane comes out of the corner before the
-  // timing line, 1 to 2.5 m back.
-  const release = Math.max(Math.min(1, length), Math.min(2.5, straightLength(back, deg(25)) - 0.3));
+  // The release line: the track's own start line, or where the lane comes out
+  // of the corner before the timing line, 1 to 2.5 m back.
+  const release =
+    line.release !== undefined
+      ? Math.min(line.release, length)
+      : Math.max(Math.min(1, length), Math.min(2.5, straightLength(back, deg(25)) - 0.3));
   const out: Pose[] = [];
   for (let i = 0; i < count; i += 1) {
     const row = Math.floor(i / ROW_SIZE);
@@ -98,8 +103,53 @@ export function queuePoses(field: DistanceField, line: StartLine, count: number)
   return out;
 }
 
+/**
+ * Straight on from start along dir, turning only where a barrier is coming up
+ * (lanePath heads for the middle of the lane, which a grid off to one side
+ * shouldn't). As lanePath's: up to length metres, or until it's too tight.
+ */
+function pathBack(field: DistanceField, start: Vec2, dir: Vec2, length: number): Step[] {
+  const rotated = (v: Vec2, a: number) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
+  const room = (from: Vec2, v: Vec2) => field.at(from.x + v.x * 0.5, from.y + v.y * 0.5);
+  let p: Vec2 = { x: start.x, y: start.y };
+  let d = dir;
+  const out: Step[] = [{ p, d }];
+  for (let i = 0; i < Math.floor(length / STEP); i += 1) {
+    if (room(p, d) < 0.3) d = rotated(d, room(p, rotated(d, 0.4)) > room(p, rotated(d, -0.4)) ? 0.1 : -0.1);
+    p = { x: p.x + d.x * STEP, y: p.y + d.y * STEP };
+    if (field.at(p.x, p.y) < 0.12) break;
+    out.push({ p, d });
+  }
+  return out;
+}
+
+/**
+ * The designer's grid positions, pole first. With more cars than positions
+ * the rest line up behind the last one, as far apart as the last two are;
+ * fewer poses than count if there's no room for that.
+ */
+function placedPoses(field: DistanceField, marks: Pose[], count: number): Pose[] {
+  const out: Pose[] = marks.slice(0, count).map((g) =>
+    field.at(g.x, g.y) > 0.09 ? { ...g } : marshalPose(field, g, { x: Math.cos(g.heading), y: Math.sin(g.heading) }) // on top of a barrier
+  );
+  if (count <= marks.length) return out;
+  const last = out[out.length - 1];
+  const before = out[out.length - 2];
+  const gap = before ? Math.max(GRID_MIN_GAP, Math.min(GRID_GAP, Math.hypot(last.x - before.x, last.y - before.y))) : GRID_GAP;
+  const back = pathBack(field, last, { x: -Math.cos(last.heading), y: -Math.sin(last.heading) }, (count - out.length) * gap + STEP);
+  for (let k = 1; k <= count - marks.length && k * gap <= (back.length - 1) * STEP; k += 1) {
+    const { p, d } = stepAt(back, k * gap);
+    out.push({ x: p.x, y: p.y, heading: Math.atan2(-d.y, -d.x) });
+  }
+  return out;
+}
+
 /** A finals grid for count cars just past the timing line; empty if the straight is too short for one (the caller then grids behind the line). */
-export function gridPoses(field: DistanceField, line: StartLine, count: number): Pose[] {
+export function gridPoses(field: DistanceField, line: StartLine, count: number, placed: Pose[] = []): Pose[] {
+  if (placed.length > 0) {
+    const own = placedPoses(field, placed, count);
+    if (own.length === count) return own;
+  }
   const path = lanePath(field, lineCentre(line), line.dir, 10);
   const usable = straightLength(path, deg(20)) - 0.5;
   if (usable < 1.2) return [];

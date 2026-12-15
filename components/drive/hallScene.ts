@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   rostrumPlacement,
+  GRID_MARK,
   OVAL_LOOP_RADIUS,
   STEPS_ROOM,
   STEPS_RUN,
@@ -853,6 +854,24 @@ export function buildEnvironment(
     chevronHolder.position.set(centre.x + dir.x * 0.6, 0.002, centre.y + dir.y * 0.6);
     chevronHolder.rotation.y = -Math.atan2(dir.y, dir.x);
     hall.add(chevronHolder);
+  }
+
+  // The finals grid placed in the designer: a painted bracket per position.
+  if (track.grid.length > 0) {
+    const spots: number[] = [];
+    for (const g of track.grid) {
+      const u = { x: Math.cos(g.heading), y: Math.sin(g.heading) };
+      for (const [x0, x1, y0, y1] of GRID_MARK) {
+        const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [g.x + u.x * x - u.y * y, 0.002, g.y + u.y * x + u.x * y]);
+        for (const k of [0, 2, 1, 0, 3, 2]) spots.push(...q[k]);
+      }
+    }
+    const geometry = keep(new THREE.BufferGeometry());
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(spots, 3));
+    geometry.computeVertexNormals();
+    const paint = new THREE.Mesh(geometry, keep(new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.9, ...DECAL })));
+    paint.receiveShadow = true;
+    hall.add(paint);
   }
 
   // Driver rostrum: aluminium staging with handrails and a club banner ----

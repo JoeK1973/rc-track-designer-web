@@ -11,7 +11,7 @@ import { auth } from "@/lib/firebase";
 import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
 import { normaliseMargins } from "@/lib/hallMargins";
-import type { DriveDirectionArrow, DrivePiece, RostrumSide } from "@/components/drive/trackGeometry";
+import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DrivePiece, type RostrumSide } from "@/components/drive/trackGeometry";
 
 export default function RaceRoom({ room }: { room: string }) {
   const router = useRouter();
@@ -48,6 +48,8 @@ export default function RaceRoom({ room }: { room: string }) {
         rostrum={info.track.rostrum as RostrumSide}
         hallMargins={normaliseMargins(info.track.hallMargins)}
         directionArrow={info.track.directionArrow as DriveDirectionArrow | null}
+        startLine={cleanStartLine(info.track.startLine)}
+        gridPositions={cleanGrid(info.track.gridPositions)}
         trackName={info.track.name}
         joinRoom={code}
         closeLabel="Main menu"
