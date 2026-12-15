@@ -129,3 +129,54 @@ export function marshalPose(
   }
   return { x: p.x, y: p.y, heading: Math.atan2(along.y, along.x) };
 }
+
+/** Is there nothing but track between a and b? */
+function open(field: DistanceField, a: Vec2, b: Vec2) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.025));
+  for (let i = 0; i <= steps; i += 1) {
+    if (field.at(a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps) < 0.02) return false;
+  }
+  return true;
+}
+
+/** The nearest point of the line to p (with inSight, no barrier between), or -1. */
+function nearestOn(field: DistanceField, points: Vec2[], p: Vec2, inSight: boolean) {
+  let best = Infinity;
+  let found = -1;
+  points.forEach((q, i) => {
+    const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+    if (d < best && (!inSight || open(field, p, q))) {
+      best = d;
+      found = i;
+    }
+  });
+  return found;
+}
+
+/**
+ * Where a marshal puts the car on a track with a racing line (points, a closed
+ * loop in race order): in the middle of the lane as marshalPose, but always
+ * facing the way the race goes, towards the line a little way ahead. Somewhere
+ * the line can't be reached from (over the perimeter, or in a corner the track
+ * doesn't use) it's put on the line itself.
+ */
+export function marshalToLine(field: DistanceField, car: { x: number; y: number; heading: number }, points: Vec2[]) {
+  const n = points.length;
+  const pose = marshalPose(field, car, null);
+  let i = nearestOn(field, points, pose, true);
+  const reached = i >= 0;
+  if (!reached) i = nearestOn(field, points, car, false);
+  const [from, to] = [points[(i - 3 + n) % n], points[(i + 3) % n]];
+  const along = { x: to.x - from.x, y: to.y - from.y };
+  const heading = Math.atan2(along.y, along.x);
+  if (!reached) return { x: points[i].x, y: points[i].y, heading };
+  for (const ahead of [1.2, 0.9, 0.6]) {
+    let k = i;
+    for (let gone = 0; gone < ahead; k = (k + 1) % n) gone += Math.hypot(points[(k + 1) % n].x - points[k].x, points[(k + 1) % n].y - points[k].y);
+    const aim = { x: points[k].x - pose.x, y: points[k].y - pose.y };
+    if (Math.hypot(aim.x, aim.y) > 0.3 && aim.x * along.x + aim.y * along.y > 0 && open(field, pose, points[k])) {
+      return { ...pose, heading: Math.atan2(aim.y, aim.x) };
+    }
+  }
+  return { ...pose, heading };
+}

@@ -52,10 +52,11 @@ touring car.
 
 The **Sim** link in the header opens `/sim`, a main menu like the game's:
 **Single player** (pick a sample, own, public or official club track; Open or
-Timed practice; car class), **Multiplayer** (host a room, or host a race meeting,
+Timed practice, or a race against one to five computer cars; car class), **Multiplayer** (host a room, or host a race meeting,
 which opens straight into meeting setup with the room code at the top; or
-join by code), **Results**, **Options** (camera, livery, sound, racing line,
-setup sheet, controllers) and **Track designer**. It works signed out with a sample track
+join by code), **Results**, **Options** (camera, livery, picture quality,
+VR anti-aliasing and resolution, volume and voices, racing line, keys, setup
+sheet, controllers) and **Track designer**. It works signed out with a sample track
 (`components/drive/sampleTrack.json`). Code: `components/sim/SimHome.tsx`;
 saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the menu.
 
@@ -68,8 +69,21 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   the sim's own wheels at its wheel points; the older code-built car stands in
   if it can't load. All textures
   are drawn in code, so nothing is downloaded
+- Computer opponents (`aiDriver.ts`, the same as the game's
+  `scripts/ai_driver.gd`): they follow the racing line in the same car physics
+  as yours, with a spread of abilities within Easy, Medium and Hard, and make
+  mistakes. You start at the back of the grid; the race waits while a window is
+  open. `node tools/aiRaceCheck.mjs [track.json] [laps] [class]` races them
+  without a browser and prints their lap times
+- Ghost car (`ghost.ts`): in practice, a see-through replay of your best lap on
+  this layout in this car class, kept in the browser (turn it off on the Single
+  player page). Change the layout and it starts again
+- Lap records (`lib/lapRecords.ts`): signed in, your best lap on a website
+  track goes on its leaderboard (Single player → Leaderboard), shared with the
+  game; one Firestore write, only when you beat your own record. Cut laps, laps
+  in rooms and a race's first lap from a grid past the line don't count
 - Cameras: rostrum, chase, onboard and top-down (`C` to cycle)
-- Racing line (`L` to show or hide; the key and colour are chosen in Options):
+- Racing line (`L` to show or hide; the colour is chosen in Options):
   the cheapest way round on a 10 cm grid, pulled tight in the lane, then
   shaped for the quickest lap (wide entries, late apexes), coloured from a
   speed plan for the car's class and setup (red brake, green power including
@@ -89,13 +103,24 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   (it pitches, rolls, can flip and land on its roof), with load-sensitive tyres and camber, plus per-phase handling modifiers. Setups are
   saved in the browser and can be exported/imported as JSON
 - The car has throttle and brake only (no reverse). Space is the marshal: it puts
-  the car back in the middle of the lane, facing the way it was going
+  the car back in the middle of the lane, facing the way the race goes
   (`laneLine.ts`). `R` resets to the start line
-- An LED timing board (`timingBoard.ts`) stands off the right-hand edge of the
-  track as seen from the rostrum
+- A race information board (`infoBoard.ts`) and a TV (`raceTv.ts`) hang on the
+  walls where the track's settings put them (`lib/hallBoards.ts`). Race meetings
+  run themselves on a countdown, with an announcer (`lib/online/announcer.ts`,
+  `raceVoice.ts`) speaking in one of the browser's voices
 - In VR, Esc (or the left controller's Y button) opens an in-headset menu
 - Lap timing uses the race-direction arrow as the start/finish line
-- Controls: keyboard (W/A/S/D or arrows, `R` reset, `Esc` exit), gamepads, and
+- Esc, the pause key or a gamepad's Start opens a pause menu
+  (`components/drive/PauseMenu.tsx`). On your own everything waits while it or
+  any other window is open; a room carries on
+- Saved setups are kept with your account as well as in the browser
+  (`lib/setupSync.ts`, `setups/{uid}`), shared with the game
+- VR anti-aliasing (`components/drive/vrAntialias.ts`): 4× is the browser's
+  own; Off, 2× and 8× are drawn into a picture of our own and copied to the
+  headset's. VR resolution is WebXR's framebuffer scale, set on entering VR
+- Controls: keyboard (by default W/A/S/D, ←/→ move along the rostrum, `R` reset;
+  each action's two keys are chosen in Options), gamepads, and
   WebXR controllers in VR (right trigger throttle, left trigger brake,
   thumbstick steer, A reset, B camera)
 - VR needs HTTPS, so use the deployed site in the headset's browser

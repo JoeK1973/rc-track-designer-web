@@ -390,6 +390,8 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   };
   /** Stretches of each wall, along it, where nothing can stand: its doors. */
   const keepClear: Record<WallName, Pair[]> = { a: [], b: [], c: [], d: [] };
+  /** Where wall d's whiteboard is (empty: there isn't one). */
+  const whiteboards: Pair[] = [];
 
   // Columns: five bays like the real hall, more if it's longer. The second bay
   // from the rostrum end is the one with the two double doors. Shorter halls
@@ -1181,6 +1183,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       // Last bay but one: the whiteboard, with a grill above.
       const board = (bays[n - 2] + bays[n - 1]) / 2 - 0.1;
       whiteboard(side, board);
+      whiteboards.push([board - 0.7, board + 0.7]);
       louvreGrill(side, board + 0.15, 2.9);
       socket(side, bays[n - 2] - 0.2, 1.3, false);
     }
@@ -1272,5 +1275,5 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   }
   for (const shape of [boxShape, discShape, ballShape]) shape.dispose();
 
-  return { length, width, bays, walls, keepClear, roof };
+  return { length, width, bays, walls, keepClear, whiteboards, roof };
 }

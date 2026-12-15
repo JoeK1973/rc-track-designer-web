@@ -104,10 +104,80 @@
   align-items: center;
   margin: 10px 0;
 }
+.minutes {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #aeb9c2;
+  background: #10171e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.minutes:focus-within {
+  border-color: #e54b38;
+}
+.minutes input {
+  width: 46px;
+  padding: 8px 6px 8px 10px;
+  font: inherit;
+  font-size: 16px;
+  text-align: right;
+  color: #fff;
+  background: none;
+  border: 0;
+  outline: none;
+}
+.arrows {
+  display: grid;
+  align-self: stretch;
+  margin-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+.arrows button {
+  width: 34px;
+  min-height: 19px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: #fff;
+  background: #24313d;
+  border: 0;
+  cursor: pointer;
+}
+.arrows button:hover {
+  background: #2f3f4e;
+}
+.arrows button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .label {
   min-width: 150px;
   color: #aeb9c2;
   font-size: 14px;
+}
+.slider {
+  flex: 1;
+  min-width: 140px;
+  max-width: 300px;
+  accent-color: #e54b38;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 6px 24px;
+}
+.keyRow {
+  display: grid;
+  grid-template-columns: 1fr 74px 74px;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+.keyRow .button {
+  padding: 7px 4px;
 }
 .hint {
   color: #aeb9c2;

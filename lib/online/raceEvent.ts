@@ -26,6 +26,8 @@ export type EventConfig = {
   aCountBest: number;
   breakOn: boolean;
   breakMinutes: number;
+  /** From the end of a race to the start of the next. */
+  gapSeconds: number;
 };
 
 export type RaceResult = { id: string; laps: number; time: number };
@@ -71,6 +73,7 @@ export const DEFAULT_CONFIG: EventConfig = {
   aCountBest: 1,
   breakOn: false,
   breakMinutes: 10,
+  gapSeconds: 120,
 };
 
 const clampInt = (v: unknown, lo: number, hi: number, fallback: number) => {
@@ -99,6 +102,7 @@ export function cleanConfig(c: Partial<Record<keyof EventConfig, unknown>> = {})
     aCountBest: clampInt(c.aCountBest ?? d.aCountBest, 1, aLegs, d.aCountBest),
     breakOn: c.breakOn === true,
     breakMinutes: clampInt(c.breakMinutes ?? d.breakMinutes, 1, 60, d.breakMinutes),
+    gapSeconds: Math.min(600, Math.max(30, Math.round((Number(c.gapSeconds ?? d.gapSeconds) || d.gapSeconds) / 30) * 30)),
   };
 }
 

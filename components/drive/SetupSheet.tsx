@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { deleteSetup, saveSetup, syncSetups } from "@/lib/setupSync";
 import styles from "./TrackDriveSim.module.css";
 import {
   DEFAULT_SETUP,
@@ -9,7 +12,6 @@ import {
   cloneSetup,
   loadSavedSetups,
   normaliseSetup,
-  storeSavedSetups,
   type AxleSettings,
   type CarSetup,
   type FieldDef,
@@ -65,6 +67,23 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
   const [message, setMessage] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  // Signed in, saved setups are kept with the account, shared with the game.
+  const [uid, setUid] = useState<string | null>(null);
+  useEffect(() => {
+    let closed = false;
+    const stop = onAuthStateChanged(auth, (user) => {
+      setUid(user?.uid ?? null);
+      if (!user) return;
+      syncSetups(user.uid)
+        .then((list) => !closed && setSaved(list))
+        .catch((error) => console.warn("Couldn't fetch your saved setups", error));
+    });
+    return () => {
+      closed = true;
+      stop();
+    };
+  }, []);
+
   const changedCount = useMemo(() => {
     let count = 0;
     for (const section of SETUP_SECTIONS) {
@@ -97,13 +116,20 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
     update(field, axle, Number(next.toFixed(decimals(step))));
   };
 
+  /** Shows the saved list straight away, then as the account has it. */
+  const stored = (work: Promise<CarSetup[]>, failed: string) => {
+    setSaved(loadSavedSetups());
+    work.then(setSaved).catch((error) => {
+      console.warn(error);
+      flash(failed);
+    });
+  };
+
   const saveCurrent = () => {
     const name = setup.name.trim() || "My setup";
     const entry = { ...cloneSetup(setup), name };
-    const list = [...saved.filter((item) => item.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name));
-    setSaved(list);
-    storeSavedSetups(list);
     flash(`Saved "${name}"`);
+    stored(saveSetup(uid, entry), `Saved "${name}" in this browser only: couldn't reach your account`);
   };
 
   const loadNamed = (name: string) => {
@@ -116,11 +142,8 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
   };
 
   const deleteNamed = () => {
-    const list = saved.filter((item) => item.name !== setup.name);
-    if (list.length === saved.length) return;
-    setSaved(list);
-    storeSavedSetups(list);
     flash(`Deleted "${setup.name}" from saved setups`);
+    stored(deleteSetup(uid, setup.name), `Deleted "${setup.name}" in this browser only: couldn't reach your account`);
   };
 
   const exportFile = () => {
@@ -274,6 +297,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
         </div>
         <p className={styles.modalHint}>
           Changes apply to the car straight away. {changedCount === 0 ? "This is the baseline setup." : `${changedCount} setting${changedCount === 1 ? "" : "s"} changed from baseline (highlighted).`}{" "}
+          {uid ? "Saved setups are kept with your account, on the website and in the game. " : "Saved setups stay in this browser unless you sign in. "}
           {message && <strong className={styles.sheetMessage}>{message}</strong>}
         </p>
 

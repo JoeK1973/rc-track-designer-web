@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import styles from "./TrackDriveSim.module.css";
 import {
+  STAND_END,
+  STAND_STEP,
+  standPlace,
   buildTrack,
   type DriveDirectionArrow,
   type DrivePiece,
@@ -21,9 +24,12 @@ const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
 const VR_EYE_AHEAD = 0.56;
 const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
-import { buildDistanceField, marshalPose } from "./laneLine";
+import { buildDistanceField, marshalPose, marshalToLine } from "./laneLine";
 import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
-import { createTimingBoard } from "./timingBoard";
+import { Ghost, layoutKey } from "./ghost";
+import { createInfoBoard } from "./infoBoard";
+import { createRaceTv } from "./raceTv";
+import { createRaceVoice } from "./raceVoice";
 import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
@@ -46,14 +52,40 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
-import { OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import { FINAL_BEEPS_END_MS, FINAL_PAUSE_MS, OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import { createOpponents, MOST_OPPONENTS, nearestOnLine, type AiDriver } from "./aiDriver";
 import { gridPoses, queuePoses, RELEASE_MS, type Pose } from "./startSpots";
 import { saveEvent } from "@/lib/online/raceEventStore";
-import { formatResult } from "@/lib/online/raceEvent";
-import { LIVERY_KEY, keyLabel, loadSimPrefs, saveSimPrefs } from "./simPrefs";
-import OnlinePanel, { OnlineStandings } from "./OnlinePanel";
+import { formatResult, raceTitle } from "@/lib/online/raceEvent";
+import {
+  LIVERY_KEY,
+  SKILL_CHOICES,
+  VR_AA_CHOICES,
+  VR_SCALES,
+  keyLabel,
+  loadKeys,
+  loadSimPrefs,
+  picture as pictureOf,
+  saveSimPrefs,
+  volume as volumeOf,
+  vrAa,
+  vrScale,
+  type KeyAction,
+  type RaceSetup,
+} from "./simPrefs";
+import { createVrAntialias } from "./vrAntialias";
+import PauseMenu from "./PauseMenu";
+import OnlinePanel from "./OnlinePanel";
+import RaceHud, { type HudState } from "./RaceHud";
 
-import { RIGHT_OF, WALL_DEPTH, type HallMargins } from "@/lib/hallMargins";
+import type { HallMargins } from "@/lib/hallMargins";
+import { BOARD_CENTRE, BOARD_KEYS, placeBoards, type HallBoards } from "@/lib/hallBoards";
+import type { PitTable } from "@/lib/pitTables";
+import { lapLog, spokenLap } from "@/lib/lapLog";
+import { RecordKeeper } from "@/lib/lapRecords";
+import LapTimes from "./LapTimes";
+import { Announcer, type Announcement } from "@/lib/online/announcer";
+import { boardRows, type BoardState } from "@/lib/online/raceBoard";
 
 export type TrackDriveSimProps = {
   pieces: DrivePiece[];
@@ -62,6 +94,9 @@ export type TrackDriveSimProps = {
   rostrum: RostrumSide;
   /** The gaps between the track and the walls (null: the standard hall). */
   hallMargins?: HallMargins | null;
+  /** Where the race information board and the TV hang (null: where they usually go). */
+  hallBoards?: HallBoards | null;
+  pitTables?: PitTable[];
   directionArrow: DriveDirectionArrow | null;
   /** The start / timing line drawn in the designer (null: from the arrow, if any). */
   startLine?: DriveStartLine | null;
@@ -76,6 +111,10 @@ export type TrackDriveSimProps = {
   hostOnOpen?: boolean | "meeting";
   /** Timed practice: a countdown, then this many minutes; when the time is up the next crossing ends it. */
   timedMinutes?: number;
+  /** A race against the computer (single player). */
+  computerRace?: RaceSetup;
+  /** A website track's id, when laps on it count for its lap records (single player, signed in). */
+  recordTrackId?: string;
   /** The speed class to start with. */
   initialSpeedClass?: SpeedClass;
   /** Label of the close button (default "Back to designer"). */
@@ -160,15 +199,6 @@ const VR_CAMERAS: CameraMode[] = ["rostrum", "chase", "onboard"];
 
 const PHYSICS_DT = 1 / 500;
 
-type Hud = {
-  speedKmh: number;
-  currentLap: number | null;
-  lastLap: number | null;
-  bestLap: number | null;
-  laps: number;
-  lapValid: boolean;
-};
-
 /**
  * three.js draws through WebXR projection layers whenever the browser exposes
  * them, even if the session didn't enable the "layers" feature. Some
@@ -215,7 +245,8 @@ function shortestAngle(from: number, to: number) {
 
 type CarAudio = {
   update: (speed: number, maxSpeed: number, throttle: number, slip: number, impact: number) => void;
-  setEnabled: (enabled: boolean) => void;
+  /** 0 (off) to 1. */
+  setVolume: (volume: number) => void;
   dispose: () => void;
 };
 
@@ -295,9 +326,9 @@ function createCarAudio(): CarAudio | null {
         thudGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
       }
     },
-    setEnabled(enabled) {
-      if (enabled) void ctx.resume().catch(() => undefined);
-      master.gain.setTargetAtTime(enabled ? 0.18 : 0, ctx.currentTime, 0.05);
+    setVolume(volume) {
+      if (volume > 0) void ctx.resume().catch(() => undefined);
+      master.gain.setTargetAtTime(0.18 * volume, ctx.currentTime, 0.05);
     },
     dispose() {
       try {
@@ -417,6 +448,16 @@ function createVrMenu() {
   };
 }
 
+/** Timed practice is run like a heat, and a race against the computer like a final: held on the line for the last 30 seconds. */
+const PRACTICE_HOLD_MS = 30000;
+
+/** A race against the computer, when you've finished it. */
+type RaceResult = {
+  rows: Array<{ car: number; name: string; you: boolean; finished: boolean; laps: number; time: number; best: number | null }>;
+  best: number | null;
+  lapTimes: number[];
+};
+
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
@@ -427,6 +468,8 @@ export default function TrackDriveSim({
   trackWidth,
   rostrum,
   hallMargins = null,
+  hallBoards = null,
+  pitTables = [],
   directionArrow,
   startLine = null,
   gridPositions = [],
@@ -435,6 +478,8 @@ export default function TrackDriveSim({
   joinRoom,
   hostOnOpen,
   timedMinutes,
+  computerRace,
+  recordTrackId,
   initialSpeedClass,
   closeLabel = "Back to designer",
 }: TrackDriveSimProps) {
@@ -450,9 +495,15 @@ export default function TrackDriveSim({
   });
   const [speedClass, setSpeedClass] = useState<SpeedClass>(initialSpeedClass ?? "club");
   const [soundOn, setSoundOn] = useState(() => loadSimPrefs().sound !== false);
+  const [volume, setVolume] = useState(() => volumeOf(loadSimPrefs()));
+  const [pauseOpen, setPauseOpen] = useState(false);
   // Timed practice: what the HUD shows, and the result when it's over.
-  const [practiceText, setPracticeText] = useState("");
   const [practiceResult, setPracticeResult] = useState<{ laps: number; total: number; best: number | null; lapTimes: number[] } | null>(null);
+  const [raceResult, setRaceResult] = useState<RaceResult | null>(null);
+  /** Racing the computer: the car class can't be changed until it's over. */
+  const [racingComputer, setRacingComputer] = useState(false);
+  const stepAlongRef = useRef<(dir: number) => void>(() => undefined);
+  const [lapTimesOpen, setLapTimesOpen] = useState(false);
   const practiceRestartRef = useRef<() => void>(() => undefined);
   const [livery, setLivery] = useState<LiveryId>(() => {
     if (typeof window === "undefined") return "blaze";
@@ -471,13 +522,15 @@ export default function TrackDriveSim({
   const [setupOpen, setSetupOpen] = useState(false);
   // Online rooms.
   const [user, setUser] = useState<User | null>(null);
+  const pauseOpenRef = useRef(false);
+  pauseOpenRef.current = pauseOpen;
+  const recordsRef = useRef<RecordKeeper | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [onlineOpen, setOnlineOpen] = useState(!!joinRoom);
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [onlineError, setOnlineError] = useState("");
   const [online, setOnline] = useState<OnlineRace | null>(null);
   const [onlineSnap, setOnlineSnap] = useState<OnlineSnapshot | null>(null);
-  const [countdown, setCountdown] = useState("");
   const onlineRef = useRef<OnlineRace | null>(null);
   onlineRef.current = online;
   const raceHooksRef = useRef({
@@ -490,31 +543,41 @@ export default function TrackDriveSim({
   const vrDiagnosticsRef = useRef({ contextLost: false });
   const [carSetup, setCarSetup] = useState<CarSetup>(() => loadCurrentSetup());
   const derivedRef = useRef(deriveSetup(carSetup));
+  const setupNameRef = useRef("");
+  setupNameRef.current = carSetup.name;
+  const toastRef = useRef<(message: string) => void>(() => undefined);
   // While a panel is open, keys and controllers don't drive the car.
   const controllersOpenRef = useRef(false);
-  controllersOpenRef.current = controllersOpen || setupOpen || onlineOpen || !!practiceResult;
-  const [hud, setHud] = useState<Hud>({
-    speedKmh: 0,
-    currentLap: null,
-    lastLap: null,
-    bestLap: null,
+  controllersOpenRef.current = controllersOpen || setupOpen || onlineOpen || lapTimesOpen || pauseOpen || !!practiceResult || !!raceResult;
+  const [hud, setHud] = useState<HudState>({
+    what: "Open practice",
+    time: "",
+    note: "",
+    driving: true,
     laps: 0,
-    lapValid: true,
+    total: null,
+    lap: formatTime(null),
+    last: formatTime(null),
+    best: formatTime(null),
+    valid: true,
+    speedKmh: 0,
+    speedClass: "",
+    places: [],
   });
 
-  const settingsRef = useRef({ cameraMode, speedClass, soundOn, inVr, livery });
-  settingsRef.current = { cameraMode, speedClass, soundOn, inVr, livery };
+  const settingsRef = useRef({ cameraMode, speedClass, soundOn, volume, inVr, livery });
+  settingsRef.current = { cameraMode, speedClass, soundOn, volume, inVr, livery };
   onCloseRef.current = onClose;
 
   const hasLapTiming = directionArrow !== null || cleanStartLine(startLine) !== null;
 
   useEffect(() => {
-    audioRef.current?.setEnabled(soundOn);
-  }, [soundOn]);
+    audioRef.current?.setVolume(soundOn ? volume : 0);
+  }, [soundOn, volume]);
 
   useEffect(() => {
-    saveSimPrefs({ camera: cameraMode, sound: soundOn });
-  }, [cameraMode, soundOn]);
+    saveSimPrefs({ camera: cameraMode, sound: soundOn, volume });
+  }, [cameraMode, soundOn, volume]);
 
   useEffect(() => {
     liveryRef.current(livery);
@@ -602,6 +665,8 @@ export default function TrackDriveSim({
     trackWidth,
     rostrum,
     hallMargins,
+    hallBoards,
+    pitTables,
     directionArrow: directionArrow
       ? { x: directionArrow.x, y: directionArrow.y, rotation: directionArrow.rotation }
       : null,
@@ -680,10 +745,22 @@ export default function TrackDriveSim({
   const leaveRoom = () => {
     const race = onlineRef.current;
     setOnline(null);
-    setCountdown("");
     raceHooksRef.current.lobby();
     void race?.leave();
   };
+
+  // Lap records, while signed in.
+  useEffect(() => {
+    recordsRef.current =
+      user && recordTrackId
+        ? new RecordKeeper(
+            { id: recordTrackId, name: trackName?.trim() || "RC track" },
+            user.uid,
+            () => driverName(user),
+            (time) => toastRef.current(`New lap record for you: ${formatTime(time)} on the leaderboard`)
+          )
+        : null;
+  }, [user, recordTrackId, trackName]);
 
   // The sim's Multiplayer page hosts straight away.
   const autoHostedRef = useRef(false);
@@ -725,7 +802,7 @@ export default function TrackDriveSim({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions);
+    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions, pitTables);
 
     // Create the WebGL context VR-ready from the start (like the WebXR samples)
     // rather than converting it when entering VR, which can reset the context.
@@ -746,7 +823,14 @@ export default function TrackDriveSim({
       vrDiagnosticsRef.current.contextLost = true;
     });
     rendererRef.current = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Sharp draws at least twice as finely as the screen shows, up to three
+    // times; Fast no finer than a plain screen.
+    const simPrefs = loadSimPrefs();
+    const quality = pictureOf(simPrefs);
+    const screen = window.devicePixelRatio || 1;
+    renderer.setPixelRatio(quality === "sharp" ? Math.min(Math.max(screen * 1.5, 2), 3) : Math.min(screen, quality === "fast" ? 1 : 2));
+    const vrPicture = { aa: vrAa(simPrefs), scale: vrScale(simPrefs) };
+    const vrAntialias = createVrAntialias(renderer);
     renderer.setSize(viewport.clientWidth, viewport.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -774,7 +858,7 @@ export default function TrackDriveSim({
     overhead.target.position.set(trackLength / 2, 0, trackWidth / 2);
     overhead.castShadow = true;
     // Standalone headsets and phones get a lighter shadow map.
-    const lowPower = /OculusBrowser|Quest|Pico|Android|iPhone|iPad/i.test(navigator.userAgent);
+    const lowPower = quality === "fast" || /OculusBrowser|Quest|Pico|Android|iPhone|iPad/i.test(navigator.userAgent);
     overhead.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
     const shadowExtent = span / 2 + 1.5;
     overhead.shadow.camera.left = -shadowExtent;
@@ -796,34 +880,27 @@ export default function TrackDriveSim({
       trackLength,
       trackWidth,
       rostrum,
-      trackName?.trim() ? trackName.trim().toUpperCase() : "RC TRACK SIM",
-      hallMargins
+      hallMargins,
+      pitTables
     );
 
-    // LED timing board just off the right-hand edge of the track, as seen
-    // from the rostrum, angled to face the drivers.
-    // Where the gap there is too small for it to stand in, or has pit tables,
-    // it hangs on the wall above the cars instead.
-    const boardGap = environment.margins[RIGHT_OF[rostrum]];
-    const boardOnWall = boardGap.gap < 2.6 || boardGap.pitTables;
-    const board = createTimingBoard(trackName?.trim() || "RC Track Sim", !boardOnWall);
-    {
-      const r = environment.rostrum;
-      const fwd = { x: Math.cos(r.facing), y: Math.sin(r.facing) };
-      const right = { x: -fwd.y, y: fwd.x };
-      const halfRight = (Math.abs(right.x) * trackLength + Math.abs(right.y) * trackWidth) / 2;
-      const halfFwd = (Math.abs(fwd.x) * trackLength + Math.abs(fwd.y) * trackWidth) / 2;
-      // On the wall, one edge touches it and the other swings out towards them.
-      const boardScale = boardOnWall ? Math.min(1, Math.max(0.4, halfRight / 3)) : 1;
-      const out = boardOnWall ? boardGap.gap + WALL_DEPTH - 1.05 * boardScale : 1.2;
-      const bx = trackLength / 2 + right.x * (halfRight + out) - fwd.x * halfFwd * 0.4;
-      const bz = trackWidth / 2 + right.y * (halfRight + out) - fwd.y * halfFwd * 0.4;
-      board.group.position.set(bx, boardOnWall ? 2.24 - 1.24 * boardScale : 0, bz);
-      board.group.scale.setScalar(boardScale);
-      board.group.rotation.y = boardOnWall
-        ? Math.atan2(-right.x, -right.y) + THREE.MathUtils.degToRad(48)
-        : Math.atan2(r.x - bx, r.y - bz);
+    // The race information board and the TV, on the walls the track wants
+    // them, on brackets clear of the steel columns.
+    const boards: Array<{ group: THREE.Group; update: (state: BoardState) => void; dispose: () => void }> = [];
+    const bracketShape = new THREE.BoxGeometry(0.5, 0.5, 0.16);
+    const bracketSteel = new THREE.MeshStandardMaterial({ color: 0x08080a, roughness: 0.5 });
+    const boardSpots = placeBoards(hallBoards, rostrum, environment.bounds, environment.wallClear);
+    for (const key of BOARD_KEYS) {
+      const spot = boardSpots[key];
+      if (!spot) continue;
+      const board = key === "info" ? createInfoBoard() : createRaceTv(renderer.capabilities.getMaxAnisotropy());
+      const bracket = new THREE.Mesh(bracketShape, bracketSteel);
+      bracket.position.z = -0.08;
+      board.group.add(bracket);
+      board.group.position.set(spot.x + Math.cos(spot.facing) * 0.16, BOARD_CENTRE, spot.y + Math.sin(spot.facing) * 0.16);
+      board.group.rotation.y = Math.PI / 2 - spot.facing;
       scene.add(board.group);
+      boards.push(board);
     }
 
     // Soft contact shadows on the floor and carpet from everything standing
@@ -832,7 +909,7 @@ export default function TrackDriveSim({
       try {
         const b = environment.bounds;
         const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
-        const occlusion = bakeGroundOcclusion(renderer, boardOnWall ? [environment.hall] : [environment.hall, board.group], groundBounds);
+        const occlusion = bakeGroundOcclusion(renderer, [environment.hall], groundBounds);
         const previous = groundOcclusion;
         groundOcclusion = occlusion;
         for (const mesh of environment.ground) {
@@ -895,10 +972,8 @@ export default function TrackDriveSim({
       mesh: null as THREE.Mesh | null,
       builtFor: "",
       on: linePrefs.lineOn === true,
-      key: (linePrefs.lineKey ?? "l").toLowerCase(),
       style: (LINE_STYLES.some(([k]) => k === linePrefs.lineStyle) ? linePrefs.lineStyle : "multi") as LineStyle,
     };
-    const lineKey = () => lineState.key;
     const toggleRacingLine = () => {
       const on = !lineState.on;
       lineState.on = on;
@@ -933,7 +1008,7 @@ export default function TrackDriveSim({
 
     const audio = createCarAudio();
     audioRef.current = audio;
-    audio?.setEnabled(settingsRef.current.soundOn);
+    audio?.setVolume(settingsRef.current.soundOn ? settingsRef.current.volume : 0);
 
     // Simulation state.
     let car: CarState = createCarState(track.start.x, track.start.y, track.start.heading);
@@ -948,24 +1023,70 @@ export default function TrackDriveSim({
     // Timed races (minutes > 0): when the time is up, the next crossing finishes.
     // Watching: someone else's race (an event heat you're not in).
     // rolling: a qualifying-style start (see startSpots.ts): we leave the queue
-    // at releaseAt and our clock runs from ownStart, our first crossing.
+    // when called, at releaseAt, and our clock runs from then (ownStart).
     // ahead: a finals grid past the line, so the clock runs from the start
     // signal and the first crossing completes lap 1.
     const race = {
       active: false, startAt: 0, laps: 0, minutes: 0, lastCross: -1, finished: false, go: false, watching: false, timeUp: false,
       rolling: false, releaseAt: 0, ownStart: -1, ahead: false,
+      logged: false, // the lap log's session is this race
     };
-    // Seconds on this car's race clock: from the start signal or, in a rolling start, from its own first crossing.
+    // Seconds on this car's race clock: from the start signal or, in a heat, from when it was called.
     const raceClock = () => (performance.now() - (race.rolling ? race.ownStart : race.startAt)) / 1000;
     // Timed practice (single player): countdown, then the time; the crossing after the time is up ends it.
     const practice = { active: false, startAt: 0, minutes: timedMinutes ?? 0, go: false, timeUp: false, finished: false, lapTimes: [] as number[] };
+    // A race against the computer: you are car 1, its cars 2 on. Times on its
+    // clock are simTime's, from the start signal (goAt); it stops while a window is open.
+    const versus = {
+      active: false,
+      no: 0,
+      /** The countdown's zero, and the start signal a little after (performance.now() times). */
+      countTo: 0,
+      startAt: 0,
+      go: false,
+      goAt: 0,
+      ahead: [] as boolean[], // who starts past the line (us last)
+      finished: false,
+      cross: -1,
+      best: null as number | null, // your best lap in it, once it's over
+      lapTimes: [] as number[],
+      order: [] as number[], // the finishing order
+    };
+    let opponents: AiDriver[] = [];
+    // The ghost: your best lap on this layout in this car class, in practice.
+    const ghost = new Ghost();
+    const ghostLayout = layoutKey([
+      pieces.map((p) => [p.type, p.length, p.x, p.y, p.rotation]),
+      trackLength,
+      trackWidth,
+      track.startLine && [track.startLine.a, track.startLine.b, track.startLine.dir],
+    ]);
+    const ghostState = {
+      on: linePrefs.ghost !== false,
+      openFor: "", // the car class it's open for
+      model: null as ReturnType<typeof buildCarModel> | null,
+      checked: 0, // when its parts were last made see-through (they load one by one)
+    };
+    const ghostRuns = () => ghostState.on && !!track.startLine && !versus.active && !onlineRef.current;
+    // Which class this lap was driven in ("" if it changed on the way, or the
+    // lap started from a grid past the line, so isn't a whole one).
+    let lapClass = "";
+    // For the boards: when the driving started, and the time at our last lap.
+    let openedAt = performance.now();
+    let soloCross = -1;
+    let soloClock = 0;
+    // Online, between an event's races: we're not in the next one, so our car is off the track.
+    let sidelined = false;
+    const voice = createRaceVoice(linePrefs.voice ?? "");
+    const announcer = new Announcer();
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
     const showToast = (message: string) => {
       setToast(message);
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => setToast(""), 1600);
+      toastTimer = setTimeout(() => setToast(""), Math.max(1600, message.length * 60));
     };
+    toastRef.current = showToast;
 
     const resetCar = () => {
       car = createCarState(track.start.x, track.start.y, track.start.heading);
@@ -975,9 +1096,13 @@ export default function TrackDriveSim({
     };
     resetRef.current = () => {
       // In a race, a reset puts the car back where it is (a marshal), not on the grid.
-      if (race.active && race.watching) return;
+      if ((race.active && race.watching) || sidelined) return;
       if (race.active) {
         if (performance.now() >= race.releaseAt) marshal();
+        return;
+      }
+      if (versus.active && !versus.finished) {
+        marshal();
         return;
       }
       resetCar();
@@ -987,10 +1112,11 @@ export default function TrackDriveSim({
     // Recent positions, so the marshal knows which way the car was going.
     const trail: Array<{ t: number; x: number; y: number }> = [];
     const marshal = () => {
-      if (race.active && performance.now() < race.releaseAt) return;
+      if ((race.active && performance.now() < race.releaseAt) || (versus.active && !versus.go) || sidelined) return;
       const past = trail.find((p) => simTime - p.t <= 1.5);
       const travel = past ? { x: car.x - past.x, y: car.y - past.y } : null;
-      const pose = marshalPose(barrierField, car, travel);
+      // Facing the way the track goes, towards the racing line.
+      const pose = racingLine ? marshalToLine(barrierField, car, racingLine.points) : marshalPose(barrierField, car, travel);
       car = createCarState(pose.x, pose.y, pose.heading);
       trail.length = 0;
       // Being put back on the track doesn't count as crossing the line.
@@ -1010,18 +1136,40 @@ export default function TrackDriveSim({
 
     // Input -------------------------------------------------------------
     const keys = new Set<string>();
-    const gameKeys = new Set([
-      "arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", " ", "r", "c", "escape",
-    ]);
+    const bound = loadKeys(linePrefs);
+    const held = (action: KeyAction) => bound[action].some((key) => key !== "" && keys.has(key));
+    const keyNote = (action: KeyAction) => {
+      const key = bound[action].find(Boolean);
+      return key ? `  (${keyLabel(key)})` : "";
+    };
+    /** The menu (Esc or the pause key): in the headset its own, or the page's. */
+    const togglePause = () => {
+      keys.clear();
+      if (renderer.xr.isPresenting) {
+        if (menu.open) closeMenu();
+        else openMenu();
+      } else setPauseOpen((open) => !open && !controllersOpenRef.current);
+    };
+    const run: Partial<Record<KeyAction, () => void>> = {
+      reset: () => resetRef.current(),
+      camera: () => cycleCamera(),
+      marshal: () => marshal(),
+      line: () => toggleRacingLine(),
+      sound: () => setSoundOn((on) => !on),
+      pause: togglePause,
+    };
 
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       // Keep the designer's own shortcuts from firing while driving.
       event.stopPropagation();
       if (controllersOpenRef.current) {
-        if (key === "escape") {
+        const typing = (event.target as Element | null)?.matches?.("input:not([type=range]), select, textarea");
+        if (key === "escape" || (bound.pause.includes(key) && !typing && pauseOpenRef.current)) {
           setControllersOpen(false);
           setSetupOpen(false);
+          setLapTimesOpen(false);
+          setPauseOpen(false);
         }
         return;
       }
@@ -1030,22 +1178,23 @@ export default function TrackDriveSim({
         if (!event.repeat || key.startsWith("arrow")) menuKey(key);
         return;
       }
-      if (key === lineKey() && !gameKeys.has(key)) {
+      if (key === "escape") {
         event.preventDefault();
-        if (!event.repeat) toggleRacingLine();
+        if (!event.repeat) togglePause();
         return;
       }
-      if (!gameKeys.has(key)) return;
+      const action = (Object.keys(bound) as KeyAction[]).find((a) => bound[a].includes(key));
+      // (the browser's own shortcuts are left alone)
+      if (!action || event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
+      // Along the rostrum (held down, it keeps going).
+      if (action === "standLeft" || action === "standRight") {
+        stepAlongRef.current(action === "standLeft" ? -1 : 1);
+        return;
+      }
       if (event.repeat) return;
       keys.add(key);
-      if (key === "r") resetRef.current();
-      if (key === "c") cycleCamera();
-      if (key === " ") marshal();
-      if (key === "escape") {
-        if (renderer.xr.isPresenting) openMenu();
-        else onCloseRef.current();
-      }
+      run[action]?.();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       event.stopPropagation();
@@ -1099,6 +1248,7 @@ export default function TrackDriveSim({
         label: "Car speed",
         value: () => SPEED_CLASSES[settingsRef.current.speedClass].label,
         change: (dir) => {
+          if (versus.active && !versus.finished) return;
           const next = cycle(Object.keys(SPEED_CLASSES) as SpeedClass[], settingsRef.current.speedClass, dir);
           settingsRef.current.speedClass = next;
           setSpeedClass(next);
@@ -1122,24 +1272,67 @@ export default function TrackDriveSim({
         },
       },
       {
+        label: "Volume",
+        value: () => `${Math.round(settingsRef.current.volume * 100)}%`,
+        change: (dir) => {
+          settingsRef.current.volume = Math.min(1, Math.max(0, Math.round(settingsRef.current.volume * 10 + dir) / 10));
+          setVolume(settingsRef.current.volume);
+        },
+      },
+      {
+        label: "Anti-aliasing",
+        value: () => VR_AA_CHOICES.find(([n]) => n === vrPicture.aa)![1],
+        change: (dir) => {
+          vrPicture.aa = cycle(VR_AA_CHOICES.map(([n]) => n), vrPicture.aa, dir);
+          saveSimPrefs({ vrAa: vrPicture.aa });
+        },
+      },
+      {
+        label: "Resolution  (next time in VR)",
+        value: () => `${Math.round(vrPicture.scale * 100)}%`,
+        change: (dir) => {
+          vrPicture.scale = cycle(VR_SCALES, vrPicture.scale, dir);
+          saveSimPrefs({ vrScale: vrPicture.scale });
+        },
+      },
+      {
         label: "Racing line",
         value: () => (lineState.on ? "On" : "Off"),
         change: () => toggleRacingLine(),
       },
       {
-        label: "Marshal car  (Space)",
+        label: "Ghost car",
+        value: () => (ghostState.on ? "On" : "Off"),
+        change: () => {
+          ghostState.on = !ghostState.on;
+          saveSimPrefs({ ghost: ghostState.on });
+        },
+      },
+      {
+        label: `Marshal car${keyNote("marshal")}`,
         run: () => {
           marshal();
           closeMenu();
         },
       },
       {
-        label: "Reset to start  (R)",
+        label: `Reset to start${keyNote("reset")}`,
         run: () => {
           resetRef.current();
           closeMenu();
         },
       },
+      ...(timedMinutes || computerRace
+        ? [
+            {
+              label: computerRace ? "Race again" : "Start again",
+              run: () => {
+                if (!onlineRef.current) practiceRestartRef.current();
+                closeMenu();
+              },
+            },
+          ]
+        : []),
       {
         label: "Setup sheet  (leaves VR)",
         run: () => {
@@ -1164,7 +1357,7 @@ export default function TrackDriveSim({
         },
       },
       {
-        label: "Back to designer",
+        label: closeLabel,
         run: () => {
           closeMenu();
           exitVrSession();
@@ -1244,8 +1437,8 @@ export default function TrackDriveSim({
         return { throttle: 0, brake: 0, steer: 0 };
       }
       // Keyboard (steering ramps in like a servo rather than snapping).
-      const left = keys.has("arrowleft") || keys.has("a");
-      const right = keys.has("arrowright") || keys.has("d");
+      const left = held("left");
+      const right = held("right");
       const target = (right ? 1 : 0) - (left ? 1 : 0);
       const rate = target === 0 ? 7 : 4;
       keyboardSteer += Math.max(-rate * dt, Math.min(rate * dt, target - keyboardSteer));
@@ -1258,8 +1451,8 @@ export default function TrackDriveSim({
       const addBrake = (value: number) => {
         brake = Math.max(brake, value);
       };
-      addThrottle(keys.has("arrowup") || keys.has("w") ? 1 : 0);
-      addBrake(keys.has("arrowdown") || keys.has("s") ? 1 : 0);
+      addThrottle(held("throttle") ? 1 : 0);
+      addBrake(held("brake") ? 1 : 0);
 
       const mergeSteer = (value: number) => {
         if (Math.abs(value) > Math.abs(steer)) steer = value;
@@ -1269,6 +1462,12 @@ export default function TrackDriveSim({
       // These also work while in VR (e.g. a transmitter on a PC streaming
       // to a headset). Ignored while the setup panel is open.
       let usbControllerActive = false;
+      // A gamepad's Start opens and closes the menu.
+      for (const pad of navigator.getGamepads?.() ?? []) {
+        if (pad?.connected && pad.mapping === "standard" && !bindingsRef.current[pad.id] && edge(`pad${pad.index}-start`, !!pad.buttons[9]?.pressed)) {
+          if (pauseOpenRef.current || menu.open || !controllersOpenRef.current) togglePause();
+        }
+      }
       if (!controllersOpenRef.current && typeof navigator.getGamepads === "function") {
         for (const pad of navigator.getGamepads()) {
           if (!pad || !pad.connected) continue;
@@ -1337,12 +1536,41 @@ export default function TrackDriveSim({
 
     // Cameras -----------------------------------------------------------
     const rostrumPlacementData = environment.rostrum;
-    const rostrumEye = new THREE.Vector3(
+    const rostrumMiddle = new THREE.Vector3(
       // Leaning over the rail, so the rail doesn't fill the desktop view.
       rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.45,
       ROSTRUM_HEIGHT + 1.7,
       rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
     );
+    const rostrumEye = rostrumMiddle.clone();
+    // Where along the rostrum you stand: metres to the right of the middle,
+    // and how far there you've got.
+    const stand = { at: 0, now: 0, place: "" };
+    const standLimit = Math.max(0, rostrumPlacementData.span / 2 - STAND_END);
+    const alongRostrum = new THREE.Vector3(-Math.sin(rostrumPlacementData.facing), 0, Math.cos(rostrumPlacementData.facing));
+    const stepAlong = (dir: number) => {
+      if (settingsRef.current.cameraMode === "rostrum") stand.at = THREE.MathUtils.clamp(stand.at + dir * STAND_STEP, -standLimit, standLimit);
+    };
+    stepAlongRef.current = stepAlong;
+    // Your place on the rostrum: the middle, or in a room one of your own,
+    // with everyone side by side in car order. It's given out again when who's
+    // there changes; until then you can move.
+    const updateStand = (dt: number) => {
+      const snap = onlineRef.current?.getSnapshot();
+      const me = onlineRef.current?.selfId ?? "";
+      const racing = !!snap && (snap.phase === "countdown" || snap.phase === "racing") && snap.drivers.includes(me);
+      const ids = !snap ? [] : racing ? snap.drivers : snap.players.map((p) => p.id);
+      const place = `${ids.indexOf(me)} of ${ids.length}`;
+      if (place !== stand.place) {
+        stand.place = place;
+        stand.at = standPlace(ids.indexOf(me), ids.length, standLimit);
+      }
+      const left = stand.at - stand.now;
+      if (left) {
+        stand.now = Math.abs(left) <= dt * 3 ? stand.at : stand.now + Math.sign(left) * dt * 3;
+        rostrumEye.copy(rostrumMiddle).addScaledVector(alongRostrum, stand.now);
+      }
+    };
     const cameraState = {
       initialised: false,
       position: new THREE.Vector3(),
@@ -1386,6 +1614,7 @@ export default function TrackDriveSim({
     const vrOffset = new THREE.Vector3();
 
     const updateCamera = (dt: number) => {
+      updateStand(dt);
       const mode = settingsRef.current.cameraMode;
       const fx = Math.cos(view.heading);
       const fz = Math.sin(view.heading);
@@ -1428,6 +1657,7 @@ export default function TrackDriveSim({
             ROSTRUM_HEIGHT + eyeLift,
             rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * VR_EYE_AHEAD - vrOffset.z
           );
+          rig.position.addScaledVector(alongRostrum, stand.now);
           rig.rotation.set(0, turn, 0);
           // On the rostrum the timing board does the job of the readout.
           vrHud.mesh.visible = false;
@@ -1499,60 +1729,80 @@ export default function TrackDriveSim({
     };
     let previousSide = track.startLine ? lineSide(car.x, car.y) : 0;
 
+    // The laps from here on are logged as a new session: the race, or practice.
+    const beginLaps = () => {
+      const title = onlineRef.current?.getSnapshot().raceTitle;
+      race.logged = race.active;
+      const what = race.active
+        ? `${title || "Race"} · ${race.minutes > 0 ? `${race.minutes} min` : `${race.laps} laps`}`
+        : onlineRef.current
+          ? "Online practice"
+          : practice.active && !practice.finished
+            ? `Timed practice · ${practice.minutes} min`
+            : versus.active && !versus.finished
+              ? `Race · ${computerRace!.laps} laps`
+              : "Open practice";
+      lapLog.begin(what, trackName ?? "");
+    };
+    /** Practice: says the lap just done, if it's wanted (Options, or the Lap times window). */
+    const sayLap = (time: number, isBest: boolean) => {
+      const prefs = loadSimPrefs();
+      const best = prefs.sayBest === true && isBest;
+      if ((prefs.sayLaps === true || best) && settingsRef.current.soundOn) voice.lap(`${best ? "Fastest lap, " : ""}${spokenLap(time)}`);
+    };
+
+    const startLap = () => {
+      lapStart = simTime;
+      lapValid = true;
+      lapClass = settingsRef.current.speedClass;
+      if (ghostState.openFor !== lapClass) {
+        ghost.open(ghostLayout, lapClass);
+        ghostState.openFor = lapClass;
+      }
+      ghost.beginLap();
+    };
     const updateLaps = () => {
       if (!track.startLine) return;
       const side = lineSide(car.x, car.y);
       if (withinLine(car.x, car.y)) {
         if (previousSide < 0 && side >= 0) {
-          if (lapStart === null) {
-            lapStart = simTime;
-            lapValid = true;
-            // A rolling start: this car's run starts now.
-            if (race.active && race.rolling && !race.watching && race.ownStart < 0) race.ownStart = performance.now();
-          } else if (simTime - lapStart > 2) {
+          if (lapStart === null) startLap();
+          else if (simTime - lapStart > 2) {
             const time = simTime - lapStart;
+            const whole = lapValid && lapClass !== "" && !onlineRef.current;
+            if (ghostRuns()) ghost.endLap(time, whole);
+            if (whole) recordsRef.current?.lap(lapClass, time, setupNameRef.current);
+            // (not the slowing-down laps after a race)
+            if (!(race.active && race.finished)) lapLog.add(time, lapValid, SPEED_CLASSES[settingsRef.current.speedClass].label);
             if (lapValid) {
-              laps += 1;
+              if (!versus.finished) laps += 1; // (a race's count stands when it's over)
               lastLap = time;
               const isBest = bestLap === null || time < bestLap;
               if (isBest) bestLap = time;
+              soloCross = (performance.now() - (practice.active ? practice.startAt : openedAt)) / 1000;
               if (practice.active && practice.go && !practice.finished && !race.active) {
                 practice.lapTimes.push(time);
                 const elapsed = (performance.now() - practice.startAt) / 1000;
                 if (elapsed >= practice.minutes * 60) {
                   practice.finished = true;
                   setPracticeResult({ laps, total: elapsed, best: bestLap, lapTimes: [...practice.lapTimes] });
-                  setPracticeText("");
-                  showToast(`Finished! ${laps} lap${laps === 1 ? "" : "s"} in ${formatTime(elapsed)}`);
-                } else {
-                  showToast(isBest ? `Lap ${laps} · best ${formatTime(time)}` : `Lap ${laps} · ${formatTime(time)}`);
+                  beginLaps();
                 }
-              } else if (race.active && !race.finished && race.minutes > 0) {
-                race.lastCross = raceClock();
-                if (race.lastCross >= race.minutes * 60) {
-                  race.finished = true;
-                  onlineRef.current?.finish(race.lastCross, laps);
-                  showToast(`Finished! ${laps} lap${laps === 1 ? "" : "s"} in ${formatTime(race.lastCross)}`);
-                } else {
-                  showToast(`Lap ${laps} · ${formatTime(time)}`);
-                }
+              } else if (versus.active && !versus.finished) {
+                versus.lapTimes.push(time);
+                versus.cross = simTime - versus.goAt;
+                if (laps >= computerRace!.laps) finishVersus();
               } else if (race.active && !race.finished) {
                 race.lastCross = raceClock();
-                if (laps >= race.laps) {
+                if (race.minutes > 0 ? race.lastCross >= race.minutes * 60 : laps >= race.laps) {
                   race.finished = true;
-                  onlineRef.current?.finish(race.lastCross);
-                  showToast(`Finished! ${formatTime(race.lastCross)}`);
-                } else {
-                  showToast(`${race.laps - laps === 1 ? "Last lap" : `${race.laps - laps} to go`} · ${formatTime(time)}`);
+                  if (race.minutes > 0) onlineRef.current?.finish(race.lastCross, laps);
+                  else onlineRef.current?.finish(race.lastCross);
                 }
-              } else {
-                showToast(isBest ? `Best lap ${formatTime(time)}` : `Lap ${formatTime(time)}`);
               }
-            } else {
-              showToast("Lap not counted");
+              if (!race.active && (!versus.active || versus.finished)) sayLap(time, isBest);
             }
-            lapStart = simTime;
-            lapValid = true;
+            startLap();
           }
         } else if (previousSide >= 0 && side < 0 && lapStart !== null) {
           lapValid = false;
@@ -1629,6 +1879,131 @@ export default function TrackDriveSim({
       }
     };
 
+    // The computer's cars --------------------------------------------------
+    type ComputerCar = { model: ReturnType<typeof buildCarModel>; tag: ReturnType<typeof makeNameTag>; from: ReturnType<typeof viewPose> };
+    const computerCars: ComputerCar[] = [];
+    const stepOpponents = (last: boolean) => {
+      opponents.forEach((d, i) => {
+        // (drawn between where it was before the frame's last step and where that takes it)
+        if (last) computerCars[i].from = viewPose(d.car);
+        if (d.step(PHYSICS_DT, settingsRef.current.speedClass, track, derivedRef.current)) {
+          d.previousSide = lineSide(d.car.x, d.car.y);
+          return;
+        }
+        const side = lineSide(d.car.x, d.car.y);
+        if (!d.finished && d.previousSide < 0 && side >= 0 && withinLine(d.car.x, d.car.y)) {
+          if (d.lapStart === null) d.lapStart = simTime;
+          else if (simTime - d.lapStart > 2) {
+            const time = simTime - d.lapStart;
+            d.laps += 1;
+            d.best = Math.min(d.best ?? Infinity, time);
+            d.lapStart = simTime;
+            d.cross = simTime - versus.goAt;
+            d.finished = d.laps >= computerRace!.laps;
+          }
+        }
+        d.previousSide = side;
+      });
+      opponents.forEach((d, i) => {
+        collideCars(car, d.car);
+        for (let k = i + 1; k < opponents.length; k += 1) collideCars(d.car, opponents[k].car);
+      });
+    };
+    const drawGhost = () => {
+      const pose = ghostRuns() && lapStart !== null && ghostState.openFor === settingsRef.current.speedClass ? ghost.poseAt(simTime - lapStart) : null;
+      if (pose && !ghostState.model) {
+        ghostState.model = buildCarModel(renderer, "silver");
+        scene.add(ghostState.model.root);
+      }
+      const model = ghostState.model;
+      if (!model) return;
+      model.root.visible = !!pose;
+      if (!pose) return;
+      if (simTime - ghostState.checked > 0.2 || ghostState.checked === 0) {
+        ghostState.checked = simTime;
+        model.root.traverse((part) => {
+          const mesh = part as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = false;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            if (m.userData.ghost) continue;
+            m.userData.ghost = true;
+            m.transparent = true;
+            m.opacity *= 0.4;
+            m.needsUpdate = true;
+          }
+        });
+      }
+      model.root.position.set(pose.x, 0, pose.y);
+      model.root.rotation.set(0, -pose.heading, 0);
+      poseWheels(model, pose.steer, 0);
+    };
+    const opponentQuat = new THREE.Quaternion();
+    const drawOpponents = (alpha: number) => {
+      opponents.forEach((d, i) => {
+        const { model, from } = computerCars[i];
+        const to = viewPose(d.car);
+        opponentQuat.set(...to.quat);
+        // (back on the line: straight there)
+        if (Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) > 0.1) {
+          model.root.position.set(to.x, to.y, to.z);
+          model.root.quaternion.copy(opponentQuat);
+        } else {
+          model.root.position.set(from.x + (to.x - from.x) * alpha, from.y + (to.y - from.y) * alpha, from.z + (to.z - from.z) * alpha);
+          model.root.quaternion.set(...from.quat).slerp(opponentQuat, alpha);
+        }
+        poseWheels(model, d.car.steer, d.car.wheelSpin);
+        model.setTravel(d.car.travel);
+      });
+    };
+    /** How far round a car is: laps, plus the way round this one (on the grid behind the line, just short of it). */
+    const progress = (c: CarState, done: number, started: boolean, around = -1) => {
+      const n = racingLine!.points.length;
+      const part = nearestOnLine(racingLine!, c.x, c.y, around) / n;
+      return done + (!started && part > 0.5 ? part - 1 : part);
+    };
+    /** You and the computer's cars, in race order. */
+    const versusCars = () => {
+      const you = { id: "1", car: 1, name: "You", you: true, laps, cross: versus.cross, best: versus.finished ? versus.best : bestLap, finished: versus.finished };
+      const cars = [
+        { ...you, at: versus.finished ? 1e6 - versus.cross : progress(car, laps, lapStart !== null) },
+        ...opponents.map((d, i) => ({
+          id: String(i + 2),
+          car: i + 2,
+          name: d.name,
+          you: false,
+          laps: d.laps,
+          cross: d.cross,
+          best: d.best,
+          finished: d.finished,
+          at: d.finished ? 1e6 - d.cross : progress(d.car, d.laps, d.lapStart !== null, d.index),
+        })),
+      ];
+      return cars.sort((a, b) => b.at - a.at);
+    };
+    const finishVersus = () => {
+      versus.finished = true;
+      versus.best = bestLap;
+      const rows = versusCars().map((c) => ({ ...c, time: c.finished ? c.cross : 0 }));
+      versus.order = rows.filter((r) => r.laps > 0).map((r) => r.car);
+      setRacingComputer(false);
+      setRaceResult({ rows, best: bestLap, lapTimes: [...versus.lapTimes] });
+      lapLog.finish(rows.map((r) => ({ name: r.name, laps: r.laps, time: r.time, best: r.best ?? 0, you: r.you })));
+      beginLaps();
+    };
+    const endVersus = () => {
+      versus.active = false;
+      versus.finished = false;
+      opponents = [];
+      for (const { model, tag } of computerCars.splice(0)) {
+        scene.remove(model.root);
+        model.dispose();
+        tag.dispose();
+      }
+      setRacingComputer(false);
+      setRaceResult(null);
+    };
+
     // Grid slots behind the start line: two staggered columns.
     const gridPose = (slot: number) => {
       const heading = track.start.heading;
@@ -1684,7 +2059,6 @@ export default function TrackDriveSim({
         const room = onlineRef.current;
         const rolling = !!room?.rolling && !!track.startLine;
         practice.active = false;
-        setPracticeText("");
         race.minutes = raceMinutes;
         race.timeUp = false;
         race.watching = slot < 0;
@@ -1722,21 +2096,25 @@ export default function TrackDriveSim({
         race.go = false;
         race.rolling = rolling;
         race.releaseAt = startAtLocal + (rolling ? slot * RELEASE_MS : 0);
-        race.ownStart = -1;
+        race.ownStart = race.releaseAt;
         race.ahead = spots.ahead(slot);
+        beginLaps();
         cameraState.initialised = false;
         keys.clear();
         setOnlineOpen(false);
         closeMenu();
       },
       lobby: () => {
+        if (race.active && race.watching) resetCar();
         race.active = false;
         race.watching = false;
-        setCountdown("");
+        voice.quiet();
+        if (race.logged) beginLaps();
       },
     };
 
-    // Timed practice: on the grid, a 4-second countdown, then the clock runs.
+    // Timed practice: held on the grid for 30 seconds, then the clock runs.
+    let practiceNo = 0;
     const startPractice = () => {
       if (!practice.minutes || !track.startLine) return;
       const pose = gridPose(0);
@@ -1747,23 +2125,235 @@ export default function TrackDriveSim({
       lapValid = true;
       lastLap = null;
       bestLap = null;
+      soloCross = -1;
+      practiceNo += 1;
       previousSide = lineSide(car.x, car.y);
-      Object.assign(practice, { active: true, startAt: performance.now() + 4000, go: false, timeUp: false, finished: false, lapTimes: [] });
+      Object.assign(practice, { active: true, startAt: performance.now() + PRACTICE_HOLD_MS, go: false, timeUp: false, finished: false, lapTimes: [] });
       cameraState.initialised = false;
       keys.clear();
       setPracticeResult(null);
+      beginLaps();
     };
-    practiceRestartRef.current = startPractice;
-    startPractice();
+    // A race against the computer: held on the grid for 30 seconds and then a
+    // final's random pause, the player at the back.
+    const startVersus = () => {
+      if (!computerRace) return;
+      if (!racingLine) {
+        showToast(track.startLine ? "The computer's cars can't find their way round this track: open practice instead" : "No race: this track has no start line");
+        return;
+      }
+      const count = Math.min(MOST_OPPONENTS, Math.max(1, computerRace.opponents));
+      const spots = startSpots(count + 1, false);
+      opponents = createOpponents(racingLine, computerRace.skill, settingsRef.current.speedClass, derivedRef.current, spots.poses.slice(0, count));
+      opponents.forEach((d, i) => {
+        d.previousSide = lineSide(d.car.x, d.car.y);
+        if (!computerCars[i]) {
+          const model = buildCarModel(renderer, d.livery);
+          const tag = makeNameTag(d.name);
+          model.root.add(tag.sprite);
+          scene.add(model.root);
+          computerCars[i] = { model, tag, from: viewPose(d.car) };
+        }
+        computerCars[i].from = viewPose(d.car);
+      });
+      const pose = spots.poses[count];
+      car = createCarState(pose.x, pose.y, pose.heading);
+      trail.length = 0;
+      laps = 0;
+      lapStart = null;
+      lapValid = true;
+      lastLap = null;
+      bestLap = null;
+      previousSide = lineSide(car.x, car.y);
+      practiceNo += 1;
+      const countTo = performance.now() + PRACTICE_HOLD_MS;
+      const [least, most] = FINAL_PAUSE_MS;
+      Object.assign(versus, {
+        active: true,
+        no: practiceNo,
+        countTo,
+        startAt: countTo - FINAL_BEEPS_END_MS + least + Math.random() * (most - least),
+        go: false,
+        ahead: spots.poses.map((_, slot) => spots.ahead(slot)),
+        finished: false,
+        cross: -1,
+        lapTimes: [],
+        order: [],
+      });
+      cameraState.initialised = false;
+      keys.clear();
+      setRacingComputer(true);
+      setRaceResult(null);
+      beginLaps();
+    };
+    practiceRestartRef.current = computerRace ? startVersus : startPractice;
+    beginLaps();
+    practiceRestartRef.current();
+    let wasOnline = false;
+
+    const clockText = (seconds: number) => {
+      const s = Math.max(0, Math.ceil(seconds));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+    /** "starts in 0:12", then (a final's random pause) "stand by". */
+    const untilStart = (online: OnlineRace, at: number) =>
+      at < online.countTo ? `starts in ${clockText((online.countTo - at) / 1000)}` : "· stand by";
+
+    /** m:ss for a clock going up. */
+    const elapsedText = (seconds: number) => {
+      const s = Math.max(0, Math.floor(seconds));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+    const leftText = (seconds: number) => (seconds > 0 ? `${clockText(seconds)} left` : "Finish this lap");
+
+    // What the page's display shows (RaceHud.tsx).
+    const hudState = (at: number): HudState => {
+      const online = onlineRef.current;
+      const out: HudState = {
+        what: "Open practice",
+        time: "",
+        note: "",
+        driving: true,
+        laps,
+        total: null,
+        lap: formatTime(lapStart === null ? null : simTime - lapStart),
+        last: formatTime(lastLap),
+        best: formatTime(bestLap),
+        valid: lapValid,
+        speedKmh: Math.abs(car.forwardSpeed) * 3.6,
+        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label,
+        places: [],
+      };
+      if (!online && versus.active) {
+        out.total = computerRace!.laps;
+        out.what = `Race · ${computerRace!.laps} laps`;
+        if (!versus.go) {
+          out.time = clockText((versus.countTo - at) / 1000);
+          out.note = at < versus.countTo ? "to the start" : "Stand by";
+        } else {
+          out.time = elapsedText(versus.finished ? versus.cross : simTime - versus.goAt);
+          if (versus.finished) out.note = "Finished";
+        }
+        out.places = versusCars();
+        return out;
+      }
+      if (!online) {
+        const since = (at - (practice.active ? practice.startAt : openedAt)) / 1000;
+        out.time = since < 0 ? clockText(-since) : elapsedText(practice.finished ? soloClock : since);
+        if (practice.active) {
+          out.what = `Timed practice · ${practice.minutes} min`;
+          out.note = since < 0 ? "to the start" : practice.finished ? "Finished" : leftText(practice.minutes * 60 - since);
+        }
+        return out;
+      }
+      const snap = online.getSnapshot();
+      if (race.active) {
+        out.driving = !race.watching;
+        out.total = race.minutes > 0 ? null : race.laps;
+        out.what = `${snap.raceTitle || "Race"} · ${race.minutes > 0 ? `${race.minutes} min` : `${race.laps} laps`}`;
+        if (at < race.startAt) {
+          out.time = clockText((online.countTo - at) / 1000);
+          out.note = at < online.countTo ? "to the start" : "Stand by";
+        } else {
+          const clock = race.watching ? (at - race.startAt) / 1000 : Math.max(0, raceClock());
+          out.time = elapsedText(clock);
+          if (race.finished) out.note = "Finished";
+          else if (race.rolling && !race.watching && at < race.releaseAt) out.note = "Wait to be called";
+          else if (race.minutes > 0) out.note = leftText(race.minutes * 60 - clock);
+        }
+        if (race.watching) out.note = `Watching${out.note ? ` · ${out.note}` : ""}`;
+      } else {
+        out.driving = !sidelined;
+        const due = online.nextDue();
+        const left = online.nextLeft();
+        out.what = `Room ${snap.code}`;
+        out.note = sidelined ? "Watching" : "Practice";
+        if (due && left !== null) {
+          out.what = `Next: ${raceTitle(due)}`;
+          out.time = clockText(left);
+          if (snap.nextHeld >= 0) out.note += " · on hold";
+        }
+      }
+      if (snap.phase !== "lobby")
+        out.places = snap.standings.map((r) => ({ id: r.id, car: online.carNumber(r.id), name: r.name, laps: r.laps, finished: r.finished, you: r.self }));
+      return out;
+    };
+
+    // Race control's voice and beeps: an online event's races, and timed practice.
+    const announce = (at: number) => {
+      const online = onlineRef.current;
+      let now: Announcement | null = null;
+      if (online) now = online.announcement();
+      else if (versus.active) {
+        const id = `solo${versus.no}`;
+        now = {
+          id,
+          name: "the race",
+          kind: "final",
+          gap: PRACTICE_HOLD_MS / 1000,
+          left: versus.go ? null : (versus.countTo - at) / 1000,
+          since: versus.go ? simTime - versus.goAt : null,
+          minutes: 0,
+          order: [],
+          standings: [],
+          finished: opponents.flatMap((d, i) => (d.finished ? [i + 2] : [])),
+          over: versus.finished ? { id, order: versus.order } : null,
+        };
+      } else if (practice.active) {
+        const since = (at - practice.startAt) / 1000;
+        now = {
+          id: `solo${practiceNo}`,
+          name: "timed practice",
+          kind: "solo",
+          gap: PRACTICE_HOLD_MS / 1000,
+          left: since < 0 ? -since : null,
+          since: since < 0 || practice.finished ? null : since,
+          minutes: practice.minutes,
+          order: [1],
+          standings: [1],
+          finished: [],
+          over: null,
+        };
+      }
+      if (now) voice.play(announcer.tick(now), settingsRef.current.soundOn);
+    };
+
+    // What the boards show when driving alone: we're car 1.
+    const soloBoard = (at: number): BoardState => {
+      if (versus.active) {
+        const cars = versusCars();
+        return {
+          timer: versus.finished ? versus.cross : versus.go ? simTime - versus.goAt : Math.max(0, Math.ceil((versus.countTo - at) / 1000)),
+          number: 0,
+          round: 0,
+          laps: Math.max(...cars.map((c) => c.laps)),
+          title: trackName?.trim() ?? "",
+          caption: `Race · ${computerRace!.laps} laps`,
+          rows: boardRows(cars.map((c) => ({ ...c, best: c.best ?? -1 })), 0),
+        };
+      }
+      const since = (at - (practice.active ? practice.startAt : openedAt)) / 1000;
+      if (!practice.finished) soloClock = since < 0 ? Math.ceil(-since) : since;
+      return {
+        timer: soloClock,
+        number: 0,
+        round: 0,
+        laps,
+        title: trackName?.trim() ?? "",
+        caption: practice.active ? `Timed practice · ${practice.minutes} min` : "Open practice",
+        rows: boardRows([{ id: "1", car: 1, name: "You", laps, cross: laps > 0 ? soloCross : -1, best: bestLap ?? -1 }], practice.active ? practice.minutes * 60 : 0),
+      };
+    };
 
     // Development-only hook for inspecting the scene from the browser console.
     const debug = { freeCamera: false };
     if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, board, attachOnline: startOnline };
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, boards, versus, ghost, ghostState, lapClass: () => lapClass, getOpponents: () => opponents, attachOnline: startOnline };
     }
 
     // Main loop ---------------------------------------------------------
     let lastTime: number | null = null;
+    let lastWall = 0;
     let hudTimer = 0;
     let vrHudTimer = 0;
     let lastThrottle = 0;
@@ -1773,12 +2363,20 @@ export default function TrackDriveSim({
     let reportedError = false;
     const frame = (time: number) => {
       const now = time / 1000;
+      // (the 30 seconds count from when the sim is first seen)
+      if (lastTime === null && practice.active) practice.startAt = performance.now() + PRACTICE_HOLD_MS;
+      if (lastTime === null && versus.active) {
+        const late = performance.now() + PRACTICE_HOLD_MS - versus.countTo;
+        versus.countTo += late;
+        versus.startAt += late;
+      }
       const dt = lastTime === null ? 1 / 60 : Math.min(0.05, Math.max(0, now - lastTime));
       lastTime = now;
 
       if (renderer.xr.isPresenting !== wasPresenting) {
         wasPresenting = renderer.xr.isPresenting;
         if (wasPresenting) watchVrHome();
+        else vrAntialias.free();
         cameraState.initialised = false;
         // VR renders everything twice at a high frame rate: use a lighter shadow map.
         const size = wasPresenting || lowPower ? 2048 : 4096;
@@ -1794,29 +2392,73 @@ export default function TrackDriveSim({
       const online = onlineRef.current;
       if (race.active) {
         const phase = online?.getSnapshot().phase;
-        if (phase !== "countdown" && phase !== "racing") race.active = false;
+        if (phase !== "countdown" && phase !== "racing") {
+          race.active = false;
+          if (race.watching) resetCar(); // (it was on the leader)
+          else if (phase === "results")
+            lapLog.finish((online?.getSnapshot().standings ?? []).map((r) => ({ name: r.name, laps: r.laps, time: r.time ?? 0, best: Math.max(0, r.best), you: r.self })));
+          if (race.logged) beginLaps();
+        }
+      }
+      if (!!online !== wasOnline) {
+        wasOnline = !!online;
+        if (online && versus.active) endVersus(); // a room is everyone's: the computer's cars go
+        if (!race.active) beginLaps();
+      }
+      const outNow = !!online && !race.active && !online.canDrive();
+      if (outNow !== sidelined) {
+        sidelined = outNow;
+        if (!sidelined && !race.active) resetCar(); // on the track again
+        cameraState.initialised = false;
+      }
+      // On your own, everything waits while a window or the VR menu is open (or
+      // the page is hidden, when nothing is drawn): the clocks move on with it.
+      const away = wallNow - (lastWall || wallNow);
+      const paused = !online && (menu.open || (controllersOpenRef.current && !renderer.xr.isPresenting));
+      if (paused || (!online && away > 1000)) {
+        versus.countTo += away;
+        versus.startAt += away;
+        practice.startAt += away;
+        openedAt += away;
+      }
+      lastWall = wallNow;
+      if (versus.active && !versus.go && wallNow >= versus.startAt) {
+        versus.go = true;
+        versus.goAt = simTime;
+        // From a grid past the line the clock runs from the start signal.
+        opponents.forEach((d, i) => {
+          if (versus.ahead[i]) d.lapStart = simTime;
+        });
+        if (versus.ahead[opponents.length]) {
+          lapStart = simTime;
+          lapClass = "";
+        }
       }
       // Held on the grid until the lights go out (a race, or timed practice).
       const holding =
         (race.active && (wallNow < race.startAt || (race.rolling && !race.watching && wallNow < race.releaseAt))) ||
+        (versus.active && !versus.go) ||
         (practice.active && !race.active && wallNow < practice.startAt);
       if (practice.active && !practice.go && wallNow >= practice.startAt) practice.go = true;
       if (practice.active && practice.go && !practice.timeUp && wallNow - practice.startAt >= practice.minutes * 60000) {
         practice.timeUp = true;
-        showToast("Time's up: finish this lap");
       }
       if (race.active && wallNow >= race.startAt && !race.go) {
         race.go = true;
         online?.markRacing();
         // From a grid past the line the clock runs from the start signal.
-        if (race.ahead && !race.watching) lapStart = simTime;
+        if (race.ahead && !race.watching) {
+          lapStart = simTime;
+          lapClass = "";
+        }
       }
       const runFrom = race.rolling ? race.ownStart : race.startAt;
       if (race.active && race.minutes > 0 && !race.timeUp && runFrom >= 0 && wallNow - runFrom >= race.minutes * 60000) {
         race.timeUp = true;
-        if (!race.watching) showToast("Time's up: finish this lap");
       }
-      const watching = race.active && race.watching;
+      voice.setVolume(settingsRef.current.volume);
+      if (!paused || versus.finished) announce(wallNow);
+      const watching = (race.active && race.watching) || sidelined;
       if (watching && online) {
         // Our (hidden, parked) car sits on the leader, so the cameras follow them.
         const cars = online.remoteCars(wallNow);
@@ -1840,17 +2482,22 @@ export default function TrackDriveSim({
       const speedClassNow = settingsRef.current.speedClass;
 
       car.impact = 0;
-      if (!watching) accumulator += dt;
+      if (!watching && !paused) accumulator += dt;
       while (accumulator >= PHYSICS_DT) {
         previous.x = car.x;
         previous.y = car.y;
         previous.heading = car.heading;
         previousView = viewPose(car);
         stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current, track.bumps);
-        if (updateTipped(car, PHYSICS_DT)) showToast("Marshal");
+        if (updateTipped(car, PHYSICS_DT)) marshal();
         for (const other of remoteStates) collideCars(car, other, false);
+        if (versus.active && versus.go) stepOpponents(accumulator < 2 * PHYSICS_DT);
         simTime += PHYSICS_DT;
         updateLaps();
+        if (lapStart !== null) {
+          if (lapClass !== speedClassNow) lapClass = "";
+          else if (ghostRuns()) ghost.record(simTime - lapStart, car);
+        }
         accumulator -= PHYSICS_DT;
       }
       const lastTrail = trail[trail.length - 1];
@@ -1903,11 +2550,13 @@ export default function TrackDriveSim({
       }
       tmpWheelYaw.value = car.steer;
       poseWheels(carModel, car.steer, car.wheelSpin);
+      drawOpponents(alpha);
+      drawGhost();
       carModel.setTravel(car.travel);
 
       if (!debug.freeCamera) updateCamera(dt);
 
-      audio?.update(car.forwardSpeed, SPEED_CLASSES[speedClassNow].maxSpeed, lastThrottle, car.slip, car.impact);
+      audio?.update(paused ? 0 : car.forwardSpeed, SPEED_CLASSES[speedClassNow].maxSpeed, paused ? 0 : lastThrottle, paused ? 0 : car.slip, car.impact);
 
       hudTimer += dt;
       if (hudTimer > 0.1) {
@@ -1919,45 +2568,9 @@ export default function TrackDriveSim({
               )
             : undefined;
         setUnconfiguredPad(unknownPad ? unknownPad.id : "");
-        if (race.active) {
-          const remaining = race.startAt - wallNow;
-          const toRelease = race.releaseAt - wallNow;
-          setCountdown(
-            remaining > 0
-              ? String(Math.ceil(remaining / 1000))
-              : race.rolling && !race.watching && toRelease > 0
-                ? "Wait to be called"
-                : toRelease > -1200
-                  ? "GO!"
-                  : ""
-          );
-        } else if (practice.active && !practice.finished) {
-          const remaining = practice.startAt - wallNow;
-          setCountdown(remaining > 0 ? String(Math.ceil(remaining / 1000)) : remaining > -1200 ? "GO!" : "");
-          const left = Math.ceil(practice.minutes * 60 - Math.max(0, wallNow - practice.startAt) / 1000);
-          setPracticeText(
-            left > 0
-              ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left · ${laps} lap${laps === 1 ? "" : "s"}`
-              : `Finish this lap · ${laps} lap${laps === 1 ? "" : "s"}`
-          );
-        } else {
-          setCountdown("");
-        }
-        board.update({
-          laps,
-          lastLap,
-          bestLap,
-          currentLap: lapStart === null ? null : simTime - lapStart,
-          speedKmh: Math.abs(car.forwardSpeed) * 3.6,
-        });
-        setHud({
-          speedKmh: Math.abs(car.forwardSpeed) * 3.6,
-          currentLap: lapStart === null ? null : simTime - lapStart,
-          lastLap,
-          bestLap,
-          laps,
-          lapValid,
-        });
+        const state = online ? online.boardState() : soloBoard(wallNow);
+        for (const board of boards) board.update(state);
+        setHud(hudState(wallNow));
       }
 
       if (renderer.xr.isPresenting) {
@@ -1971,16 +2584,23 @@ export default function TrackDriveSim({
               : "No start line – draw one in the designer",
             practice.active && !practice.finished && !race.active
               ? `Timed practice  ${(() => {
-                  const left = practice.minutes * 60 - Math.max(0, wallNow - practice.startAt) / 1000;
+                  if (wallNow < practice.startAt) return `starts in ${clockText((practice.startAt - wallNow) / 1000)}`;
+                  const left = practice.minutes * 60 - (wallNow - practice.startAt) / 1000;
                   return left > 0 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left` : "finish this lap";
                 })()}   ${laps} laps`
+              : versus.active
+              ? (() => {
+                  if (!versus.go) return wallNow < versus.countTo ? `Race starts in ${clockText((versus.countTo - wallNow) / 1000)}` : "Race · stand by";
+                  const position = versusCars().findIndex((c) => c.you) + 1;
+                  return `${versus.finished ? "Finished " : ""}P${position} of ${opponents.length + 1}${versus.finished ? "" : `   Lap ${laps + 1}/${computerRace!.laps}`}`;
+                })()
               : race.active && online
               ? (() => {
                   if (race.watching) return `Watching ${online.getSnapshot().raceTitle || "the race"}`;
-                  if (wallNow < race.startAt) return `Race starts in ${Math.ceil((race.startAt - wallNow) / 1000)}`;
+                  if (wallNow < race.startAt) return `${online.getSnapshot().raceTitle || "Race"} ${untilStart(online, wallNow)}`;
                   const standings = online.getSnapshot().standings;
                   const position = standings.findIndex((row) => row.self) + 1;
-                  if (race.rolling && race.ownStart < 0) return wallNow < race.releaseAt ? "Wait to be called" : "Go! Your run starts at the line";
+                  if (race.rolling && wallNow < race.releaseAt) return "Wait to be called";
                   if (race.minutes > 0 && !race.finished) {
                     const left = race.minutes * 60 - raceClock();
                     return `P${position} of ${standings.length}   ${laps} laps   ${left > 0 ? `${Math.floor(left / 60)}:${String(Math.ceil(left) % 60).padStart(2, "0")} left` : "finish this lap"}`;
@@ -1989,6 +2609,8 @@ export default function TrackDriveSim({
                     ? `Finished P${position} of ${standings.length}`
                     : `P${position} of ${standings.length}   Lap ${Math.min(laps + 1, race.laps)}/${race.laps}`;
                 })()
+              : online && online.nextDue() && online.nextLeft() !== null
+              ? `${raceTitle(online.nextDue()!)} in ${clockText(online.nextLeft() ?? 0)} · ${sidelined ? "watching" : "practice"}`
               : track.startLine
                 ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}`
                 : "A: reset  B: camera",
@@ -2000,7 +2622,8 @@ export default function TrackDriveSim({
       updateRacingLine();
       // Seen from the top, the roof would be in the way.
       environment.roof.visible = settingsRef.current.inVr || settingsRef.current.cameraMode !== "top";
-      renderer.render(scene, camera);
+      if (renderer.xr.isPresenting) vrAntialias.render(scene, camera, vrPicture.aa);
+      else renderer.render(scene, camera);
     };
     // An error must never stop the render loop: in VR that would freeze the
     // headset and the page. Report it once and keep going.
@@ -2043,8 +2666,11 @@ export default function TrackDriveSim({
       envTarget.dispose();
       carModel.dispose();
       for (const id of [...remotes.keys()]) disposeRemote(id);
+      endVersus();
+      ghostState.model?.dispose();
       raceHooksRef.current = { start: () => undefined, lobby: () => undefined };
       liveryRef.current = () => undefined;
+      vrAntialias.dispose();
       vrHud.dispose();
       vrMenu.dispose();
       if (lineState.mesh) {
@@ -2052,7 +2678,10 @@ export default function TrackDriveSim({
         (lineState.mesh.material as THREE.Material).dispose();
       }
       simClosed = true;
-      board.dispose();
+      boards.forEach((board) => board.dispose());
+      bracketShape.dispose();
+      bracketSteel.dispose();
+      voice.dispose();
       (groundOcclusion?.userData as { target?: THREE.WebGLRenderTarget } | undefined)?.target?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -2077,6 +2706,7 @@ export default function TrackDriveSim({
         setInVr(false);
         settingsRef.current.inVr = false;
       });
+      renderer.xr.setFramebufferScaleFactor(vrScale(loadSimPrefs()));
       await setSessionWithBaseLayer(renderer, session);
       settingsRef.current.inVr = true;
       setInVr(true);
@@ -2109,40 +2739,40 @@ export default function TrackDriveSim({
     void rendererRef.current?.xr.getSession()?.end().catch(() => undefined);
   }
 
+  const driveKeys = loadKeys();
+  const kbd = (...actions: KeyAction[]) => {
+    const names = actions.flatMap((action) => driveKeys[action].filter(Boolean));
+    return names.map((key, i) => (
+      <span key={key}>
+        {i > 0 && "/"}
+        <kbd>{keyLabel(key)}</kbd>
+      </span>
+    ));
+  };
   const cameraList = inVr ? VR_CAMERAS : DESKTOP_CAMERAS;
 
   return (
     <div className={styles.overlay} role="dialog" aria-label="Drive track simulator">
       <div ref={viewportRef} className={styles.viewport} />
 
-      <div className={styles.topBar}>
-        <div className={styles.panel}>
-          <p className={styles.trackName}>{trackName?.trim() || "Untitled track"}</p>
-          <div className={styles.speed}>
-            {hud.speedKmh.toFixed(0)}
-            <small>km/h</small>
-          </div>
-          {hasLapTiming ? (
-            <div className={styles.laps}>
-              <span>Lap</span>
-              <strong className={hud.lapValid ? undefined : styles.invalid}>
-                {formatTime(hud.currentLap)}
-                {hud.lapValid ? "" : " ✕"}
-              </strong>
-              <span>Last</span>
-              <strong>{formatTime(hud.lastLap)}</strong>
-              <span>Best</span>
-              <strong>{formatTime(hud.bestLap)}</strong>
-              <span>Laps</span>
-              <strong>{hud.laps}</strong>
-            </div>
-          ) : (
-            <p className={styles.note}>
-              Draw a start line (or add a race-direction arrow) in the designer to get lap timing.
-            </p>
-          )}
-        </div>
+      <RaceHud state={hud} timing={hasLapTiming} />
 
+      <div className={styles.bottomBar}>
+        {!setupOpen && !controllersOpen && !onlineOpen ? (
+          <div className={`${styles.panel} ${styles.help}`}>
+            <div>
+              {kbd("throttle")} throttle · {kbd("brake")} brake · {kbd("left", "right")} steer · {kbd("standLeft", "standRight")} move
+              along the rostrum
+            </div>
+            <div>
+              {kbd("marshal")} marshal · {kbd("camera")} camera · {kbd("reset")} reset · {kbd("line")} racing line · {kbd("sound")} mute ·{" "}
+              <kbd>Esc</kbd> pause · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
+            </div>
+            {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera · Y or Esc menu</div>}
+          </div>
+        ) : (
+          <span />
+        )}
         <div className={styles.controls}>
           <select
             className={styles.select}
@@ -2164,6 +2794,8 @@ export default function TrackDriveSim({
             className={styles.select}
             value={speedClass}
             onChange={(event) => setSpeedClass(event.target.value as SpeedClass)}
+            disabled={racingComputer}
+            title={racingComputer ? "You can change the car class when the race is over" : undefined}
             aria-label="Car speed class"
           >
             {(Object.keys(SPEED_CLASSES) as SpeedClass[]).map((key) => (
@@ -2187,6 +2819,9 @@ export default function TrackDriveSim({
           <button type="button" className={styles.button} onClick={() => setSoundOn((on) => !on)}>
             {soundOn ? "🔊 Sound" : "🔇 Muted"}
           </button>
+          <button type="button" className={styles.button} onClick={() => setPauseOpen(true)}>
+            ⏸ Pause
+          </button>
           <button type="button" className={styles.button} onClick={() => resetRef.current()}>
             ↺ Reset
           </button>
@@ -2199,6 +2834,9 @@ export default function TrackDriveSim({
             onClick={() => setOnlineOpen(true)}
           >
             🌐 {onlineSnap ? `Room ${onlineSnap.code}` : "Online"}
+          </button>
+          <button type="button" className={styles.button} onClick={() => setLapTimesOpen(true)}>
+            ⏱ Lap times
           </button>
           <button type="button" className={styles.button} onClick={() => setControllersOpen(true)}>
             🎮 Controllers
@@ -2227,14 +2865,27 @@ export default function TrackDriveSim({
 
       {toast && <div className={styles.toast}>{toast}</div>}
 
-      {practiceText && !onlineSnap && (
-        <>
-          {countdown && <div className={styles.countdown}>{countdown}</div>}
-          <div className={`${styles.panel} ${styles.standings}`}>
-            <strong>Timed practice · {timedMinutes} min</strong>
-            <p className={styles.note}>{practiceText}</p>
-          </div>
-        </>
+      {pauseOpen && !setupOpen && !controllersOpen && !lapTimesOpen && (
+        <PauseMenu
+          online={!!online}
+          volume={volume}
+          soundOn={soundOn}
+          restart={online ? "" : computerRace ? "Start the race again" : timedMinutes ? "Start again" : ""}
+          closeLabel={closeLabel}
+          onVolume={(next) => {
+            setVolume(next);
+            setSoundOn(next > 0);
+          }}
+          onRestart={() => {
+            setPauseOpen(false);
+            practiceRestartRef.current();
+          }}
+          onSetup={() => setSetupOpen(true)}
+          onControllers={() => setControllersOpen(true)}
+          onLapTimes={() => setLapTimesOpen(true)}
+          onResume={() => setPauseOpen(false)}
+          onClose={onClose}
+        />
       )}
 
       {practiceResult && (
@@ -2261,6 +2912,9 @@ export default function TrackDriveSim({
               <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={() => practiceRestartRef.current()}>
                 Drive again
               </button>
+              <button type="button" className={styles.button} onClick={() => setLapTimesOpen(true)}>
+                Save lap times…
+              </button>
               <button type="button" className={styles.button} onClick={() => setPracticeResult(null)}>
                 Keep driving
               </button>
@@ -2272,7 +2926,66 @@ export default function TrackDriveSim({
         </div>
       )}
 
-      {onlineSnap && <OnlineStandings snapshot={onlineSnap} countdown={countdown} />}
+      {raceResult && computerRace && (
+        <div className={styles.modalBackdrop}>
+          <div className={styles.modal} role="dialog" aria-label="Race result">
+            <div className={styles.modalHeader}>
+              <h2>
+                🏁{" "}
+                {raceResult.rows[0].you ? "You won!" : `You finished P${raceResult.rows.findIndex((r) => r.you) + 1} of ${raceResult.rows.length}`}
+              </h2>
+            </div>
+            <p className={styles.modalText}>
+              {trackName?.trim() || "Untitled track"} · {computerRace.laps} laps ·{" "}
+              {SKILL_CHOICES.find(([key]) => key === computerRace.skill)?.[1]}
+            </p>
+            <table className={styles.eventTable}>
+              <thead>
+                <tr>
+                  <th>Pos</th>
+                  <th>Car</th>
+                  <th>Driver</th>
+                  <th>Result</th>
+                  <th>Best lap</th>
+                </tr>
+              </thead>
+              <tbody>
+                {raceResult.rows.map((r, i) => (
+                  <tr key={r.car} className={r.you ? styles.selfRow : undefined}>
+                    <td>{i + 1}</td>
+                    <td>{r.car}</td>
+                    <td>{r.name}</td>
+                    <td>{r.finished ? formatResult({ id: "", laps: r.laps, time: r.time }) : `${r.laps} lap${r.laps === 1 ? "" : "s"} (racing)`}</td>
+                    <td>{formatTime(r.best)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ol className={styles.resultsList}>
+              {raceResult.lapTimes.map((t, i) => (
+                <li key={i} className={t === raceResult.best ? styles.selfRow : undefined}>
+                  <span>Lap {i + 1}</span>
+                  <span>{formatTime(t)}</span>
+                </li>
+              ))}
+            </ol>
+            <div className={styles.onlineActions}>
+              <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={() => practiceRestartRef.current()}>
+                Race again
+              </button>
+              <button type="button" className={styles.button} onClick={() => setLapTimesOpen(true)}>
+                Save lap times…
+              </button>
+              <button type="button" className={styles.button} onClick={() => setRaceResult(null)}>
+                Keep driving
+              </button>
+              <button type="button" className={styles.button} onClick={onClose}>
+                {closeLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {onlineOpen && (
         <OnlinePanel
@@ -2315,22 +3028,12 @@ export default function TrackDriveSim({
         <SetupSheet setup={carSetup} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
       )}
 
+      {lapTimesOpen && <LapTimes onClose={() => setLapTimesOpen(false)} />}
+
       {controllersOpen && (
         <ControllerSetup bindings={bindings} onChange={updateBindings} onClose={() => setControllersOpen(false)} />
       )}
 
-      {!setupOpen && !controllersOpen && !onlineOpen && (
-      <div className={`${styles.panel} ${styles.help}`}>
-        <div>
-          <kbd>W</kbd>/<kbd>↑</kbd> throttle · <kbd>S</kbd>/<kbd>↓</kbd> brake · <kbd>A</kbd>
-          <kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> steer
-        </div>
-        <div>
-          <kbd>Space</kbd> marshal · <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>{keyLabel(loadSimPrefs().lineKey ?? "l")}</kbd> racing line · <kbd>Esc</kbd> {closeLabel.toLowerCase()} · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
-        </div>
-        {vrSupported && <div>VR: right trigger throttle · left trigger brake · thumbstick steer · A reset · B camera · Y or Esc menu</div>}
-      </div>
-      )}
     </div>
   );
 }

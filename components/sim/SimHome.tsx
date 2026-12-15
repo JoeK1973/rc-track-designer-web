@@ -3,7 +3,7 @@
 // The sim on its own (/sim, the header's Sim link): a main menu like the Godot
 // game's (Single player, Multiplayer, Results, Options, Track designer), a
 // track picker (sample, your tracks, public and official club tracks), open or
-// timed practice, and hosting or joining a room. Driving uses the same
+// timed practice or a race against the computer, and hosting or joining a room. Driving uses the same
 // TrackDriveSim as the designer's Drive Track button.
 
 import dynamic from "next/dynamic";
@@ -16,17 +16,36 @@ import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { normaliseRoomCode } from "@/lib/online/room";
 import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
+import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
+import { normalisePitTables, type PitTable } from "@/lib/pitTables";
+import LapTimes from "@/components/drive/LapTimes";
+import Leaderboard from "@/components/drive/Leaderboard";
+import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
 import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DriveGridPosition, type DrivePiece, type DriveStartLine, type RostrumSide } from "@/components/drive/trackGeometry";
 import type { SpeedClass } from "@/components/drive/carPhysics";
 import {
   CAMERA_CHOICES,
   LINE_STYLES,
   LIVERY_CHOICES,
+  KEY_ACTIONS,
   LIVERY_KEY,
-  RESERVED_KEYS,
+  PICTURE_CHOICES,
+  SKILL_CHOICES,
+  VR_AA_CHOICES,
+  VR_SCALES,
+  bindKey,
+  fixedKey,
   keyLabel,
+  loadKeys,
   loadSimPrefs,
+  picture,
   saveSimPrefs,
+  volume as volumeOf,
+  vrAa,
+  vrScale,
+  type DriveMode,
+  type KeyAction,
+  type RaceSetup,
 } from "@/components/drive/simPrefs";
 import { loadCurrentSetup, saveCurrentSetup, type CarSetup } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
@@ -50,6 +69,8 @@ type SimTrack = {
   trackWidth: number;
   rostrum: RostrumSide;
   hallMargins: HallMargins | null;
+  hallBoards: HallBoards | null;
+  pitTables: PitTable[];
   directionArrow: DriveDirectionArrow | null;
   startLine: DriveStartLine | null;
   gridPositions: DriveGridPosition[];
@@ -60,14 +81,76 @@ type Page = "home" | "single" | "multi" | "options";
 type Source = "sample" | "mine" | "public" | "official";
 /** Hosting from Multiplayer: a plain room, or a room that opens straight into race meeting setup. */
 type HostMode = false | "room" | "meeting";
-type Drive = { track: SimTrack; timedMinutes?: number; speedClass: SpeedClass; host?: HostMode; key: number };
+type Drive = { track: SimTrack; timedMinutes?: number; computerRace?: RaceSetup; speedClass: SpeedClass; host?: HostMode; key: number };
 
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["beginner", "Beginner (2300kV)"],
   ["club", "Club (3450kV)"],
   ["modified", "Modified (5000kV)"],
 ];
-const MINUTE_CHOICES = [2, 3, 5, 8, 10];
+const MOST_MINUTES = 60; // of timed practice
+const MODES: Array<[DriveMode, string]> = [
+  ["open", "Open practice"],
+  ["timed", "Timed practice"],
+  ["race", "Race the computer"],
+];
+const RACE_LAPS = [3, 5, 8, 10, 15, 20];
+const OPPONENTS = [1, 2, 3, 4, 5];
+
+/** A whole number of minutes in range, or null if it isn't a number. */
+function wholeMinutes(value: unknown): number | null {
+  const n = typeof value === "string" && !value.trim() ? NaN : Math.round(Number(value ?? NaN));
+  return Number.isFinite(n) ? Math.min(MOST_MINUTES, Math.max(1, n)) : null;
+}
+
+/** How long timed practice lasts: typed in, or a minute at a time with the arrows (or the up and down keys). */
+function MinutesField({ minutes, onChange }: { minutes: number; onChange: (minutes: number) => void }) {
+  // What's being typed, which may not be a number yet.
+  const [typing, setTyping] = useState<string | null>(null);
+  const step = (by: number) => {
+    setTyping(null);
+    onChange(wholeMinutes(minutes + by)!);
+  };
+  return (
+    <span className={styles.minutes}>
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={3}
+        role="spinbutton"
+        aria-label="Minutes of timed practice"
+        aria-valuemin={1}
+        aria-valuemax={MOST_MINUTES}
+        aria-valuenow={minutes}
+        value={typing ?? minutes}
+        onFocus={(event) => event.target.select()}
+        onClick={(event) => event.currentTarget.select()}
+        onChange={(event) => {
+          const text = event.target.value.replace(/\D/g, "");
+          setTyping(text);
+          const value = wholeMinutes(text);
+          if (value !== null) onChange(value);
+        }}
+        onBlur={() => setTyping(null)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") setTyping(null);
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          step(event.key === "ArrowUp" ? 1 : -1);
+        }}
+      />
+      min
+      <span className={styles.arrows}>
+        <button type="button" tabIndex={-1} aria-label="One minute more" disabled={minutes >= MOST_MINUTES} onClick={() => step(1)}>
+          ▲
+        </button>
+        <button type="button" tabIndex={-1} aria-label="One minute less" disabled={minutes <= 1} onClick={() => step(-1)}>
+          ▼
+        </button>
+      </span>
+    </span>
+  );
+}
 
 function toTrack(id: string, d: Record<string, unknown>): SimTrack {
   const arrow = d.directionArrow as DriveDirectionArrow | null | undefined;
@@ -82,6 +165,8 @@ function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     trackWidth: Number(d.trackWidth) || 8,
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
     hallMargins: normaliseMargins(d.hallMargins),
+    hallBoards: normaliseBoards(d.hallBoards),
+    pitTables: normalisePitTables(d.pitTables),
     directionArrow: arrow && Number.isFinite(arrow.x) && Number.isFinite(arrow.y) ? arrow : null,
     startLine: cleanStartLine(d.startLine),
     gridPositions: cleanGrid(d.gridPositions),
@@ -109,11 +194,15 @@ export default function SimHome() {
         trackWidth={drive.track.trackWidth}
         rostrum={drive.track.rostrum}
         hallMargins={drive.track.hallMargins}
+        hallBoards={drive.track.hallBoards}
+        pitTables={drive.track.pitTables}
         directionArrow={drive.track.directionArrow}
         startLine={drive.track.startLine}
         gridPositions={drive.track.gridPositions}
         trackName={drive.track.name}
         timedMinutes={drive.timedMinutes}
+        computerRace={drive.computerRace}
+        recordTrackId={drive.host || drive.track.id === SAMPLE.id ? undefined : drive.track.id}
         initialSpeedClass={drive.speedClass}
         hostOnOpen={drive.host === "meeting" ? "meeting" : !!drive.host}
         closeLabel="Main menu"
@@ -194,13 +283,21 @@ function TrackPicker({
   onDrive: (d: Omit<Drive, "key">) => void;
 }) {
   const prefs = useMemo(() => loadSimPrefs(), []);
+  const [lapTimes, setLapTimes] = useState(false);
+  const [leaderboard, setLeaderboard] = useState(false);
+  const [ghost, setGhost] = useState(prefs.ghost !== false);
   const [source, setSource] = useState<Source>(user ? "mine" : "sample");
   const [lists, setLists] = useState<{ mine: SimTrack[] | null; public: SimTrack[] | null }>({ mine: null, public: null });
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<SimTrack | null>(user ? null : SAMPLE);
-  const [timed, setTimed] = useState(() => prefs.timed === true);
-  const [minutes, setMinutes] = useState(() => (MINUTE_CHOICES.includes(Number(prefs.timedMinutes)) ? Number(prefs.timedMinutes) : 5));
+  const [mode, setMode] = useState<DriveMode>(() => MODES.find(([k]) => k === prefs.mode)?.[0] ?? (prefs.timed === true ? "timed" : "open"));
+  const [race, setRace] = useState<RaceSetup>(() => ({
+    laps: RACE_LAPS.find((n) => n === prefs.race?.laps) ?? 5,
+    opponents: OPPONENTS.find((n) => n === prefs.race?.opponents) ?? 3,
+    skill: SKILL_CHOICES.find(([k]) => k === prefs.race?.skill)?.[0] ?? "medium",
+  }));
+  const [minutes, setMinutes] = useState(() => wholeMinutes(prefs.timedMinutes) ?? 5);
   const [speedClass, setSpeedClass] = useState<SpeedClass>(() =>
     SPEED_CHOICES.some(([k]) => k === prefs.speedClass) ? (prefs.speedClass as SpeedClass) : "club"
   );
@@ -230,10 +327,18 @@ function TrackPicker({
           : lists.public;
   const shown = (all ?? []).filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase()));
 
+  // Timed practice and races need a start line.
+  const noLine = !!picked && !picked.directionArrow && !picked.startLine;
   const go = () => {
     if (!picked) return;
-    saveSimPrefs({ speedClass, timedMinutes: minutes, ...(hostMode ? {} : { timed }) });
-    onDrive({ track: picked, speedClass, timedMinutes: !hostMode && timed ? minutes : undefined, host: hostMode });
+    saveSimPrefs({ speedClass, ...(hostMode ? {} : { mode, timedMinutes: minutes, race, ghost }) });
+    onDrive({
+      track: picked,
+      speedClass,
+      timedMinutes: !hostMode && mode === "timed" ? minutes : undefined,
+      computerRace: !hostMode && mode === "race" ? race : undefined,
+      host: hostMode,
+    });
   };
 
   const sources: Array<[Source, string]> = [
@@ -294,25 +399,67 @@ function TrackPicker({
       {!hostMode && (
         <div className={styles.row}>
           <span className={styles.label}>Mode</span>
-          <button type="button" className={`${styles.button} ${!timed ? styles.on : ""}`} onClick={() => setTimed(false)}>
-            Open practice
-          </button>
-          <button type="button" className={`${styles.button} ${timed ? styles.on : ""}`} onClick={() => setTimed(true)}>
-            Timed practice
-          </button>
-          {timed &&
-            MINUTE_CHOICES.map((m) => (
-              <button key={m} type="button" className={`${styles.button} ${minutes === m ? styles.on : ""}`} onClick={() => setMinutes(m)}>
-                {m} min
-              </button>
-            ))}
+          {MODES.map(([key, label]) => (
+            <button key={key} type="button" className={`${styles.button} ${mode === key ? styles.on : ""}`} onClick={() => setMode(key)}>
+              {label}
+            </button>
+          ))}
+          {mode === "timed" && <MinutesField minutes={minutes} onChange={setMinutes} />}
         </div>
       )}
-      {timed && !hostMode && (
+      {mode !== "race" && !hostMode && (
+        <div className={styles.row} title="Drive against a see-through replay of your best lap on this track">
+          <span className={styles.label}>Ghost car</span>
+          <button type="button" className={`${styles.button} ${ghost ? styles.on : ""}`} aria-pressed={ghost} onClick={() => setGhost(true)}>
+            On
+          </button>
+          <button type="button" className={`${styles.button} ${!ghost ? styles.on : ""}`} aria-pressed={!ghost} onClick={() => setGhost(false)}>
+            Off
+          </button>
+        </div>
+      )}
+      {mode === "race" && !hostMode && (
+        <>
+          <div className={styles.row}>
+            <span className={styles.label}>Laps</span>
+            {RACE_LAPS.map((laps) => (
+              <button key={laps} type="button" className={`${styles.button} ${race.laps === laps ? styles.on : ""}`} onClick={() => setRace({ ...race, laps })}>
+                {laps}
+              </button>
+            ))}
+          </div>
+          <div className={styles.row}>
+            <span className={styles.label}>Opponents</span>
+            {OPPONENTS.map((opponents) => (
+              <button
+                key={opponents}
+                type="button"
+                className={`${styles.button} ${race.opponents === opponents ? styles.on : ""}`}
+                onClick={() => setRace({ ...race, opponents })}
+              >
+                {opponents}
+              </button>
+            ))}
+          </div>
+          <div className={styles.row}>
+            <span className={styles.label}>Difficulty</span>
+            {SKILL_CHOICES.map(([skill, label]) => (
+              <button key={skill} type="button" className={`${styles.button} ${race.skill === skill ? styles.on : ""}`} onClick={() => setRace({ ...race, skill })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className={styles.hint}>
+            You start at the back of the grid. The first to finish the laps wins.
+            {noLine ? " This track has no start line, so you can't race on it." : ""}
+          </p>
+        </>
+      )}
+      {mode === "timed" && !hostMode && (
         <p className={styles.hint}>
           Timed practice: a countdown, then the clock runs. When the time is up, finish the lap you&apos;re on: your result is
           laps plus time (e.g. 18 laps in 5:03.45).
-          {picked && !picked.directionArrow && !picked.startLine ? " This track has no start line to time." : ""}
+          {noLine ? " This track has no start line to time." : ""}
         </p>
       )}
       <div className={styles.row}>
@@ -327,12 +474,24 @@ function TrackPicker({
         <button
           type="button"
           className={`${styles.button} ${styles.primary}`}
-          disabled={!picked || (timed && !hostMode && !picked.directionArrow && !picked.startLine)}
+          disabled={!picked || (mode !== "open" && !hostMode && noLine)}
           onClick={go}
         >
-          {hostMode === "meeting" ? "Open the meeting" : hostMode ? "Host room" : "Drive"}
+          {hostMode === "meeting" ? "Open the meeting" : hostMode ? "Host room" : mode === "race" ? "Race" : "Drive"}
         </button>
+        <button type="button" className={styles.button} onClick={() => setLapTimes(true)}>
+          ⏱ Lap times…
+        </button>
+        {user && (
+          <button type="button" className={styles.button} disabled={!picked || picked.id === SAMPLE.id} onClick={() => setLeaderboard(true)}>
+            🏆 Leaderboard…
+          </button>
+        )}
       </div>
+      {leaderboard && user && picked && (
+        <Leaderboard track={picked} uid={user.uid} classes={SPEED_CHOICES} speedClass={speedClass} onClose={() => setLeaderboard(false)} />
+      )}
+      {lapTimes && <LapTimes onClose={() => setLapTimes(false)} />}
     </>
   );
 }
@@ -415,39 +574,43 @@ function Options({ onBack }: { onBack: () => void }) {
   const [livery, setLivery] = useState(() => (typeof window === "undefined" ? "blaze" : window.localStorage.getItem(LIVERY_KEY) ?? "blaze"));
   const [setup, setSetup] = useState<CarSetup | null>(null);
   const [bindings, setBindings] = useState<BindingMap | null>(null);
-  const [waitingForKey, setWaitingForKey] = useState(false);
+  const [waiting, setWaiting] = useState<{ action: KeyAction; slot: number } | null>(null);
   const [keyNote, setKeyNote] = useState("");
   const update = (patch: Parameters<typeof saveSimPrefs>[0]) => {
     saveSimPrefs(patch);
     setPrefs(loadSimPrefs());
   };
-  const lineKey = (prefs.lineKey ?? "l").toLowerCase();
-  // Choosing the racing line key: the next key pressed, unless the sim
-  // already uses it. Esc cancels.
+  const keys = loadKeys(prefs);
+  const volume = volumeOf(prefs);
+  const [voices, setVoices] = useState<VoiceChoice[]>([]);
+  useEffect(() => watchVoices(setVoices), []);
+  // Choosing a key: the next one pressed. Esc cancels; Backspace or Delete
+  // leaves it without one.
   useEffect(() => {
-    if (!waitingForKey) return;
+    if (!waiting) return;
     const onKey = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
       const key = event.key.toLowerCase();
       if (key === "escape") {
-        setWaitingForKey(false);
+        setWaiting(null);
         setKeyNote("");
         return;
       }
-      if (["shift", "control", "alt", "meta", "capslock"].includes(key)) return;
-      if (RESERVED_KEYS.includes(key)) {
-        setKeyNote(`${keyLabel(key)} is already used in the sim: pick another key.`);
+      if (fixedKey(key)) {
+        if (/^f\d/.test(key)) setKeyNote(`${keyLabel(key)} is the browser's: pick another key.`);
         return;
       }
-      saveSimPrefs({ lineKey: key });
+      const clear = key === "backspace" || key === "delete";
+      const { keys: next, from } = bindKey(loadKeys(), waiting.action, waiting.slot, clear ? "" : key);
+      saveSimPrefs({ keys: next });
       setPrefs(loadSimPrefs());
-      setWaitingForKey(false);
-      setKeyNote("");
+      setWaiting(null);
+      setKeyNote(from ? `${keyLabel(key)} moved here from ${from}.` : "");
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [waitingForKey]);
+  }, [waiting]);
   return (
     <>
       <div className={styles.top}>
@@ -481,7 +644,53 @@ function Options({ onBack }: { onBack: () => void }) {
           </button>
         ))}
       </div>
+      <p className={styles.section}>Picture</p>
+      <div className={styles.row}>
+        <span className={styles.label}>Quality</span>
+        {PICTURE_CHOICES.map(([key, label]) => (
+          <button key={key} type="button" className={`${styles.button} ${picture(prefs) === key ? styles.on : ""}`} onClick={() => update({ picture: key })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className={styles.hint}>On the page: Sharp has the smoothest edges and works the graphics card hardest; Fast is for slower computers.</p>
+      <div className={styles.row}>
+        <span className={styles.label}>VR anti-aliasing</span>
+        {VR_AA_CHOICES.map(([samples, label]) => (
+          <button key={samples} type="button" className={`${styles.button} ${vrAa(prefs) === samples ? styles.on : ""}`} onClick={() => update({ vrAa: samples })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className={styles.row}>
+        <span className={styles.label}>VR resolution</span>
+        {VR_SCALES.map((scale) => (
+          <button key={scale} type="button" className={`${styles.button} ${vrScale(prefs) === scale ? styles.on : ""}`} onClick={() => update({ vrScale: scale })}>
+            {Math.round(scale * 100)}%
+          </button>
+        ))}
+      </div>
+      <p className={styles.hint}>
+        Both make edges steadier and smoother in a headset. Try 8× first; raise the resolution if distant cars still shimmer, and lower them if the picture judders. They&apos;re in the VR menu
+        too.
+      </p>
       <p className={styles.section}>Sound</p>
+      <div className={styles.row}>
+        <label className={styles.label} htmlFor="sim-volume">
+          Volume
+        </label>
+        <input
+          id="sim-volume"
+          className={styles.slider}
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(volume * 100)}
+          onChange={(event) => update({ volume: Number(event.target.value) / 100 })}
+        />
+        <span className={styles.label}>{Math.round(volume * 100)}%</span>
+      </div>
       <div className={styles.row}>
         <span className={styles.label}>Car sound</span>
         <button type="button" className={`${styles.button} ${prefs.sound !== false ? styles.on : ""}`} onClick={() => update({ sound: true })}>
@@ -491,6 +700,52 @@ function Options({ onBack }: { onBack: () => void }) {
           Off
         </button>
       </div>
+      <div className={styles.row}>
+        <span className={styles.label}>Race announcer</span>
+        <select
+          className={styles.button}
+          aria-label="Race announcer's voice"
+          value={prefs.voice === "off" || voices.some((v) => v.id === prefs.voice) ? prefs.voice : (voices[0]?.id ?? "off")}
+          onChange={(event) => {
+            update({ voice: event.target.value });
+            speak("2 minutes to the start of Heat 1", event.target.value, true, volume);
+          }}
+        >
+          {voices.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label}
+            </option>
+          ))}
+          <option value="off">Off</option>
+        </select>
+      </div>
+      <p className={styles.hint}>
+        {voices.length ? "Calls the heats and finals, in one of the voices your browser has." : "Your browser has no English voices, so the announcer can't speak."}
+      </p>
+      {(
+        [
+          ["Say lap times", "sayLaps"],
+          ["Say fastest laps", "sayBest"],
+        ] as const
+      ).map(([label, key]) => (
+        <div className={styles.row} key={key}>
+          <span className={styles.label}>{label}</span>
+          <button
+            type="button"
+            className={`${styles.button} ${prefs[key] === true ? styles.on : ""}`}
+            onClick={() => {
+              update({ [key]: true });
+              speak(key === "sayBest" ? "Fastest lap, 10.28" : "10.28", prefs.voice === "off" ? "" : (prefs.voice ?? ""), true, volume);
+            }}
+          >
+            On
+          </button>
+          <button type="button" className={`${styles.button} ${prefs[key] !== true ? styles.on : ""}`} onClick={() => update({ [key]: false })}>
+            Off
+          </button>
+        </div>
+      ))}
+      <p className={styles.hint}>In practice, as you cross the line: every lap time, when you beat your best of the session, or both.</p>
       <p className={styles.section}>Racing line</p>
       <div className={styles.row}>
         <span className={styles.label}>Show</span>
@@ -502,19 +757,6 @@ function Options({ onBack }: { onBack: () => void }) {
         </button>
       </div>
       <div className={styles.row}>
-        <span className={styles.label}>Toggle key</span>
-        <button
-          type="button"
-          className={`${styles.button} ${waitingForKey ? styles.on : ""}`}
-          onClick={() => {
-            setKeyNote("");
-            setWaitingForKey(!waitingForKey);
-          }}
-        >
-          {waitingForKey ? "Press a key… (Esc cancels)" : keyLabel(lineKey)}
-        </button>
-      </div>
-      <div className={styles.row}>
         <span className={styles.label}>Colour</span>
         {LINE_STYLES.map(([key, label]) => (
           <button key={key} type="button" className={`${styles.button} ${(prefs.lineStyle ?? "multi") === key ? styles.on : ""}`} onClick={() => update({ lineStyle: key })}>
@@ -523,10 +765,50 @@ function Options({ onBack }: { onBack: () => void }) {
         ))}
       </div>
       <p className={styles.hint}>
-        {keyNote ||
-          `The computer drivers' line round the track. Brake / coast / power colours it red where to brake, blue where to coast and green where to power. Press ${keyLabel(lineKey)} while driving to show or hide it.`}
+        The computer drivers&apos; line round the track. Brake / coast / power colours it red where to brake, blue where to coast and green where to power. Its key while driving is under Keys.
       </p>
-      <p className={styles.section}>Car setup and controls</p>
+      <p className={styles.section}>Keys</p>
+      <div className={styles.keys}>
+        {KEY_ACTIONS.map(([action, label]) => (
+          <div key={action} className={styles.keyRow}>
+            <span>{label}</span>
+            {keys[action].map((key, slot) => {
+              const choosing = waiting?.action === action && waiting.slot === slot;
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  className={`${styles.button} ${choosing ? styles.on : ""}`}
+                  aria-label={`${label}, ${slot ? "second key" : "key"}: ${key ? keyLabel(key) : "none"}`}
+                  onClick={() => {
+                    setKeyNote("");
+                    setWaiting(choosing ? null : { action, slot });
+                  }}
+                >
+                  {choosing ? "Press…" : key ? keyLabel(key) : "—"}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <p className={styles.hint} role="status">
+        {keyNote || "Click a key, then press the one you want. Esc cancels, Backspace leaves it without one. While driving, Esc always opens the pause menu."}
+      </p>
+      <div className={styles.row}>
+        <button
+          type="button"
+          className={styles.button}
+          onClick={() => {
+            setWaiting(null);
+            setKeyNote("");
+            update({ keys: undefined, lineKey: undefined });
+          }}
+        >
+          ↺ Default keys
+        </button>
+      </div>
+      <p className={styles.section}>Car setup and controllers</p>
       <div className={styles.row}>
         <button type="button" className={styles.button} onClick={() => setSetup(loadCurrentSetup())}>
           🔧 Setup sheet…
@@ -536,8 +818,7 @@ function Options({ onBack }: { onBack: () => void }) {
         </button>
       </div>
       <p className={styles.hint}>
-        Keyboard: W/↑ throttle, S/↓ brake, A D/← → steer, R reset, C camera, Space marshal, {keyLabel(lineKey)} racing line, Esc back to this menu. Gamepads work
-        without setup; RC transmitter dongles, wheels and joysticks need a one-off setup in Controllers.
+        Gamepads work without setup (Start pauses); RC transmitter dongles, wheels and joysticks need a one-off setup in Controllers.
       </p>
       {setup && (
         <SetupSheet

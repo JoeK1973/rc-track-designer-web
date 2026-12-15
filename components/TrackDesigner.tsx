@@ -29,13 +29,17 @@ import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
 import { noMargins, normaliseMargins, type HallMargins } from "@/lib/hallMargins";
+import { matsSide } from "@/lib/crashMats";
 import HallMarginsFields from "@/components/HallMarginsFields";
+import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
+import { normalisePitTables, type PitTable } from "@/lib/pitTables";
 import {
   cleanGrid,
   cleanStartLine,
   GRID_MARK,
   gridOrder,
   MAX_GRID,
+  raceStart,
   startLineDirection,
   type DriveGridPosition,
   type DriveStartLine,
@@ -782,6 +786,8 @@ export default function TrackDesigner() {
   const [rostrum, setRostrum] = useState<RostrumPosition>("bottom");
   // null: a saved track that has never had any margins set.
   const [hallMargins, setHallMargins] = useState<HallMargins | null>(noMargins);
+  const [hallBoards, setHallBoards] = useState<HallBoards | null>(null);
+  const [pitTables, setPitTables] = useState<PitTable[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [pickingListOpen, setPickingListOpen] = useState(false);
   const [comments, setComments] = useState<TrackComment[]>([]);
@@ -1063,6 +1069,8 @@ useEffect(() => {
         setRostrum(data.rostrum);
       }
       setHallMargins(normaliseMargins(data.hallMargins));
+      setHallBoards(normaliseBoards(data.hallBoards));
+      setPitTables(normalisePitTables(data.pitTables));
 
       setSavedTrackSetId(data.trackSetId ?? "");
 
@@ -3687,6 +3695,8 @@ async function copyPublicTrack() {
         trackWidth: safeWidth,
         rostrum,
         ...(hallMargins ? { hallMargins } : {}),
+        ...(hallBoards ? { hallBoards } : {}),
+        pitTables,
         trackSetId: selectedSetId,
         placedPieces,
         measurements,
@@ -3803,6 +3813,8 @@ async function saveTrackDesign() {
       trackWidth: safeWidth,
       rostrum,
       ...(hallMargins ? { hallMargins } : {}),
+      ...(hallBoards ? { hallBoards } : {}),
+      pitTables,
       trackSetId: selectedSetId,
       placedPieces,
       measurements,
@@ -4282,6 +4294,8 @@ setSnapIndicator(null);
     trackWidth={safeWidth}
     rostrum={rostrum}
     hallMargins={hallMargins}
+    hallBoards={hallBoards}
+    pitTables={pitTables}
     directionArrow={directionArrow}
     startLine={startLine}
     gridPositions={gridPositions}
@@ -4347,6 +4361,11 @@ setSnapIndicator(null);
               trackWidth={safeWidth}
               disabled={readOnly}
               onChange={setHallMargins}
+              boards={hallBoards}
+              onBoardsChange={setHallBoards}
+              tables={pitTables}
+              onTablesChange={setPitTables}
+              matsSide={matsSide(rostrum, raceStart(startLine, directionArrow, safeLength, safeWidth)?.dir ?? null)}
             />
             {((userRole === "clubRep" && !!userClubId) || userRole === "admin") && (
               <fieldset className="official-track-picker">

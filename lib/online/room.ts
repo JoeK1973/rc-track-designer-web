@@ -27,6 +27,8 @@ import {
 import { db } from "@/lib/firestore";
 
 import type { HallMargins } from "@/lib/hallMargins";
+import type { HallBoards } from "@/lib/hallBoards";
+import type { PitTable } from "@/lib/pitTables";
 
 export type RoomTrack = {
   name: string;
@@ -34,6 +36,8 @@ export type RoomTrack = {
   trackWidth: number;
   rostrum: string;
   hallMargins?: HallMargins | null;
+  hallBoards?: HallBoards | null;
+  pitTables?: PitTable[];
   directionArrow: { x: number; y: number; rotation: number } | null;
   /** The designer's start / timing line, in metres (older rooms: absent). */
   startLine?: { a: { x: number; y: number }; b: { x: number; y: number } } | null;

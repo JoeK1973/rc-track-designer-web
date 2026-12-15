@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import { rostrumPlacement, STEPS_RUN } from "@/components/drive/trackGeometry";
 import {
   effectiveMargins,
   HALL_SIDES,
   MAX_GAP,
+  marginsWithMats,
+  MATS_ROOM,
   ROSTRUM_ROOM,
   standardMargins,
   TABLE_ROOM,
@@ -13,6 +15,27 @@ import {
   type HallMargins,
   type HallSide,
 } from "@/lib/hallMargins";
+import {
+  BOARD_KEYS,
+  BOARD_LABELS,
+  BOARD_SIZES,
+  hallBounds,
+  placeBoards,
+  standardBoards,
+  type BoardKey,
+  type HallBoard,
+  type HallBoards,
+} from "@/lib/hallBoards";
+import {
+  fitTable,
+  MOST_TABLES,
+  placedTables,
+  TABLE_DEEP,
+  tableHalf,
+  underRostrum,
+  type PitTable,
+} from "@/lib/pitTables";
+import { addPitTable, round } from "./addPitTable";
 import styles from "./HallMarginsFields.module.css";
 
 type Props = {
@@ -23,19 +46,67 @@ type Props = {
   trackWidth: number;
   disabled?: boolean;
   onChange: (margins: HallMargins) => void;
+  /** null: never set, shown where they usually go. */
+  boards: HallBoards | null;
+  onBoardsChange: (boards: HallBoards) => void;
+  /** Pit tables placed one at a time. */
+  tables: PitTable[];
+  onTablesChange: (tables: PitTable[]) => void;
+  /** The wall the crash mats stand at: the end of the straight. */
+  matsSide: HallSide;
 };
+
+const BOARD_COLOURS: Record<BoardKey, string> = { info: "#ff3b24", tv: "#1f8fff" };
 
 /**
  * Track settings: whether there's a gap between the track and the wall on
- * each side, how big, and whether it has pit tables, with a plan of the hall.
+ * each side, how big, and whether it has pit tables, and where the race
+ * information board and the TV hang, with a plan of the hall.
  */
-export default function HallMarginsFields({ margins, rostrum, trackLength, trackWidth, disabled, onChange }: Props) {
+export default function HallMarginsFields({
+  margins,
+  rostrum,
+  trackLength,
+  trackWidth,
+  disabled,
+  onChange,
+  boards,
+  onBoardsChange,
+  tables,
+  onTablesChange,
+  matsSide,
+}: Props) {
+  const roomy = marginsWithMats(margins, matsSide);
+  // The pit table picked on the plan (-1: none).
+  const [picked, setPicked] = useState(-1);
+  const [full, setFull] = useState(false);
+  const table = tables[picked];
+  const moveTable = (i: number, to: PitTable) => {
+    const fitted = fitTable({ x: round(to.x, 0.05), y: round(to.y, 0.05), turn: to.turn }, roomy, rostrum, trackLength, trackWidth);
+    if (!fitted) return;
+    setFull(false);
+    onTablesChange(tables.map((t, k) => (k === i ? { ...fitted, x: round(fitted.x, 0.001), y: round(fitted.y, 0.001) } : t)));
+  };
+  const addTable = () => {
+    const next = addPitTable(tables, roomy, rostrum, trackLength, trackWidth);
+    setFull(!next);
+    if (!next) return;
+    onTablesChange(next);
+    setPicked(next.length - 1);
+  };
+  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, roomy, tables);
+  const lost = tables.length - placedTables(tables, roomy, rostrum, trackLength, trackWidth).filter((t) => !underRostrum(t, stand, STEPS_RUN)).length;
+
   // What's being typed in a gap's box, which may not be a number yet.
   const [typing, setTyping] = useState<{ side: HallSide; text: string } | null>(null);
   const shown = margins ?? standardMargins(rostrum);
-  const real = effectiveMargins(shown, rostrum);
+  const real = effectiveMargins(marginsWithMats(shown, matsSide)!, rostrum);
   const set = (side: HallSide, change: Partial<HallMargin>) =>
     onChange({ ...shown, [side]: { ...shown[side], ...change } });
+
+  const bounds = hallBounds(roomy, rostrum, trackLength, trackWidth);
+  const walls = boards ?? standardBoards(rostrum, bounds);
+  const setBoard = (key: BoardKey, change: Partial<HallBoard>) => onBoardsChange({ ...walls, [key]: { ...walls[key], ...change } });
 
   return (
     <fieldset className={styles.margins}>
@@ -47,6 +118,7 @@ export default function HallMarginsFields({ margins, rostrum, trackLength, track
           let note = "";
           if (side === rostrum && gap < ROSTRUM_ROOM)
             note = `Just enough room is left for the rostrum (${ROSTRUM_ROOM} m).`;
+          else if (side === matsSide && gap < MATS_ROOM) note = `Just enough room is left for the crash mats (${MATS_ROOM} m).`;
           else if (!fits && (gap > 0 || pitTables)) note = `Pit tables need a gap of ${TABLE_ROOM} m or more.`;
           return (
             <div className={styles.row} key={side}>
@@ -94,32 +166,126 @@ export default function HallMarginsFields({ margins, rostrum, trackLength, track
             </div>
           );
         })}
+        {BOARD_KEYS.map((key) => (
+          <div className={styles.boardRow} key={key}>
+            <label className={styles.check}>
+              <input type="checkbox" checked={walls[key].on} disabled={disabled} onChange={(event) => setBoard(key, { on: event.target.checked })} />
+              <i className={styles.swatch} style={{ background: BOARD_COLOURS[key] }} />
+              {BOARD_LABELS[key]}
+            </label>
+            <select
+              aria-label={`Wall for the ${BOARD_LABELS[key]}`}
+              value={walls[key].side}
+              disabled={disabled || !walls[key].on}
+              onChange={(event) => setBoard(key, { side: event.target.value as HallSide })}
+            >
+              {HALL_SIDES.map((side) => (
+                <option key={side} value={side}>
+                  {side[0].toUpperCase() + side.slice(1)} wall
+                </option>
+              ))}
+            </select>
+            <input
+              type="range"
+              aria-label={`Where along the wall the ${BOARD_LABELS[key]} is`}
+              title="Where along the wall (it keeps clear of doors)"
+              min="0"
+              max="1"
+              step="0.01"
+              value={walls[key].at}
+              disabled={disabled || !walls[key].on}
+              onChange={(event) => setBoard(key, { at: event.target.valueAsNumber })}
+            />
+          </div>
+        ))}
       </div>
-      <HallPlan margins={margins} real={real} rostrum={rostrum} trackLength={trackLength} trackWidth={trackWidth} />
+      <div className={styles.tables}>
+        <HallPlan
+          boards={walls}
+          margins={roomy}
+          real={real}
+          rostrum={rostrum}
+          trackLength={trackLength}
+          trackWidth={trackWidth}
+          tables={tables}
+          picked={picked}
+          onPick={disabled ? undefined : setPicked}
+          onMove={moveTable}
+        />
+        <div className={styles.tableButtons}>
+          <button type="button" disabled={disabled || tables.length >= MOST_TABLES} title="Puts a folding table (1.8 × 0.75 m) by a wall: then drag it on the plan" onClick={addTable}>
+            Add a pit table
+          </button>
+          <button type="button" disabled={disabled || !table} title="Turns the table picked on the plan" onClick={() => moveTable(picked, { ...table, turn: table.turn === 90 ? 0 : 90 })}>
+            ↻ Turn
+          </button>
+          <button
+            type="button"
+            disabled={disabled || !table}
+            title="Takes away the table picked on the plan"
+            onClick={() => {
+              onTablesChange(tables.filter((_, i) => i !== picked));
+              setPicked(-1);
+              setFull(false);
+            }}
+          >
+            Remove
+          </button>
+        </div>
+        <span className={styles.note}>
+          {full
+            ? `No room: the gap by a wall needs to be ${TABLE_DEEP} m or more.`
+            : lost > 0
+              ? `${lost} table${lost === 1 ? "" : "s"} left out: no room with the rostrum and track.`
+              : tables.length > 0
+                ? "Drag tables on the plan. The rostrum makes room for them."
+                : ""}
+        </span>
+      </div>
     </fieldset>
   );
 }
 
 /** The walls, the track inside them, the rostrum and any pit tables, to scale. */
 function HallPlan({
+  boards,
   margins,
   real,
   rostrum,
   trackLength,
   trackWidth,
+  tables: own,
+  picked,
+  onPick,
+  onMove,
 }: {
+  boards: HallBoards;
   margins: HallMargins | null;
   real: HallMargins;
   rostrum: HallSide;
   trackLength: number;
   trackWidth: number;
+  tables: PitTable[];
+  picked: number;
+  /** Not given: the tables can't be picked or moved. */
+  onPick?: (i: number) => void;
+  onMove: (i: number, to: PitTable) => void;
 }) {
+  const plan = useRef<SVGSVGElement>(null);
+  // From the middle of the table being dragged to the pointer.
+  const grab = useRef<{ i: number; x: number; y: number } | null>(null);
+  const metres = (event: PointerEvent) => {
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(plan.current!.getScreenCTM()!.inverse());
+    return { x: p.x, y: p.y };
+  };
+  const fitted = own.map((t) => fitTable(t, margins, rostrum, trackLength, trackWidth));
   const x = -real.left.gap;
   const y = -real.top.gap;
   const w = trackLength + real.left.gap + real.right.gap;
   const h = trackWidth + real.top.gap + real.bottom.gap;
   const line = Math.max(w, h) / 80;
-  const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins);
+  const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own);
+  const spots = placeBoards(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, {});
   const upright = rostrum === "left" || rostrum === "right";
   const [sw, sh] = upright ? [1.33, spot.span] : [spot.span, 1.33];
   // With the steps at its ends.
@@ -136,14 +302,24 @@ function HallPlan({
       return { key: `${side}${i}`, side, cx, cy, tw, th };
     }).filter(
       (t) =>
-        t.side !== rostrum ||
-        Math.abs(t.cx - spot.x) > (t.tw + keepW) / 2 + 0.3 ||
-        Math.abs(t.cy - spot.y) > (t.th + keepH) / 2 + 0.3
+        !fitted.some((o) => o && Math.abs(o.x - t.cx) < tableHalf(o).x + t.tw / 2 && Math.abs(o.y - t.cy) < tableHalf(o).y + t.th / 2) &&
+        (t.side !== rostrum ||
+          Math.abs(t.cx - spot.x) > (t.tw + keepW) / 2 + 0.3 ||
+          Math.abs(t.cy - spot.y) > (t.th + keepH) / 2 + 0.3)
     );
   });
   return (
     <svg
+      ref={plan}
       className={styles.plan}
+      onPointerDown={() => !grab.current && onPick?.(-1)}
+      onPointerMove={(event) => {
+        if (!grab.current || !own[grab.current.i]) return;
+        const p = metres(event);
+        onMove(grab.current.i, { x: p.x - grab.current.x, y: p.y - grab.current.y, turn: own[grab.current.i].turn });
+      }}
+      onPointerUp={() => (grab.current = null)}
+      onPointerCancel={() => (grab.current = null)}
       viewBox={`${x - line} ${y - line} ${w + 2 * line} ${h + 2 * line}`}
       role="img"
       aria-label={`Plan of the hall, ${Number(w.toFixed(2))} by ${Number(h.toFixed(2))} metres`}
@@ -170,6 +346,40 @@ function HallPlan({
         fill="#a33a2c"
       />
       <rect x={spot.x - sw / 2} y={spot.y - sh / 2} width={sw} height={sh} fill="#e54b38" />
+      {fitted.map((t, i) => {
+        if (!t) return null;
+        const h = tableHalf(t);
+        const clash = underRostrum(t, spot, STEPS_RUN);
+        return (
+          <rect
+            key={i}
+            x={t.x - h.x}
+            y={t.y - h.y}
+            width={2 * h.x}
+            height={2 * h.y}
+            fill="#fff"
+            stroke={i === picked ? "#ff8a1f" : clash ? "#ff3b24" : "#4b5058"}
+            strokeWidth={i === picked || clash ? line * 0.8 : line / 2.5}
+            className={onPick ? styles.table : undefined}
+            onPointerDown={(event) => {
+              if (!onPick) return;
+              event.stopPropagation();
+              event.preventDefault();
+              plan.current!.setPointerCapture(event.pointerId);
+              const p = metres(event);
+              grab.current = { i, x: p.x - t.x, y: p.y - t.y };
+              onPick(i);
+            }}
+          />
+        );
+      })}
+      {BOARD_KEYS.map((key) => {
+        const board = spots[key];
+        if (!board) return null;
+        const flat = board.side === "top" || board.side === "bottom";
+        const [bw, bh] = flat ? [BOARD_SIZES[key][0], line * 2] : [line * 2, BOARD_SIZES[key][0]];
+        return <rect key={key} x={board.x - bw / 2} y={board.y - bh / 2} width={bw} height={bh} fill={BOARD_COLOURS[key]} />;
+      })}
     </svg>
   );
 }

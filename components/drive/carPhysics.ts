@@ -85,10 +85,35 @@ const TYRE_SIDE_FRICTION = 0.9;
 const SLIDE_EPS = 0.05;
 /** Barriers: low beams and the taller fence (r 0.05), and posts/markers. */
 const BEAM_HEIGHT = 0.066;
-const FENCE_HEIGHT = 0.18;
-const RESTITUTION = 0.3;
-const SHELL_RESTITUTION = 0.2;
-const FRICTION = 0.25;
+const FENCE_HEIGHT = 0.1;
+/** The hall's walls (r 0.04): too tall to climb. */
+const TALL_HEIGHT = 3;
+/**
+ * The barriers are thin PVC guttering and downpipe held down with velcro, and
+ * the car's bumper and shell flex too. A light knock is nearly all elastic, so
+ * the car springs off; a harder one (GIVE_SPEED is half way, m/s into the
+ * barrier) also shoves the barrier a few mm along its velcro and creases the
+ * shell, which soaks energy up. Plastic slides along plastic easily, tyre
+ * sidewalls less so.
+ */
+const LIGHT_BOUNCE = 0.8;
+const HARD_BOUNCE = 0.45;
+const GIVE_SPEED = 2.5;
+const SHELL_SCRAPE = 0.1;
+const TYRE_SCRAPE = 0.14;
+/**
+ * How high up the car a knock pushes, as a share of the contact's height from
+ * the centre of mass. A light one is taken by the shell and rolls the car away
+ * from the barrier (well over true, so it shows); in a harder one
+ * (LIFT_SPEED is half way) the shell folds and the low bumper and chassis
+ * carry the load, which keeps cars from flipping at every big hit.
+ */
+const LIGHT_LIFT = 2.6;
+const HARD_LIFT = 0;
+const LIFT_SPEED = 2;
+/** Tall walls (brick, boards) neither give nor slide like that. */
+const WALL_BOUNCE = 0.25;
+const WALL_FRICTION = 0.25;
 /**
  * Corner markers: rubber dishes 30 cm across and 10 mm high, flush with the
  * carpet at the rim, a shallow parabola to the middle. Cars drive over them.
@@ -776,6 +801,7 @@ function integrateOrientation(car: CarState, dt: number) {
 // which is how cars climb barriers and tip.
 
 export function barrierHeight(radius: number) {
+  if (Math.abs(radius - 0.04) < 1e-6) return TALL_HEIGHT;
   return Math.abs(radius - 0.05) < 1e-6 ? FENCE_HEIGHT : BEAM_HEIGHT;
 }
 
@@ -813,7 +839,7 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
     let mnx = 0;
     let mny = 0;
     let mnz = 0;
-    let me = 0;
+    let mmu = 0;
     for (let si = 0; si < car.sph.length / 4; si += 1) {
       const sx = car.sph[si * 4];
       const sy = car.sph[si * 4 + 1];
@@ -870,7 +896,7 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
       mnx += nx * pen;
       mny += ny * pen;
       mnz += nz * pen;
-      me += (si < 7 ? SHELL_RESTITUTION : RESTITUTION) * pen;
+      mmu += (si < 7 ? SHELL_SCRAPE : TYRE_SCRAPE) * pen;
     }
     if (w <= 0) continue;
     const nl = Math.sqrt(mnx * mnx + mny * mny + mnz * mnz);
@@ -881,16 +907,24 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
     car.x += mnx * maxPen;
     car.y += mny * maxPen;
     car.z -= mnz * maxPen;
-    barrierImpulse(car, R, mx / w, my / w, mz / w, mnx, mny, mnz, me / w);
+    barrierImpulse(car, R, mx / w, my / w, mz / w, mnx, mny, mnz, mmu / w, top >= TALL_HEIGHT);
   }
 }
 
-function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number, e: number) {
+function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number, scrape: number, wall: boolean) {
+  if (!wall && nz > -0.5) {
+    // (not landing on top of it)
+    const into = ((car.vx - car.yawRate * ay) * nx + (car.vy + car.yawRate * ax) * ny) / LIFT_SPEED;
+    az *= HARD_LIFT + (LIGHT_LIFT - HARD_LIFT) / (1 + into * into);
+  }
   const pvx = car.vx + car.wy * az - car.yawRate * ay;
   const pvy = car.vy + car.yawRate * ax - car.wx * az;
   const pvz = -car.vz + car.wx * ay - car.wy * ax;
   const vn = pvx * nx + pvy * ny + pvz * nz;
   if (vn >= 0) return;
+  const hard = (vn / GIVE_SPEED) * (vn / GIVE_SPEED);
+  const e = wall ? WALL_BOUNCE : HARD_BOUNCE + (LIGHT_BOUNCE - HARD_BOUNCE) / (1 + hard);
+  const mu = wall ? WALL_FRICTION : scrape;
   const j = (-(1 + e) * vn) / invMassAlong(R, ax, ay, az, nx, ny, nz);
   let jx = j * nx;
   let jy = j * ny;
@@ -904,7 +938,7 @@ function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: 
     const tx = tvx / vt;
     const ty = tvy / vt;
     const tz = tvz / vt;
-    const jt = Math.min(vt / invMassAlong(R, ax, ay, az, tx, ty, tz), FRICTION * j);
+    const jt = Math.min(vt / invMassAlong(R, ax, ay, az, tx, ty, tz), mu * j);
     jx -= jt * tx;
     jy -= jt * ty;
     jz -= jt * tz;
@@ -919,7 +953,7 @@ function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: 
 // points (momentum is conserved), with the spin each impulse gives each car in
 // all three axes: a wheel striking another car's side above its centre of
 // mass can roll it over. Polycarbonate shells over foam bumpers give a soft
-// knock: much less bounce than a barrier, and the shells grip a little as they
+// knock: less bounce than a barrier, and the shells grip a little as they
 // rub. The tyres (stepCar) then fight the sideways slide.
 
 const CAR_RESTITUTION = 0.2;

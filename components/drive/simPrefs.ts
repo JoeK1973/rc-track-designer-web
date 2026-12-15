@@ -19,6 +19,17 @@ export const LIVERY_CHOICES: Array<[string, string]> = [
   ["sunburst", "Sunburst"],
 ];
 
+/** Single player: drive as you like, against the clock, or against the computer. */
+export type DriveMode = "open" | "timed" | "race";
+/** How good the computer's drivers are (aiDriver.ts). */
+export type Skill = "easy" | "medium" | "hard";
+export const SKILL_CHOICES: Array<[Skill, string]> = [
+  ["easy", "Easy"],
+  ["medium", "Medium"],
+  ["hard", "Hard"],
+];
+export type RaceSetup = { laps: number; opponents: number; skill: Skill };
+
 /** Racing line colours: brake / coast / power, or one colour. */
 export type LineStyle = "multi" | "white" | "yellow" | "cyan" | "magenta" | "orange";
 export const LINE_STYLES: Array<[LineStyle, string]> = [
@@ -29,24 +40,122 @@ export const LINE_STYLES: Array<[LineStyle, string]> = [
   ["magenta", "Magenta"],
   ["orange", "Orange"],
 ];
-/** Keys the sim already uses (KeyboardEvent.key, lower case): the racing line key can't be one of these. */
-export const RESERVED_KEYS = ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "r", "c", " ", "escape", "tab", "enter"];
-/** How a racing line key reads on screen ("l" → "L", " " → "Space"). */
+/** What keys do while driving, in the order Options shows them. Each has up to two keys (KeyboardEvent.key, lower case; "" for none). */
+export const KEY_ACTIONS = [
+  ["throttle", "Throttle"],
+  ["brake", "Brake / reverse"],
+  ["left", "Steer left"],
+  ["right", "Steer right"],
+  ["marshal", "Marshal"],
+  ["reset", "Reset car"],
+  ["camera", "Change camera"],
+  ["line", "Racing line"],
+  ["sound", "Mute sound"],
+  ["pause", "Pause"],
+  ["standLeft", "Move left on the rostrum"],
+  ["standRight", "Move right on the rostrum"],
+] as const;
+export type KeyAction = (typeof KEY_ACTIONS)[number][0];
+export type KeyMap = Record<KeyAction, [string, string]>;
+const DEFAULT_KEYS: KeyMap = {
+  throttle: ["w", "arrowup"],
+  brake: ["s", "arrowdown"],
+  left: ["a", ""],
+  right: ["d", ""],
+  marshal: [" ", ""],
+  reset: ["r", ""],
+  camera: ["c", ""],
+  line: ["l", ""],
+  sound: ["m", ""],
+  pause: ["p", ""],
+  standLeft: ["arrowleft", ""],
+  standRight: ["arrowright", ""],
+};
+export function loadKeys(prefs: SimPrefs = loadSimPrefs()): KeyMap {
+  const keys = structuredClone(DEFAULT_KEYS);
+  for (const [action] of KEY_ACTIONS) {
+    const own = prefs.keys?.[action];
+    if (Array.isArray(own)) keys[action] = [0, 1].map((slot) => (typeof own[slot] === "string" ? own[slot] : "")) as [string, string];
+  }
+  // (the racing line's was the only one you could choose before)
+  if (!prefs.keys && prefs.lineKey) return bindKey(keys, "line", 0, prefs.lineKey.toLowerCase()).keys;
+  return keys;
+}
+/** Gives an action a key, taking it off whatever had it ("from": that action's name). */
+export function bindKey(keys: KeyMap, action: KeyAction, slot: number, key: string): { keys: KeyMap; from: string } {
+  const next = structuredClone(keys);
+  let from = "";
+  if (key) {
+    for (const [other, label] of KEY_ACTIONS) {
+      next[other].forEach((k, i) => {
+        if (k !== key || (other === action && i === slot)) return;
+        next[other][i] = "";
+        if (other !== action) from = label;
+      });
+    }
+  }
+  next[action][slot] = key;
+  return { keys: next, from };
+}
+/** Keys that can't be chosen: Esc is always the menu, and the browser has uses for the others. */
+export const fixedKey = (key: string) => /^(escape|f\d+|shift|control|alt|altgraph|meta|os|capslock|contextmenu|dead|process|unidentified)$/.test(key);
+
+/** Anti-aliasing in the headset: samples a pixel (4 is the browser's own). */
+export const VR_AA_CHOICES: Array<[number, string]> = [
+  [0, "Off"],
+  [2, "2×"],
+  [4, "4×"],
+  [8, "8×"],
+];
+export const VR_SCALES = [1, 1.25, 1.5, 1.75];
+export const PICTURE_CHOICES: Array<[Picture, string]> = [
+  ["fast", "Fast"],
+  ["normal", "Normal"],
+  ["sharp", "Sharp"],
+];
+export type Picture = "fast" | "normal" | "sharp";
+/** The saved choices, with anything missing or odd filled in. */
+export const vrAa = (prefs: SimPrefs) => VR_AA_CHOICES.find(([n]) => n === prefs.vrAa)?.[0] ?? 4;
+export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? 1;
+export const picture = (prefs: SimPrefs): Picture => PICTURE_CHOICES.find(([p]) => p === prefs.picture)?.[0] ?? "normal";
+export const volume = (prefs: SimPrefs) => (typeof prefs.volume === "number" ? Math.min(1, Math.max(0, prefs.volume)) : 1);
+
+/** How a key reads on screen ("l" → "L", " " → "Space"). */
 export function keyLabel(key: string): string {
   if (key === " ") return "Space";
+  const arrows: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
+  if (arrows[key]) return arrows[key];
   return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 export type SimPrefs = {
   camera?: string;
   sound?: boolean;
+  /** 0 to 1: the car, the beeps and the announcer. */
+  volume?: number;
+  /** The race announcer: a voice's id, "off", or "" for the first British man's voice. */
+  voice?: string;
+  /** In practice, say each lap's time, and say so when it's the fastest yet. */
+  sayLaps?: boolean;
+  sayBest?: boolean;
   speedClass?: string;
+  mode?: string;
+  /** (what mode was before there were races) */
   timed?: boolean;
   timedMinutes?: number;
-  /** The racing line on the carpet: shown, its key (KeyboardEvent.key, lower case; default "l") and colour style. */
+  race?: Partial<RaceSetup>;
+  /** Practice: a see-through replay of your best lap (on unless it's false). */
+  ghost?: boolean;
+  /** The racing line on the carpet: shown, and its colour style. */
   lineOn?: boolean;
+  /** (its key, before every key could be chosen) */
   lineKey?: string;
   lineStyle?: string;
+  keys?: Partial<KeyMap>;
+  /** Samples a pixel in the headset, its resolution (1 is the headset's own choice), and how finely the page is drawn. */
+  vrAa?: number;
+  vrScale?: number;
+  picture?: string;
 };
 
 export function loadSimPrefs(): SimPrefs {

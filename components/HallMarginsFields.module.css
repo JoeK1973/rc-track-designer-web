@@ -28,6 +28,27 @@
   gap: 12px;
 }
 
+.boardRow {
+  display: grid;
+  grid-template-columns: 222px 120px minmax(120px, 270px);
+  align-items: center;
+  gap: 12px;
+}
+
+.boardRow select {
+  padding: 7px 10px;
+}
+
+.boardRow input[type="range"] {
+  accent-color: var(--accent);
+}
+
+.swatch {
+  width: 14px;
+  height: 5px;
+}
+
+.boardRow .check,
 .row .check {
   display: flex;
   align-items: center;
@@ -39,6 +60,7 @@
   text-transform: capitalize;
 }
 
+.boardRow .check input,
 .row .check input {
   width: 17px;
   height: 17px;
@@ -65,12 +87,37 @@
   font-weight: 500;
 }
 
+.tables {
+  display: grid;
+  gap: 8px;
+  width: 300px;
+}
+
 .plan {
-  width: 230px;
-  height: 150px;
+  width: 300px;
+  height: 180px;
+  touch-action: none;
+}
+
+.table {
+  cursor: move;
+}
+
+.tableButtons {
+  display: flex;
+  gap: 6px;
+}
+
+.tableButtons button {
+  padding: 7px 10px;
+  font-size: 13px;
 }
 
 @media (max-width: 760px) {
+  .boardRow {
+    grid-template-columns: 1fr 110px;
+  }
+
   .row {
     grid-template-columns: 80px 105px minmax(0, 1fr);
   }

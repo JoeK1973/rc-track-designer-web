@@ -19,6 +19,7 @@ import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
   effectiveMargins,
   HALL_SIDES,
+  marginsWithMats,
   MIN_HALL,
   OPPOSITE,
   RIGHT_OF,
@@ -28,6 +29,9 @@ import {
   type HallMargins,
   type HallSide,
 } from "@/lib/hallMargins";
+import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { LANDING, placedTables, tableHalf, underRostrum, type PitTable } from "@/lib/pitTables";
 
 /** Height of the rostrum deck above the floor (metres). */
 export const ROSTRUM_HEIGHT = 1.0;
@@ -192,23 +196,6 @@ function makeCheckerTexture() {
   return texture;
 }
 
-function makeBannerTexture(text: string) {
-  const { element, ctx } = canvas(1024, 128);
-  ctx.fillStyle = "#f4d21c";
-  ctx.fillRect(0, 0, 1024, 128);
-  ctx.strokeStyle = "#1a1a1a";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 1008, 112);
-  ctx.fillStyle = "#151515";
-  ctx.font = "bold 64px Arial, Helvetica, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, 512, 68, 960);
-  const texture = new THREE.CanvasTexture(element);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** Loads a tiling texture from /public. */
 function loadTexture(renderer: THREE.WebGLRenderer, keep: Keep, path: string, colour: boolean) {
   return new Promise<THREE.Texture>((resolve, reject) =>
@@ -238,24 +225,79 @@ const DECAL = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits
 const BEAM_W = 0.064;
 const BEAM_H = 0.05;
 const BEAM_CORNER = 0.008;
+/**
+ * The perimeter: 100 mm square white downpipe in 4 m lengths, joined at the
+ * corners by wooden L-pieces that push into it.
+ */
+const PIPE = 0.1;
+const PIPE_LENGTH = 4;
+const PIPE_CORNER = 0.011;
+const PIPE_WOOD = 0.092;
 /** The tape texture covers once round the beam and 0.3 m along it. */
 const TAPE_TILE = 0.3;
 
-/** A square beam with rounded edges, lying along x, standing on y = 0. */
-function beamGeometry(length: number) {
+/**
+ * The barrier pieces cut to fit inside the perimeter: one that reaches the
+ * track's edge stops against the downpipe (just inside it, so a slanted end
+ * leaves no gap) instead of coming out of the other side.
+ */
+function fitted(pipes: BuiltTrack["pipes"], trackLength: number, trackWidth: number) {
+  const out: BuiltTrack["pipes"] = [];
+  const low = PIPE / 2;
+  for (const pipe of pipes) {
+    const { a } = pipe;
+    const d = { x: pipe.b.x - a.x, y: pipe.b.y - a.y };
+    let from = 0;
+    let to = 1;
+    for (const [at, step, high] of [[a.x, d.x, trackLength - low], [a.y, d.y, trackWidth - low]]) {
+      if (Math.abs(step) < 1e-9) {
+        if (at < low || at > high) to = -1;
+        continue;
+      }
+      const t0 = (low - at) / step;
+      const t1 = (high - at) / step;
+      from = Math.max(from, Math.min(t0, t1));
+      to = Math.min(to, Math.max(t0, t1));
+    }
+    if (to <= from) continue;
+    const cut = { ...pipe };
+    if (from > 0) cut.a = { x: a.x + d.x * from, y: a.y + d.y * from };
+    if (to < 1) {
+      cut.b = { x: a.x + d.x * to, y: a.y + d.y * to };
+      cut.oval = false; // (its loop would be past the downpipe)
+    }
+    out.push(cut);
+  }
+  return out;
+}
+
+/** The lengths of downpipe along a side this long: 4 m ones, then what's left, between the corners. */
+function pipeLengths(side: number) {
+  const out: number[] = [];
+  let left = side - 2 * PIPE;
+  for (; left > PIPE_LENGTH + 0.005; left -= PIPE_LENGTH) out.push(PIPE_LENGTH);
+  if (left > 0.005) out.push(left);
+  return out;
+}
+
+/**
+ * A square beam with rounded edges, lying along x, standing on y = 0. Its
+ * texture goes once round it and covers `tile` metres along it.
+ */
+function beamGeometry(length: number, wide = BEAM_W, high = BEAM_H, corner = BEAM_CORNER, tile = TAPE_TILE, shift = 0) {
   // Cross-section in (z, y), anticlockwise, rounded corners.
   const section: Array<[number, number]> = [];
-  const hw = BEAM_W / 2;
+  const hw = wide / 2;
   const corners: Array<[number, number, number]> = [
-    [hw - BEAM_CORNER, BEAM_CORNER, -Math.PI / 2],
-    [hw - BEAM_CORNER, BEAM_H - BEAM_CORNER, 0],
-    [-hw + BEAM_CORNER, BEAM_H - BEAM_CORNER, Math.PI / 2],
-    [-hw + BEAM_CORNER, BEAM_CORNER, Math.PI],
+    [hw - corner, corner, -Math.PI / 2],
+    [hw - corner, high - corner, 0],
+    [-hw + corner, high - corner, Math.PI / 2],
+    [-hw + corner, corner, Math.PI],
   ];
   for (const [cz, cy, start] of corners) {
     for (let i = 0; i <= 4; i += 1) {
       const a = start + (i / 4) * (Math.PI / 2);
-      section.push([cz + Math.cos(a) * BEAM_CORNER, cy + Math.sin(a) * BEAM_CORNER]);
+      section.push([cz + Math.cos(a) * corner, cy + Math.sin(a) * corner]);
     }
   }
   section.push(section[0]);
@@ -271,7 +313,7 @@ function beamGeometry(length: number) {
     const x = (end * length) / 2;
     section.forEach(([z, y], i) => {
       positions.push(x, y, z);
-      uvs.push(along[i] / perimeter, x / TAPE_TILE);
+      uvs.push(along[i] / perimeter, shift + x / tile);
     });
   }
   const n = section.length;
@@ -282,11 +324,11 @@ function beamGeometry(length: number) {
   for (const [end, flip] of [[-1, true], [1, false]] as Array<[number, boolean]>) {
     const start = positions.length / 3;
     const x = (end * length) / 2;
-    positions.push(x, BEAM_H / 2, 0);
-    uvs.push(0.5, x / TAPE_TILE);
+    positions.push(x, high / 2, 0);
+    uvs.push(0.5, shift + x / tile);
     section.forEach(([z, y]) => {
       positions.push(x, y, z);
-      uvs.push(0.5 + z / BEAM_W, x / TAPE_TILE + y / TAPE_TILE);
+      uvs.push(0.5 + z / wide, shift + (x + y) / tile);
     });
     for (let i = 0; i < n - 1; i += 1) {
       if (flip) indices.push(start, start + 1 + i, start + 2 + i);
@@ -312,6 +354,56 @@ function scaleUv(geometry: THREE.BufferGeometry, su: number, sv: number) {
 /* ------------------------------------------------------------------ */
 /* Building blocks                                                     */
 /* ------------------------------------------------------------------ */
+
+/**
+ * One crash mat, its middle at the origin, MAT_LONG along x: a foam block in a
+ * vinyl cover, round at the edges, slightly plump and a bit creased.
+ */
+function makeCrashMat() {
+  const h = [MAT_LONG / 2, MAT_HIGH / 2, MAT_THICK / 2];
+  const r = 0.035;
+  const steps = (half: number) => {
+    const flat = half - r;
+    const n = Math.max(2, Math.floor(flat / 0.04));
+    return [
+      ...[0, 0.3, 0.65].map((f) => -half + r * f),
+      ...Array.from({ length: n + 1 }, (_, i) => -flat + (2 * flat * i) / n),
+      ...[0.65, 0.3, 0].map((f) => half - r * f),
+    ];
+  };
+  const out: number[] = [];
+  for (let axis = 0; axis < 3; axis += 1) {
+    const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+    const [us, vs] = [steps(h[u]), steps(h[v])];
+    for (const way of [1, -1]) {
+      const point = (i: number, j: number) => {
+        const p = [0, 0, 0];
+        p[axis] = h[axis] * way;
+        p[u] = us[i];
+        p[v] = vs[j];
+        const core = p.map((c, k) => Math.max(-(h[k] - r), Math.min(h[k] - r, c)));
+        const off = p.map((c, k) => c - core[k]);
+        const far = Math.hypot(...off);
+        const [x, y, z] = core.map((c, k) => c + (off[k] / far) * r);
+        const crease = Math.sin(x * 9 + y * 5 + Math.sin(y * 7) * 1.3) + 0.6 * Math.sin(x * 4 - y * 11 + 1);
+        const plump = Math.max(0, (1 - (x / h[0]) ** 2) * (1 - (y / h[1]) ** 2));
+        return [x, y, z + (z / h[2]) * plump * (0.012 + 0.008 * crease)];
+      };
+      for (let i = 0; i < us.length - 1; i += 1) {
+        for (let j = 0; j < vs.length - 1; j += 1) {
+          const q = [point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)];
+          for (const k of way > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) out.push(...q[k]);
+        }
+      }
+    }
+  }
+  const soup = new THREE.BufferGeometry();
+  soup.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+  const geometry = mergeVertices(soup, 1e-4);
+  geometry.computeVertexNormals();
+  soup.dispose();
+  return geometry;
+}
 
 function box(
   keep: Keep,
@@ -363,8 +455,8 @@ export function buildEnvironment(
   trackLength: number,
   trackWidth: number,
   rostrumSide: RostrumSide,
-  bannerText: string,
-  trackMargins: HallMargins | null = null
+  ownMargins: HallMargins | null = null,
+  pitTables: PitTable[] = []
 ) {
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
@@ -372,7 +464,9 @@ export function buildEnvironment(
     return item;
   };
   const random = seededRandom(99);
-  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins);
+  const trackMargins = marginsWithMats(ownMargins, track.matsSide);
+  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins, pitTables);
+  const ownTables = placedTables(pitTables, trackMargins, rostrumSide, trackLength, trackWidth).filter((t) => !underRostrum(t, placement, STEPS_RUN));
 
   // Hall size: the track plus the gap on each side. A track with no gaps of
   // its own gets a hall with room for all of the club's doors and so on.
@@ -451,12 +545,10 @@ export function buildEnvironment(
   floor.receiveShadow = true;
   hall.add(floor);
 
-  // The race carpet covers 0.45 m past the track all round, or up to the wall.
-  const over = (side: HallSide) => Math.min(0.45, wallAt(side));
-  const carpetX = -over("left");
-  const carpetZ = -over("top");
-  const carpetW = trackLength + over("left") + over("right");
-  const carpetD = trackWidth + over("top") + over("bottom");
+  // The race carpet ends at the track's edge, under the downpipe: the gaps to
+  // the walls are bare floor.
+  const carpetW = trackLength;
+  const carpetD = trackWidth;
 
   // Court markings on the wood, only the parts outside the carpet: they are
   // pulled towards the camera, so they would show through it.
@@ -488,10 +580,10 @@ export function buildEnvironment(
         : [[a, b]]
       ).filter(([p, q]) => q > p);
     for (const z of [z0, z1])
-      for (const [p, q] of pieces(x0, x1, z > carpetZ && z < carpetZ + carpetD, carpetX, carpetX + carpetW))
+      for (const [p, q] of pieces(x0, x1, z > 0 && z < carpetD, 0, carpetW))
         add(q - p, w, (p + q) / 2, z);
     for (const x of [x0, x1])
-      for (const [p, q] of pieces(z0, z1, x > carpetX && x < carpetX + carpetW, carpetZ, carpetZ + carpetD))
+      for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
   courtRect(0.9, lineMaterials[0], -0.002);
@@ -523,18 +615,71 @@ export function buildEnvironment(
   const stand = (object: THREE.Object3D, wall: keyof typeof wallSides, place: THREE.Matrix4) =>
     club.walls[wall].clone().multiply(place).decompose(object.position, object.quaternion, object.scale);
 
-  // Blue crash mats, stood in the corner by the single door.
-  if (gapAt("d") >= 0.6 && gapAt("a") >= 1 && club.length - club.bays[club.bays.length - 2] > 2.6) {
-    club.keepClear.d.push([club.length - 1.5, club.length]);
-    const matMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1d3f7e, roughness: 0.6 }));
-    for (let i = 0; i < 3; i += 1) {
-      const mat = box(keep, hall, matMaterial, [1.25, 1.2, 0.05], [0, 0, 0], { receive: true });
+  /** The stretches of a wall with any of the tables placed one at a time within reach of it. */
+  const onWall = (wall: keyof typeof wallSides, reach: number) => {
+    const inverse = club.walls[wall].clone().invert();
+    return ownTables.flatMap((t): Array<[number, number]> => {
+      const h = tableHalf(t);
+      const a = new THREE.Vector3(t.x - h.x, 0, t.y - h.y).applyMatrix4(inverse);
+      const b = new THREE.Vector3(t.x + h.x, 0, t.y + h.y).applyMatrix4(inverse);
+      return Math.min(a.z, b.z) < reach ? [[Math.min(a.x, b.x) - 0.1, Math.max(a.x, b.x) + 0.1]] : [];
+    });
+  };
+
+  // The two crash mats, side by side at the end of the straight.
+  const mats = track.mats;
+  const matsWall = (["a", "b", "c", "d"] as const).find((wall) => wallSides[wall] === track.matsSide)!;
+  const matsZone: Array<[number, number]> = [];
+  if (mats) {
+    const level = mats.side === "top" || mats.side === "bottom";
+    const u = new THREE.Vector3(level ? mats.at : 0, 0, level ? 0 : mats.at).applyMatrix4(club.walls[matsWall].clone().invert()).x;
+    const half = (mats.count * MAT_LONG + (mats.count - 1) * MAT_SPARE) / 2;
+    matsZone.push([u - half - 0.1, u + half + 0.1]);
+    const vinyl = keep(new THREE.MeshStandardMaterial({ color: 0x1b4a9c, roughness: 0.36 }));
+    const trim = keep(new THREE.MeshStandardMaterial({ color: 0x102a5c, roughness: 0.5 }));
+    const shape = keep(makeCrashMat());
+    const [h, t] = [MAT_HIGH / 2, MAT_THICK / 2];
+    for (let i = 0; i < mats.count; i += 1) {
+      // Their top back edges rest on the columns; the foam gives on the floor.
+      const group = new THREE.Group();
       stand(
-        mat,
-        "d",
-        new THREE.Matrix4().makeRotationX(-0.12).setPosition(club.length - 0.72 - i * 0.05, 0.6, 0.12 + i * 0.06)
+        group,
+        matsWall,
+        new THREE.Matrix4()
+          .makeRotationX(-MAT_LEAN)
+          .setPosition(
+            u - half + MAT_LONG / 2 + i * (MAT_LONG + MAT_SPARE),
+            h * Math.cos(MAT_LEAN) + t * Math.sin(MAT_LEAN) - 0.008,
+            WALL_DEPTH + h * Math.sin(MAT_LEAN) + t * Math.cos(MAT_LEAN)
+          )
       );
+      hall.add(group);
+      const mat = new THREE.Mesh(shape, vinyl);
+      mat.castShadow = true;
+      mat.receiveShadow = true;
+      group.add(mat);
+      // The cover's seams, round the edges of both faces, and its handles.
+      const [x, y] = [MAT_LONG / 2 - 0.006, h - 0.006];
+      for (const z of [t - 0.006, 0.006 - t]) {
+        for (const s of [-1, 1]) {
+          box(keep, group, trim, [2 * x, 0.012, 0.012], [0, s * y, z]);
+          box(keep, group, trim, [0.012, 2 * y, 0.012], [s * x, 0, z]);
+        }
+      }
+      for (const s of [-0.5, 0.5]) box(keep, group, trim, [0.2, 0.012, 0.03], [s, h + 0.004, 0]);
     }
+  }
+
+  // Stretches of each side's wall with doors and so on, along the track's x or y.
+  const wallClear: Partial<Record<HallSide, Array<[number, number]>>> = {};
+  for (const wall of ["a", "b", "c", "d"] as const) {
+    const side = wallSides[wall];
+    const level = side === "top" || side === "bottom";
+    const zones = [...club.keepClear[wall], ...(wall === "d" ? club.whiteboards : [])];
+    wallClear[side] = zones.map((zone) => {
+      const ends = zone.map((u) => new THREE.Vector3(u, 0, 0).applyMatrix4(club.walls[wall])).map((p) => (level ? p.x : p.z));
+      return [Math.min(...ends), Math.max(...ends)];
+    });
   }
 
   // Pit tables along the walls that have them, clear of the doors, the
@@ -559,13 +704,16 @@ export function buildEnvironment(
     ];
     if (wall === "c" && gapAt("c") < ROSTRUM_ROOM + TABLE_ROOM) {
       const mid = new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls.c.clone().invert()).x;
-      const half = placement.span / 2 + STEPS_ROOM + 0.1; // with its steps
+      const half = placement.span / 2 + STEPS_ROOM + LANDING; // with its steps, and a way off them
       clear.push([mid - half, mid + half]);
-    } else if (wall === "b" && club.width < 8) {
-      clear.push([long - gapAt("c") - 0.3, long]);
-    } else if (wall === "d" && club.width < 8) {
-      clear.push([0, gapAt("c") + 0.3]);
+    } else if (wall === "b" || wall === "d") {
+      // Beside the rostrum's steps, unless there's room to get off them.
+      const off = new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls[wall].clone().invert()).z - placement.span / 2 - STEPS_ROOM;
+      const deep = gapAt("c") + 0.3;
+      if (club.width < 8 || off < 1 + LANDING) clear.push(wall === "b" ? [long - deep, long] : [0, deep]);
     }
+    clear.push(...onWall(wall, 1.2));
+    if (wall === matsWall) clear.push(...matsZone);
     clear.sort((a, b) => a[0] - b[0]);
     let from = clear[0][1];
     for (const [start, stop] of clear) {
@@ -621,7 +769,7 @@ export function buildEnvironment(
     carpetMaterial
   );
   carpet.rotation.x = -Math.PI / 2;
-  carpet.position.set(carpetX + carpetW / 2, 0, carpetZ + carpetD / 2);
+  carpet.position.set(carpetW / 2, 0, carpetD / 2);
   carpet.receiveShadow = true;
   hall.add(carpet);
   void Promise.all([
@@ -644,7 +792,7 @@ export function buildEnvironment(
   const tapePositions: Array<[number, number, number]> = [];
   for (let z = 2; z < carpetD - 0.45; z += 2) {
     for (let x = 0.3; x < carpetW - 0.6; x += 0.55 + random() * 0.5) {
-      tapePositions.push([x + carpetX, z + carpetZ + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
+      tapePositions.push([x, z + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
     }
   }
   const tapes = new THREE.InstancedMesh(tapeGeometry, tapeMaterial, tapePositions.length);
@@ -658,27 +806,62 @@ export function buildEnvironment(
   tapes.receiveShadow = true;
   hall.add(tapes);
 
-  // Low black edging boards around the carpet, except where there's only the
-  // wall: the others run up to it.
-  const boardMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.55 }));
-  const capMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.35, metalness: 0.7 }));
-  const boarded = (side: HallSide) => margins[side].gap >= 0.3;
-  const o = (side: HallSide) => (boarded(side) ? 0.25 : wallAt(side));
-  const edgeW = trackLength + o("left") + o("right");
-  const edgeD = trackWidth + o("top") + o("bottom");
-  const edgeX = (trackLength + o("right") - o("left")) / 2;
-  const edgeZ = (trackWidth + o("bottom") - o("top")) / 2;
-  const sides: Array<[HallSide, number, number, number, number]> = [
-    ["top", edgeX, -o("top"), edgeW, 0],
-    ["bottom", edgeX, trackWidth + o("bottom"), edgeW, 0],
-    ["left", -o("left"), edgeZ, edgeD, Math.PI / 2],
-    ["right", trackLength + o("right"), edgeZ, edgeD, Math.PI / 2],
-  ];
-  for (const [side, x, z, len, rot] of sides) {
-    if (!boarded(side)) continue;
-    box(keep, hall, boardMaterial, [len, 0.18, 0.025], [x, 0.09, z], { rotationY: rot, cast: true, receive: true });
-    box(keep, hall, capMaterial, [len, 0.012, 0.035], [x, 0.186, z], { rotationY: rot });
+  // The downpipe perimeter: its outside is along the track's edges, with the
+  // lengths on each side stopping short of the corners, where the L-pieces
+  // show. The last length on a side is cut to fit (a 19 m side has four and a
+  // 2.8 m one).
+  const plastic = keep(new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.38 }));
+  const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
+  const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
+  for (const [material, file] of [[plastic, "pipe_diff"], [wood, "pine_diff"]] as const) {
+    loadTexture(renderer, keep, `/textures/downpipe/${file}.jpg`, true)
+      .then((map) => {
+        material.map = map;
+        material.color.set(0xffffff);
+        material.needsUpdate = true;
+      })
+      .catch(() => undefined);
   }
+  const half = PIPE / 2;
+  const lit = { cast: true, receive: true };
+  let pipeCount = 0;
+  const pipeSides: Array<[number, number, number, number, number]> = [
+    // where it starts (x, z), which way it goes, how long it is
+    [0, half, 1, 0, trackLength],
+    [trackLength - half, 0, 0, 1, trackWidth],
+    [trackLength, trackWidth - half, -1, 0, trackLength],
+    [half, trackWidth, 0, -1, trackWidth],
+  ];
+  for (const [x0, z0, ux, uz, side] of pipeSides) {
+    const turn = -Math.atan2(uz, ux);
+    const lengths = pipeLengths(side);
+    let at = PIPE;
+    lengths.forEach((size, i) => {
+      // (a hair's gap where two lengths meet, with the joint inside showing)
+      const pipe = new THREE.Mesh(keep(beamGeometry(size - 0.003, PIPE, PIPE, PIPE_CORNER, PIPE_LENGTH, pipeCount * 0.37)), plastic);
+      pipe.position.set(x0 + ux * (at + size / 2), 0, z0 + uz * (at + size / 2));
+      pipe.rotation.y = turn;
+      pipe.castShadow = true;
+      pipe.receiveShadow = true;
+      hall.add(pipe);
+      pipeCount += 1;
+      at += size;
+      if (i < lengths.length - 1) box(keep, hall, joint, [0.1, PIPE_WOOD, PIPE_WOOD], [x0 + ux * at, half, z0 + uz * at], { rotationY: turn });
+    });
+    // The L-piece at this side's start: one arm into this side's pipe and one
+    // (from the other arm's face) into the last side's.
+    const spare = (PIPE - PIPE_WOOD) / 2;
+    const reach = 0.15;
+    const a = (spare + reach) / 2;
+    box(keep, hall, wood, [reach - spare, PIPE_WOOD, PIPE_WOOD], [x0 + ux * a, half, z0 + uz * a], { ...lit, rotationY: turn });
+    const b = (PIPE - spare + reach) / 2 - half;
+    box(keep, hall, wood, [reach - PIPE + spare, PIPE_WOOD, PIPE_WOOD], [x0 + ux * half - uz * b, half, z0 + uz * half + ux * b], {
+      ...lit,
+      rotationY: turn - Math.PI / 2,
+    });
+  }
+
+  const pipes = fitted(track.pipes, trackLength, trackWidth);
 
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end
@@ -716,7 +899,7 @@ export function buildEnvironment(
   // Where piece ends meet, and in which directions the pieces leave.
   const endKey = (p: { x: number; y: number }) => `${Math.round(p.x * 200)},${Math.round(p.y * 200)}`;
   const ends = new Map<string, Array<{ x: number; y: number }>>();
-  for (const pipe of track.pipes) {
+  for (const pipe of pipes) {
     const len = Math.hypot(pipe.b.x - pipe.a.x, pipe.b.y - pipe.a.y);
     if (len < 0.01) continue;
     const d = { x: (pipe.b.x - pipe.a.x) / len, y: (pipe.b.y - pipe.a.y) / len };
@@ -739,7 +922,7 @@ export function buildEnvironment(
   };
   let beamIndex = 0;
 
-  for (const pipe of track.pipes) {
+  for (const pipe of pipes) {
     const dx = pipe.b.x - pipe.a.x;
     const dz = pipe.b.y - pipe.a.y;
     const fullLength = Math.hypot(dx, dz);
@@ -914,13 +1097,23 @@ export function buildEnvironment(
       tube(keep, rostrumFrame, aluminium, 0.02, new THREE.Vector3(x, ROSTRUM_HEIGHT, z), new THREE.Vector3(x, ROSTRUM_HEIGHT + 1.0, z));
     }
   }
-  // Banner on the front rail.
-  const bannerTexture = keep(makeBannerTexture(bannerText));
-  const banner = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(Math.min(span * 0.6, 3.2), 0.42)),
-    keep(new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.7 }))
-  );
-  banner.position.set(0.645, ROSTRUM_HEIGHT + 0.72, 0);
+  // The club's banner on the front rail (the game's tools/make_club_banner.py
+  // draws it), tied to the outside of the rails.
+  const bannerWide = Math.min(span * 0.6, 3.2);
+  const bannerHigh = (bannerWide * 400) / 2048;
+  const bannerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4d21c, roughness: 0.6 }));
+  loadTexture(renderer, keep, "/textures/banner/frome_banner.png", true)
+    .then((texture) => {
+      bannerMaterial.map = texture;
+      bannerMaterial.color.set(0xf5f5f5);
+      bannerMaterial.emissiveMap = texture;
+      bannerMaterial.emissive.set(0xffffff);
+      bannerMaterial.emissiveIntensity = 0.3;
+      bannerMaterial.needsUpdate = true;
+    })
+    .catch(() => undefined);
+  const banner = new THREE.Mesh(keep(new THREE.PlaneGeometry(bannerWide, bannerHigh)), bannerMaterial);
+  banner.position.set(0.685, ROSTRUM_HEIGHT + 0.99 - bannerHigh / 2, 0);
   banner.rotation.y = Math.PI / 2;
   rostrum.add(banner);
   // Plain back, so drivers don't see the lettering reversed.
@@ -1011,11 +1204,40 @@ export function buildEnvironment(
     );
   });
 
+  // The tables placed one at a time (the game's tools/blender/make_pit_table.py).
+  const tablesReady = new Promise<boolean>((resolve) => {
+    if (!ownTables.length) return resolve(false);
+    new GLTFLoader().load(
+      "/models/pit_table.glb",
+      (gltf) => {
+        if (disposed) return resolve(false);
+        gltf.scene.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          keep(mesh.geometry);
+          (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => keep(m));
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+        });
+        for (const t of ownTables) {
+          const table = gltf.scene.clone();
+          table.position.set(t.x, 0, t.y);
+          table.rotation.y = t.turn === 90 ? Math.PI / 2 : 0;
+          hall.add(table);
+        }
+        resolve(true);
+      },
+      undefined,
+      () => resolve(false)
+    );
+  });
+
   return {
-    propsReady,
+    propsReady: Promise.all([propsReady, tablesReady]).then((ready) => ready.some(Boolean)),
     rostrum: placement,
     bounds,
     margins,
+    wallClear,
     hall,
     roof: club.roof,
     ground: [floor, carpet],

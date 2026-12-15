@@ -20,14 +20,14 @@
   outline: none;
 }
 
-.topBar {
+.bottomBar {
   position: absolute;
-  top: 14px;
+  bottom: 14px;
   left: 14px;
   right: 14px;
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 12px;
   pointer-events: none;
 }
@@ -41,50 +41,6 @@
   padding: 12px 14px;
 }
 
-.trackName {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: #ff8a78;
-  text-transform: uppercase;
-  margin: 0 0 6px;
-}
-
-.speed {
-  font-size: 40px;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.speed small {
-  font-size: 14px;
-  font-weight: 700;
-  color: #aeb9c2;
-  margin-left: 4px;
-}
-
-.laps {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 3px 14px;
-  margin-top: 10px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.laps span:nth-child(odd) {
-  color: #aeb9c2;
-}
-
-.laps strong {
-  text-align: right;
-}
-
-.invalid {
-  color: #ffb4a8;
-}
-
 .note {
   max-width: 230px;
   margin: 8px 0 0;
@@ -95,7 +51,9 @@
 
 .controls {
   display: flex;
+  flex: 1 1 0;
   flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -134,9 +92,7 @@
 }
 
 .help {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
+  flex: 0 1 400px;
   font-size: 12px;
   line-height: 1.6;
   color: #d5dde3;
@@ -168,9 +124,6 @@
 }
 
 @media (max-width: 700px) {
-  .topBar {
-    flex-direction: column;
-  }
   .controls {
     justify-content: flex-start;
   }
@@ -181,8 +134,10 @@
 
 /* Controller setup */
 .modalBackdrop {
-  position: absolute;
+  /* (over the site's header when a window is opened from the menu) */
+  position: fixed;
   inset: 0;
+  z-index: 1000;
   display: grid;
   place-items: center;
   background: rgba(8, 12, 16, 0.55);
@@ -198,6 +153,27 @@
   border-radius: 16px;
   padding: 22px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.pause {
+  width: min(340px, 100%);
+  display: grid;
+  gap: 10px;
+}
+.pauseVolume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+}
+.pauseVolume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: #e54b38;
+}
+.pauseVolume span {
+  min-width: 48px;
+  text-align: right;
 }
 
 .modalHeader {
@@ -646,36 +622,7 @@ input.sheetInput::-webkit-inner-spin-button {
 .onlineError {
   color: #ff9b8f;
   font-size: 13px;
-}
-.standings {
-  position: absolute;
-  left: 14px;
-  bottom: 110px;
-  min-width: 200px;
-  font-size: 13px;
-  color: #e6ecf0;
-}
-.standings ol {
-  margin: 6px 0 0;
-  padding-left: 20px;
-}
-.standings li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.countdown {
-  position: absolute;
-  left: 50%;
-  top: 30%;
-  transform: translate(-50%, -50%);
-  font-size: 96px;
-  font-weight: 900;
-  color: #fff;
-  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
-  pointer-events: none;
-}
-.linkList {
+}.linkList {
   list-style: none;
   padding: 0;
   margin: 8px 0;
@@ -741,6 +688,9 @@ input.sheetInput::-webkit-inner-spin-button {
   border-collapse: collapse;
   font-size: 13px;
   width: 100%;
+}
+.eventTable + .resultsList {
+  margin-top: 14px;
 }
 .eventTable th {
   text-align: left;

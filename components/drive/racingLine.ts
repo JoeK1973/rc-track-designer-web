@@ -20,7 +20,7 @@ import type { DistanceField } from "./laneLine";
 import type { StartLine, Vec2 } from "./trackGeometry";
 import type { LineStyle } from "./simPrefs";
 
-export { LINE_STYLES, RESERVED_KEYS, type LineStyle } from "./simPrefs";
+export { LINE_STYLES, type LineStyle } from "./simPrefs";
 
 const GRID = 0.1; // m, the route search's grid
 const MIN_CLEAR = 0.14; // m from a barrier: room for half the car

@@ -6,7 +6,9 @@
 //   y: 0 → trackWidth, top → bottom
 // The 3D scene maps x → world X and y → world Z (Y is up).
 
-import { effectiveMargins, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins } from "@/lib/hallMargins";
+import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins, type HallSide } from "@/lib/hallMargins";
+import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
+import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
 
 export type DrivePieceType = "straight" | "oval" | "yellow-marker" | "red-marker";
 
@@ -131,6 +133,9 @@ export type BuiltTrack = {
   bumps: number[];
   start: { x: number; y: number; heading: number };
   startLine: StartLine | null;
+  /** The wall the crash mats are at, and where (null: no room). */
+  matsSide: HallSide;
+  mats: CrashMats | null;
   /** The finals grid placed in the designer, pole first (empty: startSpots finds one). */
   grid: Array<{ x: number; y: number; heading: number }>;
 };
@@ -141,9 +146,10 @@ export const PIPE_RADIUS = 0.033;
 export const OVAL_LOOP_RADIUS = 0.075;
 /** Markers are 30 cm diameter in the designer. */
 export const MARKER_RADIUS = 0.15;
-/** Perimeter fence offset outside the track area. */
-const FENCE_OFFSET = 0.25;
+/** The perimeter is 100 mm square downpipe, its outside along the track's edges. */
 const FENCE_RADIUS = 0.05;
+/** The hall's walls: solid for cars that get over the perimeter (carPhysics.ts knows them by this radius). */
+const WALL_RADIUS = 0.04;
 /** The steps at each end of the rostrum: how far they run, and the room they need. */
 export const STEPS_RUN = 1;
 export const STEPS_ROOM = 1.05;
@@ -188,6 +194,15 @@ export function raycast(
   return maxDistance;
 }
 
+/** Where the race starts and which way it goes; null: the track doesn't say. */
+export function raceStart(line: unknown, arrow: DriveDirectionArrow | null, trackLength: number, trackWidth: number): { centre: Vec2; dir: Vec2 } | null {
+  const own = cleanStartLine(line);
+  if (own) return { centre: { x: (own.a.x + own.b.x) / 2, y: (own.a.y + own.b.y) / 2 }, dir: startLineDirection(own) };
+  if (!arrow) return null;
+  const h = deg(arrow.rotation);
+  return { centre: { x: (arrow.x / 100) * trackLength, y: (arrow.y / 100) * trackWidth }, dir: { x: Math.cos(h), y: Math.sin(h) } };
+}
+
 export function buildTrack(
   pieces: DrivePiece[],
   trackLength: number,
@@ -196,8 +211,12 @@ export function buildTrack(
   margins: HallMargins | null = null,
   rostrum: RostrumSide = "bottom",
   ownLine: DriveStartLine | null = null,
-  gridPositions: DriveGridPosition[] = []
+  gridPositions: DriveGridPosition[] = [],
+  pitTables: PitTable[] = []
 ): BuiltTrack {
+  const race = raceStart(ownLine, directionArrow, trackLength, trackWidth);
+  const wallOfMats = matsSide(rostrum, race?.dir ?? null);
+  margins = marginsWithMats(margins, wallOfMats);
   const segments: SegmentCollider[] = [];
   const circles: CircleCollider[] = [];
   const pipes: BuiltTrack["pipes"] = [];
@@ -229,19 +248,14 @@ export function buildTrack(
     }
   }
 
-  // Perimeter fence just outside the track area, or the hall's wall where
-  // that is closer.
+  // The downpipe perimeter along the edges, and the walls round it.
+  const ring = (x0: number, y0: number, x1: number, y1: number, r: number) => {
+    const corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    corners.forEach((a, i) => segments.push({ a, b: corners[(i + 1) % 4], r }));
+  };
   const m = effectiveMargins(margins, rostrum);
-  const o = (side: RostrumSide) => Math.min(FENCE_OFFSET, m[side].gap + FENCE_RADIUS);
-  const corners = [
-    { x: -o("left"), y: -o("top") },
-    { x: trackLength + o("right"), y: -o("top") },
-    { x: trackLength + o("right"), y: trackWidth + o("bottom") },
-    { x: -o("left"), y: trackWidth + o("bottom") },
-  ];
-  for (let i = 0; i < 4; i += 1) {
-    segments.push({ a: corners[i], b: corners[(i + 1) % 4], r: FENCE_RADIUS });
-  }
+  ring(FENCE_RADIUS, FENCE_RADIUS, trackLength - FENCE_RADIUS, trackWidth - FENCE_RADIUS, FENCE_RADIUS);
+  ring(-m.left.gap - WALL_RADIUS, -m.top.gap - WALL_RADIUS, trackLength + m.right.gap + WALL_RADIUS, trackWidth + m.bottom.gap + WALL_RADIUS, WALL_RADIUS);
 
   let start: BuiltTrack["start"];
   let startLine: StartLine | null = null;
@@ -320,36 +334,53 @@ export function buildTrack(
     start = { ...bestPoint, heading: bestHeading };
   }
 
+  // The crash mats, as solid as the walls.
+  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, margins, pitTables);
+  const mats = placeMats(wallOfMats, race?.centre ?? null, margins, rostrum, trackLength, trackWidth, stand, pitTables, STEPS_RUN);
+  if (mats) for (const wall of matsOutline(mats, margins, rostrum, trackLength, trackWidth, WALL_RADIUS)) segments.push({ ...wall, r: WALL_RADIUS });
+
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
-  return { segments, circles, pipes, markers, bumps, start, startLine, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
+  return { segments, circles, pipes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
 }
 
 /**
  * Where the rostrum (driver stand) sits, in track metres. With little room
- * behind it, it moves up to the track.
+ * behind it, it moves up to the track; and it moves along, or gets shorter,
+ * to leave a way off it past any pit tables.
  */
 export function rostrumPlacement(
   side: RostrumSide,
   trackLength: number,
   trackWidth: number,
-  margins: HallMargins | null = null
+  margins: HallMargins | null = null,
+  tables: PitTable[] = []
 ) {
   const m = effectiveMargins(margins, side);
   const offset = Math.min(1.3, m[side].gap - 0.685);
   const across = side === "left" || side === "right" ? trackWidth : trackLength;
   let span = Math.min(6, across * 0.6);
   let shift = 0;
+  let right = across / 2 + m[RIGHT_OF[side]].gap;
+  let left = across / 2 + m[OPPOSITE[RIGHT_OF[side]]].gap;
   if (margins) {
     // There are steps at both ends. Where the walls leave no room for them the
     // rostrum moves over, then gets shorter.
-    let right = across / 2 + m[RIGHT_OF[side]].gap;
-    let left = across / 2 + m[OPPOSITE[RIGHT_OF[side]]].gap;
     const narrow = Math.max(0, MIN_HALL - left - right) / 2;
     left += narrow;
     right += narrow;
     span = Math.max(0.9, Math.min(span, left + right - 2 * STEPS_ROOM));
     shift = Math.max(0, span / 2 + STEPS_ROOM - right) - Math.max(0, span / 2 + STEPS_ROOM - left);
   }
+  const taken: Array<[number, number]> = [];
+  for (const t of placedTables(tables, margins, side, trackLength, trackWidth)) {
+    const h = tableHalf(t);
+    // How far out from the track it is, and how far to the drivers' right.
+    const out = { top: -t.y, bottom: t.y - trackWidth, left: -t.x, right: t.x - trackLength }[side];
+    const along = { top: t.x - across / 2, bottom: across / 2 - t.x, left: across / 2 - t.y, right: t.y - across / 2 }[side];
+    const [hOut, hAlong] = side === "left" || side === "right" ? [h.x, h.y] : [h.y, h.x];
+    if (Math.abs(out - offset) < hOut + ROSTRUM_HALF - 1e-6) taken.push([along - hAlong, along + hAlong]);
+  }
+  if (taken.length) ({ shift, span } = makeRoom(shift, span, left, right, taken, STEPS_ROOM));
   switch (side) {
     case "top":
       return { x: trackLength / 2 + shift, y: -offset, facing: Math.PI / 2, span };
@@ -361,4 +392,14 @@ export function rostrumPlacement(
     default:
       return { x: trackLength / 2 - shift, y: trackWidth + offset, facing: -Math.PI / 2, span };
   }
+}
+
+/** One person's width on the rostrum (m), and how close to its ends you can stand. */
+export const STAND_STEP = 0.55;
+export const STAND_END = 0.4;
+
+/** Where the at-th of count drivers stands: metres to the right of the rostrum's middle (the game's main.gd stand_place). */
+export function standPlace(at: number, count: number, limit: number) {
+  if (at < 0 || count < 2) return 0;
+  return (at - (count - 1) / 2) * Math.min(STAND_STEP * 1.3, (2 * limit) / (count - 1));
 }

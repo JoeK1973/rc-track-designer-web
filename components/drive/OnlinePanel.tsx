@@ -203,7 +203,7 @@ export default function OnlinePanel({
               </>
             )}
 
-            {race && <EventPanel race={race} snapshot={snapshot} selfId={selfId} />}
+            {race && <EventPanel race={race} snapshot={snapshot} selfId={selfId} onDrive={onClose} />}
 
             <div className={styles.onlineActions}>
               <button type="button" className={styles.button} onClick={onLeave}>
@@ -220,32 +220,5 @@ export default function OnlinePanel({
         </p>
       </div>
     </div>
-  );
-}
-
-/** Live positions during a race. */
-export function OnlineStandings({ snapshot, countdown }: { snapshot: OnlineSnapshot; countdown: string }) {
-  if (snapshot.phase !== "countdown" && snapshot.phase !== "racing") return null;
-  return (
-    <>
-      {countdown && <div className={styles.countdown}>{countdown}</div>}
-      <div className={`${styles.panel} ${styles.standings}`}>
-        <strong>{snapshot.raceTitle || "Race"} · {snapshot.minutes > 0 ? `${snapshot.minutes} min` : `${snapshot.laps} laps`}</strong>
-        <ol>
-          {snapshot.standings.map((row) => (
-            <li key={row.id} className={row.self ? styles.selfRow : undefined}>
-              <span>{row.name}</span>
-              <span>
-                {snapshot.minutes > 0
-                  ? `${row.laps} lap${row.laps === 1 ? "" : "s"}${row.finished ? " 🏁" : ""}`
-                  : row.finished
-                    ? "🏁"
-                    : `${Math.min(row.laps, snapshot.laps)}/${snapshot.laps}`}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </>
   );
 }

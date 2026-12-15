@@ -12,9 +12,12 @@ export type HallMargins = Record<HallSide, HallMargin>;
 export const MAX_GAP = 20;
 /**
  * What the rostrum needs between the track and the wall. Its side of the hall
- * is never tighter than this, whatever the gap says.
+ * is never tighter than this, whatever the gap says: 40 cm of floor between
+ * the track and the rostrum's front, and its own depth.
  */
-export const ROSTRUM_ROOM = 1.65;
+export const ROSTRUM_ROOM = 1.77;
+/** What the crash mats need, at the end of the straight (see crashMats.ts). */
+export const MATS_ROOM = 0.4;
 /** The least gap pit tables and their chairs fit in. */
 export const TABLE_ROOM = 1.5;
 /** A hall is never smaller than this, or the rostrum and its steps wouldn't fit. */
@@ -56,3 +59,7 @@ export function effectiveMargins(margins: HallMargins | null | undefined, rostru
     return { gap, pitTables: from[side].pitTables && gap >= TABLE_ROOM - 0.001 };
   });
 }
+
+/** Margins (or null) with room for the crash mats on their side. */
+export const marginsWithMats = (margins: HallMargins | null, side: HallSide): HallMargins | null =>
+  !margins || margins[side].gap >= MATS_ROOM ? margins : { ...margins, [side]: { ...margins[side], gap: MATS_ROOM } };

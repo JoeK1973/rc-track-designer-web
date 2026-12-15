@@ -19,16 +19,34 @@ const STAGES: Record<RE.EventStage, string> = {
   done: "Finished",
 };
 
-export default function EventPanel({ race, snapshot, selfId }: { race: OnlineRace; snapshot: OnlineSnapshot; selfId: string }) {
+/** m:ss */
+const clock = (seconds: number) => {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+export default function EventPanel({
+  race,
+  snapshot,
+  selfId,
+  onDrive,
+}: {
+  race: OnlineRace;
+  snapshot: OnlineSnapshot;
+  selfId: string;
+  onDrive: () => void;
+}) {
   const ev = snapshot.event;
   const host = snapshot.role === "host";
   const busy = snapshot.phase === "countdown" || snapshot.phase === "racing";
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
-    if (!snapshot.breakEndsAt) return;
-    const id = window.setInterval(() => setNow(performance.now()), 500);
+    if (!snapshot.breakEndsAt && !snapshot.nextAt) return;
+    const tick = () => setNow(performance.now());
+    tick();
+    const id = window.setInterval(tick, 500);
     return () => window.clearInterval(id);
-  }, [snapshot.breakEndsAt]);
+  }, [snapshot.breakEndsAt, snapshot.nextAt]);
 
   if (!ev) {
     if (!host) return null;
@@ -49,6 +67,7 @@ export default function EventPanel({ race, snapshot, selfId }: { race: OnlineRac
   const name = (id: string) => RE.entryName(ev, id);
   const next = RE.nextRace(ev);
   const editable = host && ev.stage === "setup";
+  const held = snapshot.nextHeld >= 0;
   const cfg = ev.config;
   const set = (patch: Partial<RE.EventConfig>) => race.setEventConfig(patch);
 
@@ -150,6 +169,25 @@ export default function EventPanel({ race, snapshot, selfId }: { race: OnlineRac
           {stepper("A final legs", "aLegs", 1, 5)}
           {cfg.aLegs > 1 && stepper("A final legs that count", "aCountBest", 1, cfg.aLegs)}
           <p className={styles.modalHint}>Finals run from the lowest letter up; the A final is last. Other finals are one leg.</p>
+          <h3 className={styles.onlineHeading}>Between races</h3>
+          <div className={styles.eventRow}>
+            <span>Gap to next heat</span>
+            {editable && (
+              <button type="button" className={styles.button} disabled={cfg.gapSeconds <= 30} onClick={() => set({ gapSeconds: cfg.gapSeconds - 30 })}>
+                −
+              </button>
+            )}
+            <span className={styles.eventValue}>{clock(cfg.gapSeconds ?? 120)} min</span>
+            {editable && (
+              <button type="button" className={styles.button} disabled={cfg.gapSeconds >= 600} onClick={() => set({ gapSeconds: cfg.gapSeconds + 30 })}>
+                +
+              </button>
+            )}
+          </div>
+          <p className={styles.modalHint}>
+            Each race starts by itself this long after the last one ends. The drivers in it can practise until 30 seconds
+            before, when their cars are put in their starting places.
+          </p>
           <h3 className={styles.onlineHeading}>Comfort break before the finals</h3>
           {choice("Break", "breakOn", [
             [false, "Host starts the finals"],
@@ -187,10 +225,7 @@ export default function EventPanel({ race, snapshot, selfId }: { race: OnlineRac
               <p className={styles.eventNext}>Comfort break. The finals are next.</p>
               {snapshot.breakEndsAt > 0 && (
                 <p className={styles.modalText}>
-                  Finals start in {(() => {
-                    const left = Math.max(0, Math.ceil((snapshot.breakEndsAt - now) / 1000));
-                    return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-                  })()}
+                  Finals start in {clock((snapshot.breakEndsAt - now) / 1000)}
                 </p>
               )}
               {host ? (
@@ -210,13 +245,27 @@ export default function EventPanel({ race, snapshot, selfId }: { race: OnlineRac
               <p className={styles.modalHint}>
                 {next.drivers.map(name).join(", ")} · {next.minutes} min
               </p>
-              {host ? (
-                <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={() => race.startEventRace()}>
-                  Start {RE.raceTitle(next)}
-                </button>
-              ) : (
-                <p className={styles.modalHint}>Waiting for the host to start it.</p>
+              {(snapshot.nextAt > 0 || held) && (
+                <p className={styles.eventNext}>
+                  Starts in {clock(Math.min(cfg.gapSeconds ?? Infinity, (held ? snapshot.nextHeld : snapshot.nextAt - now) / 1000))}
+                  {held ? " · on hold" : ""}
+                </p>
               )}
+              <div className={styles.onlineActions}>
+                <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={onDrive}>
+                  {race.canDrive() ? "Practise" : "Watch"}
+                </button>
+                {host && (
+                  <>
+                    <button type="button" className={styles.button} onClick={() => race.eventHold(!held)}>
+                      {held ? "Carry on" : "Hold the countdown"}
+                    </button>
+                    <button type="button" className={styles.button} onClick={() => race.eventSkip()}>
+                      Start in 30 seconds
+                    </button>
+                  </>
+                )}
+              </div>
             </>
           ) : null}
           {ev.stage === "qualifying" && RE.canEditHeats(ev) && (

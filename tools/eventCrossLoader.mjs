@@ -19,6 +19,10 @@ export async function resolve(specifier, context, next) {
       if (existsSync(file)) return { url: pathToFileURL(file).href, shortCircuit: true };
     }
   }
+  if (specifier.startsWith("./") && context.parentURL?.startsWith("file:")) {
+    const file = new URL(specifier + ".ts", context.parentURL);
+    if (existsSync(file)) return { url: file.href, shortCircuit: true };
+  }
   return next(specifier, context);
 }
 
