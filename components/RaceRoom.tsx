@@ -13,6 +13,7 @@ import TrackDriveSim from "@/components/drive/TrackDriveSim";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
 import { normalisePitTables } from "@/lib/pitTables";
+import { normaliseViewPoints } from "@/lib/viewPoints";
 import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DrivePiece, type RostrumSide } from "@/components/drive/trackGeometry";
 
 export default function RaceRoom({ room }: { room: string }) {
@@ -51,6 +52,7 @@ export default function RaceRoom({ room }: { room: string }) {
         hallMargins={normaliseMargins(info.track.hallMargins)}
         hallBoards={normaliseBoards(info.track.hallBoards)}
         pitTables={normalisePitTables(info.track.pitTables)}
+        viewPoints={normaliseViewPoints(info.track.viewPoints)}
         directionArrow={info.track.directionArrow as DriveDirectionArrow | null}
         startLine={cleanStartLine(info.track.startLine)}
         gridPositions={cleanGrid(info.track.gridPositions)}

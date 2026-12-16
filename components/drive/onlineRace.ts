@@ -8,6 +8,11 @@
 // that the host can run a race event (heats, qualifying, finals: see
 // lib/online/raceEvent.ts), sent to everyone as { t: "event" }. The Godot game
 // speaks the same messages (scripts/online/online_race.gd).
+//
+// A race waits for its drivers: each says when they're ready ({ t: "ready" }),
+// everyone sees who is (in the roster), and the host can leave out whoever
+// isn't, or take them out of the room ({ t: "removed" }). Drivers on versions
+// from before that (no "ready" in their hello) aren't waited for.
 
 import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
 import * as RE from "@/lib/online/raceEvent";
@@ -15,7 +20,16 @@ import * as RB from "@/lib/online/raceBoard";
 import type { Announcement } from "@/lib/online/announcer";
 import { LIVERIES, type LiveryId } from "./carModel";
 
-export type Player = { id: string; name: string; livery: LiveryId; index: number };
+export type Player = {
+  id: string;
+  name: string;
+  livery: LiveryId;
+  index: number;
+  /** Ready for the next race (not a boolean: their version can't say). */
+  ready?: boolean | null;
+  /** Left out of the next race (not an event's) for not being ready. */
+  out?: boolean;
+};
 export type Phase = "lobby" | "countdown" | "racing" | "results";
 export type Standing = {
   id: string;
@@ -53,6 +67,8 @@ export type OnlineSnapshot = {
   message: string;
   /** Connection progress per link (guest: the host; host: each guest). */
   links: Array<{ id: string; name: string; status: LinkStatus }>;
+  /** The next race is wanted, but is waiting for drivers who aren't ready. */
+  waiting: boolean;
 };
 
 export type CarPose = {
@@ -122,6 +138,9 @@ export class OnlineRace {
   private breakEndsAt = 0;
   private nextAt = 0;
   private nextHeld = -1;
+  /** The next race is held up by drivers who aren't ready (guests: the host says so). */
+  private waiting = false;
+  private removed = false;
   /** The event race being run, or the last one run: its index in the event's races (-1: not one of an event's). */
   raceIndex = -1;
   /** Local time the current race's countdown reaches 0. */
@@ -170,9 +189,10 @@ export class OnlineRace {
       standings: [],
       message: "",
       links: [],
+      waiting: false,
     };
     if (connection.role === "host") {
-      this.players.set(self.id, { ...self, index: connection.assignIndex(self.id) });
+      this.players.set(self.id, { ...self, index: connection.assignIndex(self.id), ready: false });
       this.publishRoster();
     }
   }
@@ -206,7 +226,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false });
       this.ping();
     }
     void peerId;
@@ -214,7 +234,7 @@ export class OnlineRace {
 
   handleClose(peerId: string) {
     if (this.connection.role === "guest") {
-      this.emit({ connected: false, message: "The host has left the room." });
+      this.emit({ connected: false, message: this.removed ? "The host took you out of the room." : "The host has left the room." });
       return;
     }
     this.players.delete(peerId);
@@ -230,6 +250,7 @@ export class OnlineRace {
       const everyone = this.racers().every((pid) => this.finishTimes.has(pid));
       if (everyone) this.publishResults();
     }
+    this.checkReady();
   }
 
   handleError(message: string) {
@@ -261,6 +282,7 @@ export class OnlineRace {
           name: String(message.name ?? "Driver").slice(0, 24),
           livery: LIVERY_IDS.includes(message.livery as LiveryId) ? (message.livery as LiveryId) : "blaze",
           index: this.connection.assignIndex(fromId),
+          ready: typeof message.ready === "boolean" ? false : null,
         });
         this.publishRoster();
         if (this.eventState) {
@@ -275,9 +297,15 @@ export class OnlineRace {
         this.players.clear();
         for (const p of list) this.players.set(p.id, p);
         this.connection.setIndices(list.map((p) => ({ id: p.id, index: p.index })));
-        this.emit({ laps: Number(message.laps) || this.snapshot.laps });
+        this.emit({ laps: Number(message.laps) || this.snapshot.laps, waiting: message.waiting === true });
         break;
       }
+      case "ready":
+        if (host) this.markReady(fromId, message.on === true);
+        break;
+      case "removed":
+        if (!host) this.removed = true;
+        break;
       case "ping":
         if (host) this.connection.sendControl({ t: "pong", t0: message.t0, host: performance.now() }, fromId);
         break;
@@ -371,17 +399,134 @@ export class OnlineRace {
 
   private publishRoster() {
     const players = [...this.players.values()];
-    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps });
-    this.emit({});
+    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, waiting: this.waiting });
+    this.emit({ waiting: this.waiting });
   }
 
   startRace() {
     if (this.connection.role !== "host") return;
-    const grid = [...this.players.values()].sort((a, b) => a.index - b.index).map((p) => p.id);
+    const all = [...this.players.values()].sort((a, b) => a.index - b.index);
+    const grid = all.filter((p) => !p.out).map((p) => p.id);
+    if (grid.length === 0) return;
+    const drivers = grid.length < all.length ? grid : []; // (empty: everyone)
     const startAt = performance.now() + COUNTDOWN_MS;
     this.eventRace = false;
-    this.connection.sendControl({ t: "start", startAt, laps: this.snapshot.laps, grid });
-    this.beginRace(startAt, this.snapshot.laps, grid);
+    this.connection.sendControl({ t: "start", startAt, laps: this.snapshot.laps, grid, drivers });
+    this.beginRace(startAt, this.snapshot.laps, grid, 0, drivers);
+  }
+
+  // --- who's ready -----------------------------------------------------------------
+
+  /** The drivers in the next race, as far as it's known who they are (empty: no race to get ready for). */
+  dueDrivers(): string[] {
+    if (this.busy) return [];
+    if (this.eventState) return (this.nextDue()?.drivers ?? []).filter((id) => this.players.has(id));
+    return [...this.players.values()].sort((a, b) => a.index - b.index).filter((p) => !p.out).map((p) => p.id);
+  }
+
+  /** Those of them who haven't said they're ready. */
+  notReady(): Player[] {
+    return this.dueDrivers()
+      .map((id) => this.players.get(id)!)
+      .filter((p) => p.ready === false);
+  }
+
+  /** "Sam and Alex aren't ready" while the race waits for them ("" when it isn't). */
+  waitText(): string {
+    const missing = this.waiting || this.snapshot.waiting ? this.notReady() : [];
+    if (missing.length === 0) return "";
+    if (missing.length > 2) return `${missing.length} drivers aren't ready`;
+    return `${missing.map((p) => p.name).join(" and ")} ${missing.length === 1 ? "isn't" : "aren't"} ready`;
+  }
+
+  /** Is this player asked whether they're ready? (Left out of a race, they can say so to get back in.) */
+  asksReady(): boolean {
+    const me = this.players.get(this.self.id);
+    if (this.busy || !me || typeof me.ready !== "boolean") return false;
+    return this.eventState ? this.dueDrivers().includes(this.self.id) : this.players.size > 1;
+  }
+
+  get selfReady() {
+    return this.players.get(this.self.id)?.ready === true;
+  }
+
+  setReady(on: boolean) {
+    if (!this.asksReady()) return;
+    if (this.connection.role === "host") this.markReady(this.self.id, on);
+    else {
+      const me = this.players.get(this.self.id)!;
+      me.ready = on;
+      this.connection.sendControl({ t: "ready", on });
+      this.emit({});
+    }
+  }
+
+  private markReady(id: string, on: boolean) {
+    const player = this.players.get(id);
+    if (!player || this.busy) return;
+    player.ready = on;
+    if (on) player.out = false;
+    this.publishRoster();
+    this.checkReady();
+  }
+
+  /** Host: starts the race, once everyone in it is ready. */
+  askToStart() {
+    if (this.connection.role !== "host" || this.busy || this.eventState) return;
+    this.waiting = true;
+    const me = this.players.get(this.self.id);
+    if (me && !me.out) me.ready = true;
+    this.publishRoster();
+    this.checkReady();
+  }
+
+  /** Host: no longer wants the race it was waiting to start. */
+  stopWaiting() {
+    if (this.connection.role !== "host" || !this.waiting || this.eventState) return;
+    this.waiting = false;
+    this.publishRoster();
+  }
+
+  /** Host: a race that was waiting starts when there's nobody left to wait for. */
+  private checkReady() {
+    if (this.connection.role !== "host" || !this.waiting || this.busy || this.notReady().length > 0) return;
+    this.waiting = false;
+    if (this.eventState) {
+      this.nextAt = performance.now() + LOCK_MS;
+      this.nextHeld = -1;
+      this.startEventRace();
+    } else this.startRace();
+    this.publishRoster();
+  }
+
+  /** Host: the next race goes on without this driver (they stay in the room, and the event). */
+  leaveOut(id: string) {
+    if (this.connection.role !== "host" || this.busy) return;
+    const ev = this.eventState;
+    const next = this.nextDue();
+    if (ev && next) {
+      next.drivers = next.drivers.filter((d) => d !== id);
+      this.publishEvent();
+    } else if (!ev) {
+      const player = this.players.get(id);
+      if (player) {
+        player.out = true;
+        player.ready = player.ready === null ? null : false;
+      }
+      this.publishRoster();
+    }
+    this.checkReady();
+  }
+
+  leaveOutNotReady() {
+    for (const p of this.notReady()) this.leaveOut(p.id);
+  }
+
+  /** Host: takes a driver out of the room. */
+  removePlayer(id: string) {
+    if (this.connection.role !== "host" || id === this.self.id) return;
+    this.connection.sendControl({ t: "removed" }, id);
+    setTimeout(() => this.connection.drop(id), 300); // (time for that to arrive)
   }
 
   /**
@@ -413,6 +558,7 @@ export class OnlineRace {
 
   backToLobby() {
     if (this.connection.role !== "host") return;
+    this.waiting = false;
     this.connection.sendControl({ t: "lobby" });
     const stopped = this.eventRace && this.busy;
     this.toLobby();
@@ -434,6 +580,12 @@ export class OnlineRace {
   }
 
   private beginRace(startAtHost: number, laps: number, grid: string[], minutes = 0, drivers: string[] = [], title = "", rolling = false, countTo = 0) {
+    this.waiting = false;
+    for (const p of this.players.values()) {
+      // Everyone says again for the next one.
+      if (p.ready) p.ready = false;
+      p.out = false;
+    }
     this.startAtHost = startAtHost;
     this.countTo = (countTo || startAtHost) - this.clockOffset;
     this.nextAt = 0;
@@ -452,7 +604,7 @@ export class OnlineRace {
     this.firstFinishAt = 0;
     let slot = grid.indexOf(this.self.id);
     if (slot < 0 && drivers.length === 0) slot = 0;
-    this.emit({ phase: "countdown", laps: laps > 0 ? laps : this.snapshot.laps, minutes, drivers, raceTitle: title, standings: [], nextAt: 0, nextHeld: -1 });
+    this.emit({ phase: "countdown", laps: laps > 0 ? laps : this.snapshot.laps, minutes, drivers, raceTitle: title, standings: [], nextAt: 0, nextHeld: -1, waiting: false });
     this.onRaceStart(slot, startAtHost - this.clockOffset, laps, minutes);
   }
 
@@ -596,7 +748,7 @@ export class OnlineRace {
         const left = (this.breakEndsAt - now) / 1000;
         if (left <= ev.config.gapSeconds) this.eventStartFinals(Math.max(LOCK_MS / 1000, left));
       }
-      if (this.nextAt && now >= this.nextAt - LOCK_MS && !this.busy) this.startEventRace();
+      if (this.nextAt && now >= this.nextAt - LOCK_MS && !this.busy) this.readyOrHold();
     }
   }
 
@@ -761,6 +913,8 @@ export class OnlineRace {
         out.rows = RB.lineUp(ev, shown);
         out.caption = `Next: ${RE.raceTitle(shown)}`;
       }
+      const wait = this.waitText();
+      if (wait) out.caption = wait;
       if (ev?.stage === "break") {
         out.timer = this.breakEndsAt ? Math.ceil(Math.max(0, this.breakEndsAt - now) / 1000) : null;
         out.title = "Comfort break";
@@ -861,7 +1015,7 @@ export class OnlineRace {
 
   /** Host: stops the countdown to the next race, or carries on with it. */
   eventHold(on: boolean) {
-    if (this.connection.role !== "host" || !this.eventState || this.busy) return;
+    if (this.connection.role !== "host" || !this.eventState || this.busy || this.waiting) return;
     if (on && this.nextAt) {
       this.nextHeld = Math.max(LOCK_MS, this.nextAt - performance.now());
       this.nextAt = 0;
@@ -875,9 +1029,25 @@ export class OnlineRace {
   /** Host: no more waiting: cars to their places, and the start in 30 seconds. */
   eventSkip() {
     if (this.connection.role !== "host" || !this.eventState || this.busy) return;
+    const me = this.players.get(this.self.id);
+    if (me && this.dueDrivers().includes(me.id)) me.ready = true;
     this.nextAt = performance.now() + LOCK_MS;
     this.nextHeld = -1;
-    this.startEventRace();
+    this.readyOrHold();
+  }
+
+  /** Host: gets the event's next race going, or holds its countdown for drivers who aren't ready. */
+  private readyOrHold() {
+    if (this.notReady().length > 0) {
+      this.waiting = true;
+      this.nextHeld = LOCK_MS;
+      this.nextAt = 0;
+      this.publishEvent();
+    } else {
+      this.waiting = false;
+      this.startEventRace();
+    }
+    this.publishRoster();
   }
 
   /** The comfort break is over (or the host starts the finals early). seconds: until the first of them (0: the usual gap). */
@@ -898,8 +1068,10 @@ export class OnlineRace {
     this.nextHeld = -1;
     this.raceIndex = -1;
     this.eventRace = false;
+    this.waiting = false;
     this.connection.sendControl({ t: "event", event: null });
     this.emit({ event: null, breakEndsAt: 0, nextAt: 0, nextHeld: -1 });
+    this.publishRoster();
   }
 
   /** cars: how many the announcer will call (below 0: the race wasn't run). */

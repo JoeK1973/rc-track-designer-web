@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import styles from "./TrackDriveSim.module.css";
 import * as RE from "@/lib/online/raceEvent";
+import ReadyPanel from "./ReadyPanel";
 import type { OnlineRace, OnlineSnapshot } from "./onlineRace";
 
 const STAGES: Record<RE.EventStage, string> = {
@@ -251,11 +252,12 @@ export default function EventPanel({
                   {held ? " · on hold" : ""}
                 </p>
               )}
+              {cfg.gapSeconds !== undefined && <ReadyPanel race={race} snapshot={snapshot} selfId={selfId} />}
               <div className={styles.onlineActions}>
                 <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={onDrive}>
                   {race.canDrive() ? "Practise" : "Watch"}
                 </button>
-                {host && (
+                {host && !snapshot.waiting && (
                   <>
                     <button type="button" className={styles.button} onClick={() => race.eventHold(!held)}>
                       {held ? "Carry on" : "Hold the countdown"}

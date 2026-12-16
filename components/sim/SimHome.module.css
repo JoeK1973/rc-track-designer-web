@@ -249,3 +249,14 @@
   border-radius: 8px;
   padding: 8px 10px;
 }
+
+.replay {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.replay .track {
+  flex: 1;
+  min-width: 0;
+}

@@ -45,6 +45,7 @@ type TrackDesign = {
   hallMargins?: unknown;
   hallBoards?: unknown;
   pitTables?: unknown;
+  viewPoints?: unknown;
   trackSetId: string;
   placedPieces: unknown[];
   createdAt?: { toDate?: () => Date };
@@ -291,6 +292,7 @@ export default function PublicTracksPage() {
         ...(track.hallMargins ? { hallMargins: track.hallMargins } : {}),
         ...(track.hallBoards ? { hallBoards: track.hallBoards } : {}),
         ...(track.pitTables ? { pitTables: track.pitTables } : {}),
+        ...(track.viewPoints ? { viewPoints: track.viewPoints } : {}),
         trackSetId: track.trackSetId,
         placedPieces: Array.isArray(track.placedPieces)
           ? track.placedPieces

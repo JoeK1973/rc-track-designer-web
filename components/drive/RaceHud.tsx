@@ -25,6 +25,12 @@ export type HudState = {
   speedClass: string;
   /** In race order. */
   places: HudPlace[];
+  /** Before a race in a room: its drivers, and whether they're ready (null: can't say). */
+  ready?: Array<{ id: string; name: string; ready: boolean | null; you: boolean }>;
+  /** Under the clock: something to do, or to wait for. */
+  prompt?: string;
+  /** Under that: the camera in use, while watching. */
+  camera?: string;
 };
 
 const MAX_ROWS = 10;
@@ -69,14 +75,35 @@ export default function RaceHud({ state, timing }: { state: HudState; timing: bo
         )}
       </div>
 
-      <div className={`${styles.card} ${styles.clock}`}>
-        <p className={styles.what}>{state.what}</p>
-        {state.time && <p className={styles.time}>{state.time}</p>}
-        {state.note && <p className={styles.note}>{state.note}</p>}
+      <div className={styles.middle}>
+        <div className={`${styles.card} ${styles.clock}`}>
+          <p className={styles.what}>{state.what}</p>
+          {state.time && <p className={styles.time}>{state.time}</p>}
+          {state.note && <p className={styles.note}>{state.note}</p>}
+        </div>
+        {state.prompt && <p className={`${styles.card} ${styles.prompt}`}>{state.prompt}</p>}
+        {state.camera && (
+          <p className={`${styles.card} ${styles.camera}`} aria-live="polite">
+            <span>Camera</span> {state.camera}
+          </p>
+        )}
       </div>
 
       <div className={`${styles.side} ${styles.right}`}>
-        {shown.length > 0 && (
+        {!!state.ready?.length && (
+          <div className={`${styles.card} ${styles.places}`}>
+            <p className={styles.heading}>Ready to race</p>
+            <ol>
+              {state.ready.slice(0, MAX_ROWS).map((d) => (
+                <li key={d.id} className={d.you ? styles.you : undefined}>
+                  <span className={styles.name}>{d.name}</span>
+                  <span className={d.ready === false ? styles.waiting : styles.isReady}>{d.ready === false ? "not yet" : d.ready ? "✓ ready" : "–"}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {!state.ready?.length && shown.length > 0 && (
           <div className={`${styles.card} ${styles.places}`}>
             <p className={styles.heading}>
               Positions <small>Laps</small>

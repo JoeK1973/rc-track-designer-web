@@ -16,6 +16,7 @@ export default function PauseMenu({
   onSetup,
   onControllers,
   onLapTimes,
+  onReplay,
   onResume,
   onClose,
 }: {
@@ -30,6 +31,7 @@ export default function PauseMenu({
   onSetup: () => void;
   onControllers: () => void;
   onLapTimes: () => void;
+  onReplay: () => void;
   onResume: () => void;
   onClose: () => void;
 }) {
@@ -55,6 +57,11 @@ export default function PauseMenu({
         <button type="button" className={styles.button} onClick={onLapTimes}>
           ⏱ Lap times
         </button>
+        {!online && (
+          <button type="button" className={styles.button} onClick={onReplay}>
+            🎬 Watch the replay
+          </button>
+        )}
         <label className={styles.pauseVolume}>
           Volume
           <input type="range" min={0} max={100} step={5} value={soundOn ? Math.round(volume * 100) : 0} onChange={(event) => onVolume(Number(event.target.value) / 100)} />

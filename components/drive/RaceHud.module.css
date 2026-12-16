@@ -112,9 +112,39 @@
   color: #aeb9c2;
 }
 
+.middle {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 380px;
+}
 .clock {
   min-width: 190px;
   text-align: center;
+}
+.prompt,
+.camera {
+  padding: 7px 14px !important;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+.prompt {
+  border-color: rgba(255, 178, 122, 0.8);
+  color: #ffd2ae;
+}
+.camera span {
+  margin-right: 4px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #aeb9c2;
+}
+.waiting {
+  color: #ffb27a;
+}
+.isReady {
+  color: #7fdc9a;
 }
 .time {
   font-size: 50px;
@@ -183,10 +213,12 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .clock {
+  .middle {
     grid-column: 1 / -1;
     grid-row: 1;
     justify-self: center;
+  }
+  .clock {
     padding: 6px 14px 8px;
   }
   .time {

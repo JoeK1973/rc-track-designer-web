@@ -35,6 +35,15 @@ import {
   underRostrum,
   type PitTable,
 } from "@/lib/pitTables";
+import {
+  fitViewPoint,
+  MOST_POINTS,
+  POINT_COLOURS,
+  POINT_KINDS,
+  pointLabels,
+  type PointKind,
+  type ViewPoint,
+} from "@/lib/viewPoints";
 import { addPitTable, round } from "./addPitTable";
 import styles from "./HallMarginsFields.module.css";
 
@@ -52,6 +61,11 @@ type Props = {
   /** Pit tables placed one at a time. */
   tables: PitTable[];
   onTablesChange: (tables: PitTable[]) => void;
+  /** Where marshals and spectators stand: places to watch from. */
+  points: ViewPoint[];
+  onPointsChange: (points: ViewPoint[]) => void;
+  /** The track's pieces, as lines in metres, to find your way round the plan. */
+  pipes: Array<[number, number, number, number]>;
   /** The wall the crash mats stand at: the end of the straight. */
   matsSide: HallSide;
 };
@@ -74,6 +88,9 @@ export default function HallMarginsFields({
   onBoardsChange,
   tables,
   onTablesChange,
+  points,
+  onPointsChange,
+  pipes,
   matsSide,
 }: Props) {
   const roomy = marginsWithMats(margins, matsSide);
@@ -105,6 +122,27 @@ export default function HallMarginsFields({
     onChange({ ...shown, [side]: { ...shown[side], ...change } });
 
   const bounds = hallBounds(roomy, rostrum, trackLength, trackWidth);
+  // The marshal or spectator point picked on the plan (-1: none).
+  const [pickedPoint, setPickedPoint] = useState(-1);
+  const labels = pointLabels(points);
+  const placePoint = (to: ViewPoint): ViewPoint => {
+    const p = fitViewPoint(to, bounds, stand, STEPS_RUN);
+    return { x: round(p.x, 0.01), y: round(p.y, 0.01), kind: to.kind };
+  };
+  const addPoint = (kind: PointKind) => {
+    // Beside the last one of its kind, or by a corner of the track away from the rostrum (spectators off it).
+    const last = points.filter((p) => p.kind === kind).at(-1);
+    const first = kind === "marshal";
+    const corner = {
+      x: rostrum === "right" || (rostrum !== "left" && first) ? 0.6 : trackLength - 0.6,
+      y: rostrum === "bottom" || (rostrum !== "top" && first) ? (first ? 0.6 : -0.8) : trackWidth + (first ? -0.6 : 0.8),
+    };
+    const from = last ?? corner;
+    const step = last && from.x + 1.5 > trackLength ? -1.5 : 1.5;
+    onPointsChange([...points, placePoint({ x: last ? from.x + step : from.x, y: from.y, kind })]);
+    setPickedPoint(points.length);
+    setPicked(-1);
+  };
   const walls = boards ?? standardBoards(rostrum, bounds);
   const setBoard = (key: BoardKey, change: Partial<HallBoard>) => onBoardsChange({ ...walls, [key]: { ...walls[key], ...change } });
 
@@ -209,8 +247,24 @@ export default function HallMarginsFields({
           trackWidth={trackWidth}
           tables={tables}
           picked={picked}
-          onPick={disabled ? undefined : setPicked}
+          onPick={
+            disabled
+              ? undefined
+              : (i) => {
+                  setPicked(i);
+                  setPickedPoint(-1);
+                }
+          }
           onMove={moveTable}
+          pipes={pipes}
+          points={points.map(placePoint)}
+          labels={labels}
+          pickedPoint={pickedPoint}
+          onPickPoint={(i) => {
+            setPicked(-1);
+            setPickedPoint(i);
+          }}
+          onMovePoint={(i, to) => onPointsChange(points.map((p, k) => (k === i ? placePoint({ ...p, ...to }) : p)))}
         />
         <div className={styles.tableButtons}>
           <button type="button" disabled={disabled || tables.length >= MOST_TABLES} title="Puts a folding table (1.8 × 0.75 m) by a wall: then drag it on the plan" onClick={addTable}>
@@ -241,6 +295,38 @@ export default function HallMarginsFields({
                 ? "Drag tables on the plan. The rostrum makes room for them."
                 : ""}
         </span>
+        <div className={styles.tableButtons}>
+          {POINT_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              disabled={disabled || points.length >= MOST_POINTS}
+              title={`Puts a ${kind} point on the plan: then drag it to where they stand, on the track or round it`}
+              onClick={() => addPoint(kind)}
+            >
+              <i className={styles.dot} style={{ background: POINT_COLOURS[kind] }} />
+              {`Add a ${kind} point`}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={disabled || !points[pickedPoint]}
+            title="Takes away the marshal or spectator point picked on the plan"
+            onClick={() => {
+              onPointsChange(points.filter((_, i) => i !== pickedPoint));
+              setPickedPoint(-1);
+            }}
+          >
+            Remove
+          </button>
+        </div>
+        <span className={styles.note}>
+          {points[pickedPoint]
+            ? `${labels[pickedPoint]} is picked: drag it to where they stand.`
+            : points.length > 0
+              ? "Drag the points on the plan. They're places to watch races and replays from."
+              : "Marshal and spectator points are places to watch races and replays from."}
+        </span>
       </div>
     </fieldset>
   );
@@ -258,6 +344,12 @@ function HallPlan({
   picked,
   onPick,
   onMove,
+  pipes,
+  points,
+  labels,
+  pickedPoint,
+  onPickPoint,
+  onMovePoint,
 }: {
   boards: HallBoards;
   margins: HallMargins | null;
@@ -270,10 +362,16 @@ function HallPlan({
   /** Not given: the tables can't be picked or moved. */
   onPick?: (i: number) => void;
   onMove: (i: number, to: PitTable) => void;
+  pipes: Array<[number, number, number, number]>;
+  points: ViewPoint[];
+  labels: string[];
+  pickedPoint: number;
+  onPickPoint: (i: number) => void;
+  onMovePoint: (i: number, to: { x: number; y: number }) => void;
 }) {
   const plan = useRef<SVGSVGElement>(null);
-  // From the middle of the table being dragged to the pointer.
-  const grab = useRef<{ i: number; x: number; y: number } | null>(null);
+  // From the middle of the table or point being dragged to the pointer.
+  const grab = useRef<{ i: number; x: number; y: number; point?: boolean } | null>(null);
   const metres = (event: PointerEvent) => {
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(plan.current!.getScreenCTM()!.inverse());
     return { x: p.x, y: p.y };
@@ -314,8 +412,10 @@ function HallPlan({
       className={styles.plan}
       onPointerDown={() => !grab.current && onPick?.(-1)}
       onPointerMove={(event) => {
-        if (!grab.current || !own[grab.current.i]) return;
+        if (!grab.current) return;
         const p = metres(event);
+        if (grab.current.point) return onMovePoint(grab.current.i, { x: p.x - grab.current.x, y: p.y - grab.current.y });
+        if (!own[grab.current.i]) return;
         onMove(grab.current.i, { x: p.x - grab.current.x, y: p.y - grab.current.y, turn: own[grab.current.i].turn });
       }}
       onPointerUp={() => (grab.current = null)}
@@ -326,6 +426,9 @@ function HallPlan({
     >
       <rect x={x} y={y} width={w} height={h} fill="#d9b98c" stroke="#8a7a55" strokeWidth={line} />
       <rect x={0} y={0} width={trackLength} height={trackWidth} fill="#2b3138" />
+      {pipes.map(([x1, y1, x2, y2], i) => (
+        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#aeb6bd" strokeWidth={line * 0.55} strokeLinecap="round" />
+      ))}
       {tables.map((t) => (
         <rect
           key={t.key}
@@ -380,6 +483,28 @@ function HallPlan({
         const [bw, bh] = flat ? [BOARD_SIZES[key][0], line * 2] : [line * 2, BOARD_SIZES[key][0]];
         return <rect key={key} x={board.x - bw / 2} y={board.y - bh / 2} width={bw} height={bh} fill={BOARD_COLOURS[key]} />;
       })}
+      {points.map((p, i) => (
+        <g
+          key={`p${i}`}
+          data-point={labels[i]}
+          className={onPick ? styles.table : undefined}
+          onPointerDown={(event) => {
+            if (!onPick) return;
+            event.stopPropagation();
+            event.preventDefault();
+            plan.current!.setPointerCapture(event.pointerId);
+            const at = metres(event);
+            grab.current = { i, x: at.x - p.x, y: at.y - p.y, point: true };
+            onPickPoint(i);
+          }}
+        >
+          <title>{labels[i]}</title>
+          <circle cx={p.x} cy={p.y} r={line * 2.2} fill={POINT_COLOURS[p.kind]} stroke={i === pickedPoint ? "#fff" : "#14161a"} strokeWidth={i === pickedPoint ? line * 0.8 : line * 0.35} />
+          <text x={p.x} y={p.y} fontSize={line * 2.7} fontWeight={800} fill="#14161a" textAnchor="middle" dominantBaseline="central" style={{ userSelect: "none", pointerEvents: "none" }}>
+            {labels[i].split(" ")[1]}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }

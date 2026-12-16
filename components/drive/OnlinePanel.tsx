@@ -4,6 +4,7 @@ import { useState } from "react";
 import styles from "./TrackDriveSim.module.css";
 import type { OnlineRace, OnlineSnapshot } from "./onlineRace";
 import EventPanel from "./EventPanel";
+import ReadyPanel from "./ReadyPanel";
 import { formatResult } from "@/lib/online/raceEvent";
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
   onJoin: (code: string) => void;
   onLeave: () => void;
   onStart: () => void;
+  onStopWaiting: () => void;
   onLaps: (laps: number) => void;
   onLobby: () => void;
   onClose: () => void;
@@ -52,6 +54,7 @@ export default function OnlinePanel({
   onJoin,
   onLeave,
   onStart,
+  onStopWaiting,
   onLaps,
   onLobby,
   onClose,
@@ -147,15 +150,21 @@ export default function OnlinePanel({
               <p className={styles.modalHint}>Waiting for someone to open the invite link…</p>
             )}
 
-            <h3 className={styles.onlineHeading}>Drivers ({snapshot.players.length})</h3>
-            <ul className={styles.playerList}>
-              {snapshot.players.map((player) => (
-                <li key={player.id}>
-                  <span>{player.name}</span>
-                  {player.index === 0 && <small>host</small>}
-                </li>
-              ))}
-            </ul>
+            {race && !snapshot.event && snapshot.phase === "lobby" ? (
+              <ReadyPanel race={race} snapshot={snapshot} selfId={selfId} />
+            ) : (
+              <>
+                <h3 className={styles.onlineHeading}>In the room ({snapshot.players.length})</h3>
+                <ul className={styles.playerList}>
+                  {snapshot.players.map((player) => (
+                    <li key={player.id}>
+                      <span>{player.name}</span>
+                      {player.index === 0 && <small>host</small>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
 
             {snapshot.phase === "lobby" && snapshot.role === "host" && !snapshot.event && (
               <div className={styles.onlineActions}>
@@ -169,8 +178,8 @@ export default function OnlinePanel({
                     ))}
                   </select>
                 </label>
-                <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={onStart}>
-                  Start race
+                <button type="button" className={`${styles.button} ${snapshot.waiting ? "" : styles.vrButton}`} onClick={snapshot.waiting ? onStopWaiting : onStart}>
+                  {snapshot.waiting ? "Don't start yet" : "Start race"}
                 </button>
               </div>
             )}
@@ -195,6 +204,7 @@ export default function OnlinePanel({
                     </li>
                   ))}
                 </ol>
+                <p className={styles.modalHint}>The replay is saved: once you&apos;ve left the room, it&apos;s under Replays on the sim&apos;s main menu.</p>
                 {snapshot.role === "host" && (
                   <button type="button" className={styles.button} onClick={onLobby}>
                     Back to the lobby

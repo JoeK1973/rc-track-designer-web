@@ -52,6 +52,7 @@ export const KEY_ACTIONS = [
   ["line", "Racing line"],
   ["sound", "Mute sound"],
   ["pause", "Pause"],
+  ["ready", "Ready to race (in a room)"],
   ["standLeft", "Move left on the rostrum"],
   ["standRight", "Move right on the rostrum"],
 ] as const;
@@ -68,6 +69,7 @@ const DEFAULT_KEYS: KeyMap = {
   line: ["l", ""],
   sound: ["m", ""],
   pause: ["p", ""],
+  ready: ["enter", ""],
   standLeft: ["arrowleft", ""],
   standRight: ["arrowright", ""],
 };

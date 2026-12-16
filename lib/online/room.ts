@@ -29,6 +29,7 @@ import { db } from "@/lib/firestore";
 import type { HallMargins } from "@/lib/hallMargins";
 import type { HallBoards } from "@/lib/hallBoards";
 import type { PitTable } from "@/lib/pitTables";
+import type { ViewPoint } from "@/lib/viewPoints";
 
 export type RoomTrack = {
   name: string;
@@ -38,6 +39,8 @@ export type RoomTrack = {
   hallMargins?: HallMargins | null;
   hallBoards?: HallBoards | null;
   pitTables?: PitTable[];
+  /** Marshal and spectator points to watch from (older rooms: absent). */
+  viewPoints?: ViewPoint[];
   directionArrow: { x: number; y: number; rotation: number } | null;
   /** The designer's start / timing line, in metres (older rooms: absent). */
   startLine?: { a: { x: number; y: number }; b: { x: number; y: number } } | null;
@@ -412,6 +415,11 @@ export class RoomConnection {
     for (const link of this.links.values()) {
       if ((to === undefined || link.peerId === to) && link.ctl?.readyState === "open") link.ctl.send(text);
     }
+  }
+
+  /** Host: closes the link to a guest. */
+  drop(peerId: string) {
+    this.dropLink(peerId);
   }
 
   connectedPeers() {

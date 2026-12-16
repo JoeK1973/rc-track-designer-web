@@ -33,6 +33,7 @@ import { matsSide } from "@/lib/crashMats";
 import HallMarginsFields from "@/components/HallMarginsFields";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
 import { normalisePitTables, type PitTable } from "@/lib/pitTables";
+import { normaliseViewPoints, POINT_COLOURS, pointLabels, type ViewPoint } from "@/lib/viewPoints";
 import {
   cleanGrid,
   cleanStartLine,
@@ -268,7 +269,8 @@ function exportTrackLayoutPdf(
   directionArrow: DirectionArrow | null,
   measurements: Measurement[],
   startLine: DriveStartLine | null = null,
-  gridPositions: DriveGridPosition[] = []
+  gridPositions: DriveGridPosition[] = [],
+  viewPoints: ViewPoint[] = []
 ) {
   const pdf = new jsPDF({
     orientation: "landscape",
@@ -662,6 +664,21 @@ function exportTrackLayoutPdf(
     drawPdfMeasurement(measurement);
   }
 
+  // Marshal (M) and spectator (S) points; those off the track at its edge.
+  const pointNames = pointLabels(viewPoints);
+  viewPoints.forEach((p, i) => {
+    const x = Math.min(Math.max(toPdfX(p.x), toPdfX(0) - 3.2), toPdfX(trackLength) + 3.2);
+    const y = Math.min(Math.max(toPdfY(p.y), toPdfY(0) - 3.2), toPdfY(trackWidth) + 3.2);
+    pdf.setDrawColor(40, 40, 40);
+    pdf.setLineWidth(0.3);
+    pdf.setFillColor(POINT_COLOURS[p.kind]);
+    pdf.circle(x, y, 2.6, "FD");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7);
+    pdf.setTextColor(20, 20, 20);
+    pdf.text(pointNames[i][0] + pointNames[i].split(" ")[1], x, y + 0.9, { align: "center" });
+  });
+
   // The finals grid: each position's marking, and its place behind it.
   gridPositions.forEach((g, i) => {
     pdf.setFillColor(20, 20, 20);
@@ -788,6 +805,7 @@ export default function TrackDesigner() {
   const [hallMargins, setHallMargins] = useState<HallMargins | null>(noMargins);
   const [hallBoards, setHallBoards] = useState<HallBoards | null>(null);
   const [pitTables, setPitTables] = useState<PitTable[]>([]);
+  const [viewPoints, setViewPoints] = useState<ViewPoint[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [pickingListOpen, setPickingListOpen] = useState(false);
   const [comments, setComments] = useState<TrackComment[]>([]);
@@ -1071,6 +1089,7 @@ useEffect(() => {
       setHallMargins(normaliseMargins(data.hallMargins));
       setHallBoards(normaliseBoards(data.hallBoards));
       setPitTables(normalisePitTables(data.pitTables));
+      setViewPoints(normaliseViewPoints(data.viewPoints));
 
       setSavedTrackSetId(data.trackSetId ?? "");
 
@@ -3697,6 +3716,7 @@ async function copyPublicTrack() {
         ...(hallMargins ? { hallMargins } : {}),
         ...(hallBoards ? { hallBoards } : {}),
         pitTables,
+        viewPoints,
         trackSetId: selectedSetId,
         placedPieces,
         measurements,
@@ -3815,6 +3835,7 @@ async function saveTrackDesign() {
       ...(hallMargins ? { hallMargins } : {}),
       ...(hallBoards ? { hallBoards } : {}),
       pitTables,
+      viewPoints,
       trackSetId: selectedSetId,
       placedPieces,
       measurements,
@@ -4223,7 +4244,8 @@ setSnapIndicator(null);
           directionArrow,
           measurements,
           startLine,
-          gridPositions
+          gridPositions,
+          viewPoints
         )
       }
       disabled={placedPieces.length === 0}
@@ -4296,6 +4318,7 @@ setSnapIndicator(null);
     hallMargins={hallMargins}
     hallBoards={hallBoards}
     pitTables={pitTables}
+    viewPoints={viewPoints}
     directionArrow={directionArrow}
     startLine={startLine}
     gridPositions={gridPositions}
@@ -4365,6 +4388,15 @@ setSnapIndicator(null);
               onBoardsChange={setHallBoards}
               tables={pitTables}
               onTablesChange={setPitTables}
+              points={viewPoints}
+              onPointsChange={setViewPoints}
+              pipes={placedPieces.map((p) => {
+                const x = (p.x / 100) * safeLength;
+                const y = (p.y / 100) * safeWidth;
+                const a = (p.rotation * Math.PI) / 180;
+                const [dx, dy] = [(Math.cos(a) * p.length) / 2, (Math.sin(a) * p.length) / 2];
+                return [x - dx, y - dy, x + dx, y + dy];
+              })}
               matsSide={matsSide(rostrum, raceStart(startLine, directionArrow, safeLength, safeWidth)?.dir ?? null)}
             />
             {((userRole === "clubRep" && !!userClubId) || userRole === "admin") && (
@@ -5355,6 +5387,40 @@ className={`placed-piece ${piece.type} ${
     </svg>
   );
 })()}
+
+{/* Marshal (M) and spectator (S) points; those off the track at its edge.
+    They're moved on the plan of the hall, in the settings. */}
+{viewPoints.map((p, i) => {
+  const name = pointLabels(viewPoints)[i];
+  return (
+    <div
+      key={i}
+      title={`${name} (move it on the plan in Settings)`}
+      style={{
+        position: "absolute",
+        left: `clamp(-14px, ${(p.x / safeLength) * 100}%, calc(100% + 14px))`,
+        top: `clamp(-14px, ${(p.y / safeWidth) * 100}%, calc(100% + 14px))`,
+        transform: "translate(-50%, -50%)",
+        zIndex: 14,
+        minWidth: 22,
+        height: 22,
+        padding: "0 4px",
+        boxSizing: "border-box",
+        borderRadius: 11,
+        display: "grid",
+        placeItems: "center",
+        pointerEvents: "none",
+        background: POINT_COLOURS[p.kind],
+        border: "1px solid #14161a",
+        color: "#14161a",
+        fontSize: 11,
+        fontWeight: 800,
+      }}
+    >
+      {name[0] + name.split(" ")[1]}
+    </div>
+  );
+})}
 
 {/* The finals grid (and the positions about to be placed): each one's
     painted marking, its car's space and its place. */}

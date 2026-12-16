@@ -78,6 +78,15 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
 - Ghost car (`ghost.ts`): in practice, a see-through replay of your best lap on
   this layout in this car class, kept in the browser (turn it off on the Single
   player page). Change the layout and it starts again
+- Replays (`replay.ts`, `replayStore.ts`, `ReplayBar.tsx`): every session is
+  recorded (every car, 20 times a second, and their laps) and saved in the
+  browser (IndexedDB): the last 10, and any you keep. Watch one from the pause
+  menu, its results, or **Replays** on the sim's menu. The Godot game's
+  `scripts/replay.gd` does the same; `node tools/replayCheck.mjs [replay.json]`
+  checks it and writes a replay for the game's `tools/replay_test.gd`
+- Marshal and spectator points (`lib/viewPoints.ts`, `viewPoints` on a track):
+  put round a track in the designer's settings; ↑/↓ switches between them and
+  the rostrum while watching a race in a room or a replay
 - Lap records (`lib/lapRecords.ts`): signed in, your best lap on a website
   track goes on its leaderboard (Single player → Leaderboard), shared with the
   game; one Firestore write, only when you beat your own record. Cut laps, laps
@@ -128,6 +137,14 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
   **🎮 Controllers** in drive mode and follow the steps. Setups are saved per
   device in the browser (`components/drive/controllerConfig.ts`). Standard
   gamepads work without setup. USB controllers also work while in VR.
+
+### Ready to race (online rooms)
+
+Everyone in a room sees who's ready (`ReadyPanel.tsx`, the **I'm ready** button
+or Enter). A race, heat or final due to start while a driver isn't ready waits,
+and the host is told who: it starts by itself once they are, or the host races
+without them or removes them from the room. Drivers on an older version, which
+can't say, aren't waited for. `node tools/readyCheck.mjs` checks it.
 
 ### Race events (online rooms)
 

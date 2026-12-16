@@ -3,7 +3,7 @@
 // The sim on its own (/sim, the header's Sim link): a main menu like the Godot
 // game's (Single player, Multiplayer, Results, Options, Track designer), a
 // track picker (sample, your tracks, public and official club tracks), open or
-// timed practice or a race against the computer, and hosting or joining a room. Driving uses the same
+// timed practice or a race against the computer, replays of them, and hosting or joining a room. Driving uses the same
 // TrackDriveSim as the designer's Drive Track button.
 
 import dynamic from "next/dynamic";
@@ -18,6 +18,7 @@ import { normaliseRoomCode } from "@/lib/online/room";
 import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
 import { normalisePitTables, type PitTable } from "@/lib/pitTables";
+import { normaliseViewPoints, type ViewPoint } from "@/lib/viewPoints";
 import LapTimes from "@/components/drive/LapTimes";
 import Leaderboard from "@/components/drive/Leaderboard";
 import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
@@ -50,6 +51,8 @@ import {
 import { loadCurrentSetup, saveCurrentSetup, type CarSetup } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
 import SetupSheet from "@/components/drive/SetupSheet";
+import type { Replay } from "@/components/drive/replay";
+import Replays from "./Replays";
 import ControllerSetup from "@/components/drive/ControllerSetup";
 import sample from "@/components/drive/sampleTrack.json";
 import styles from "./SimHome.module.css";
@@ -71,17 +74,18 @@ type SimTrack = {
   hallMargins: HallMargins | null;
   hallBoards: HallBoards | null;
   pitTables: PitTable[];
+  viewPoints: ViewPoint[];
   directionArrow: DriveDirectionArrow | null;
   startLine: DriveStartLine | null;
   gridPositions: DriveGridPosition[];
   updated: number;
 };
 
-type Page = "home" | "single" | "multi" | "options";
+type Page = "home" | "single" | "multi" | "replays" | "options";
 type Source = "sample" | "mine" | "public" | "official";
 /** Hosting from Multiplayer: a plain room, or a room that opens straight into race meeting setup. */
 type HostMode = false | "room" | "meeting";
-type Drive = { track: SimTrack; timedMinutes?: number; computerRace?: RaceSetup; speedClass: SpeedClass; host?: HostMode; key: number };
+type Drive = { track: SimTrack; timedMinutes?: number; computerRace?: RaceSetup; speedClass: SpeedClass; host?: HostMode; replay?: { replay: Replay; kept: boolean }; key: number };
 
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["beginner", "Beginner (2300kV)"],
@@ -167,6 +171,7 @@ function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     hallMargins: normaliseMargins(d.hallMargins),
     hallBoards: normaliseBoards(d.hallBoards),
     pitTables: normalisePitTables(d.pitTables),
+    viewPoints: normaliseViewPoints(d.viewPoints),
     directionArrow: arrow && Number.isFinite(arrow.x) && Number.isFinite(arrow.y) ? arrow : null,
     startLine: cleanStartLine(d.startLine),
     gridPositions: cleanGrid(d.gridPositions),
@@ -196,6 +201,7 @@ export default function SimHome() {
         hallMargins={drive.track.hallMargins}
         hallBoards={drive.track.hallBoards}
         pitTables={drive.track.pitTables}
+        viewPoints={drive.track.viewPoints}
         directionArrow={drive.track.directionArrow}
         startLine={drive.track.startLine}
         gridPositions={drive.track.gridPositions}
@@ -204,8 +210,9 @@ export default function SimHome() {
         computerRace={drive.computerRace}
         recordTrackId={drive.host || drive.track.id === SAMPLE.id ? undefined : drive.track.id}
         initialSpeedClass={drive.speedClass}
+        replay={drive.replay}
         hostOnOpen={drive.host === "meeting" ? "meeting" : !!drive.host}
-        closeLabel="Main menu"
+        closeLabel={drive.replay ? "Replays" : "Main menu"}
         onClose={() => setDrive(null)}
       />
     );
@@ -225,6 +232,9 @@ export default function SimHome() {
             </button>
             <button type="button" className={styles.big} onClick={() => setPage("multi")}>
               Multiplayer
+            </button>
+            <button type="button" className={styles.big} onClick={() => setPage("replays")}>
+              Replays
             </button>
             <Link href="/results" className={styles.big}>
               Results
@@ -263,6 +273,14 @@ export default function SimHome() {
             onBack={() => setPage("home")}
             onHost={(mode) => (setHostMode(mode), setPage("single"))}
             onJoin={(code) => router.push(`/race?room=${code}`)}
+          />
+        )}
+        {page === "replays" && (
+          <Replays
+            onBack={() => setPage("home")}
+            onWatch={(replay, kept) =>
+              start({ track: toTrack("", replay.track as unknown as Record<string, unknown>), speedClass: replay.speedClass as SpeedClass, replay: { replay, kept } })
+            }
           />
         )}
         {page === "options" && <Options onBack={() => setPage("home")} />}

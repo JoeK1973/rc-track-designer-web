@@ -706,3 +706,92 @@ input.sheetInput::-webkit-inner-spin-button {
 .eventTable tr.selfRow td {
   color: #ffb066;
 }
+
+/* Who's ready for the next race (ReadyPanel.tsx). */
+.readyRow > span:first-child {
+  flex: 1;
+}
+.readyRow[data-ready="no"] .readyState {
+  color: #ffb27a;
+}
+.readyRow[data-ready="yes"] .readyState {
+  color: #7fdc9a;
+}
+.readyState {
+  font-size: 13px;
+  color: #aeb9c2;
+}
+.readyWarning {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 178, 122, 0.6);
+  border-radius: 8px;
+  background: rgba(255, 150, 60, 0.14);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.readyWarning div {
+  margin-top: 8px;
+}
+
+/* Watching a replay */
+.replayBar {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 10px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.replaySeek {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.replaySeek input {
+  flex: 1;
+  min-width: 80px;
+  accent-color: #e54b38;
+}
+
+.replayChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.replayChoices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #aeb9c2;
+}
+
+.replayKeys {
+  margin: 0;
+  font-size: 12px;
+  color: #aeb9c2;
+}
+
+.replayKeys kbd {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  font: inherit;
+  color: #fff;
+}
+
+@media (max-width: 760px) {
+  .replayKeys {
+    display: none;
+  }
+}
+
+.bottomBar[hidden] {
+  display: none;
+}

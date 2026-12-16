@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 register("./eventCrossLoader.mjs", import.meta.url);
 const PT = await import("../lib/pitTables.ts");
 const TG = await import("../components/drive/trackGeometry.ts");
+const VP = await import("../lib/viewPoints.ts");
+const { hallBounds } = await import("../lib/hallBoards.ts");
 const { addPitTable } = await import("../components/addPitTable.ts");
 const LL = await import("../lib/lapLog.ts");
 
@@ -29,6 +31,7 @@ const check = (what, got, want) => {
 for (const [i, c] of cases.halls.entries()) {
   check(`${i} tables`, PT.placedTables(c.tables, c.margins, c.rostrum, c.length, c.width), c.placed);
   check(`${i} rostrum`, TG.rostrumPlacement(c.rostrum, c.length, c.width, c.margins, c.tables), c.stand);
+  check(`${i} points`, c.points.map((p) => VP.fitViewPoint(p, hallBounds(c.margins, c.rostrum, c.length, c.width), c.stand, TG.STEPS_RUN)), c.stood);
   const track = TG.buildTrack([], c.length, c.width, c.arrow, c.given, c.rostrum, null, [], c.tables);
   check(`${i} crash mats`, track.mats, c.mats);
   check(`${i} their walls`, track.segments.slice(-3).flatMap((s) => [s.a.x, s.a.y, s.b.x, s.b.y, s.r]), c.walls);
