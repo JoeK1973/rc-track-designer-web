@@ -36,6 +36,8 @@ export default function ReplayBar({
   onPlace,
   onKeep,
   onClose,
+  exitLabel,
+  onExit,
 }: {
   view: ReplayView;
   kept: boolean;
@@ -47,6 +49,9 @@ export default function ReplayBar({
   onPlace: (place: number) => void;
   onKeep: () => void;
   onClose: () => void;
+  /** A second way out, past the replay's own screen (the main menu), if there is one. */
+  exitLabel?: string;
+  onExit?: () => void;
 }) {
   return (
     <div className={`${styles.panel} ${styles.replayBar}`} role="group" aria-label="Replay">
@@ -104,6 +109,11 @@ export default function ReplayBar({
         <button type="button" className={styles.button} onClick={onClose}>
           ✕ {closeLabel}
         </button>
+        {exitLabel && onExit && (
+          <button type="button" className={styles.button} onClick={onExit}>
+            {exitLabel}
+          </button>
+        )}
       </div>
       <p className={styles.replayKeys}>
         <kbd>Space</kbd> play or pause · <kbd>←</kbd> <kbd>→</kbd> back or on 5 seconds{view.places.length > 1 && <> · <kbd>↑</kbd> <kbd>↓</kbd> camera</>}

@@ -214,6 +214,14 @@ export default function SimHome() {
         hostOnOpen={drive.host === "meeting" ? "meeting" : !!drive.host}
         closeLabel={drive.replay ? "Replays" : "Main menu"}
         onClose={() => setDrive(null)}
+        onMainMenu={
+          drive.replay
+            ? () => {
+                setDrive(null);
+                setPage("home");
+              }
+            : undefined
+        }
       />
     );
   }

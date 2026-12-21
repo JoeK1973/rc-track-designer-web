@@ -137,6 +137,8 @@ export type TrackDriveSimProps = {
   replay?: { replay: Replay; kept: boolean };
   /** Label of the close button (default "Back to designer"). */
   closeLabel?: string;
+  /** A replay opened on its own: straight to the main menu (its close button goes back to the list). */
+  onMainMenu?: () => void;
 };
 
 
@@ -502,12 +504,14 @@ export default function TrackDriveSim({
   initialSpeedClass,
   replay: replayOnOpen,
   closeLabel = "Back to designer",
+  onMainMenu,
 }: TrackDriveSimProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const audioRef = useRef<CarAudio | null>(null);
   const resetRef = useRef<() => void>(() => undefined);
   const onCloseRef = useRef(onClose);
+  const onMainMenuRef = useRef(onMainMenu);
 
   const [cameraMode, setCameraMode] = useState<CameraMode>(() => {
     const saved = loadSimPrefs().camera as CameraMode | undefined;
@@ -605,6 +609,7 @@ export default function TrackDriveSim({
   const settingsRef = useRef({ cameraMode, speedClass, soundOn, volume, inVr, livery });
   settingsRef.current = { cameraMode, speedClass, soundOn, volume, inVr, livery };
   onCloseRef.current = onClose;
+  onMainMenuRef.current = onMainMenu;
 
   const hasLapTiming = directionArrow !== null || cleanStartLine(startLine) !== null;
 
@@ -1499,6 +1504,16 @@ export default function TrackDriveSim({
         },
       },
     ];
+    // Past the replay, as the bar's second button does.
+    if (!replayOnOpen || onMainMenu)
+      replayItems.push({
+        label: replayOnOpen ? "Main menu" : closeLabel,
+        run: () => {
+          closeMenu();
+          exitVrSession();
+          (replayOnOpen ? (onMainMenuRef.current ?? onCloseRef.current) : onCloseRef.current)();
+        },
+      });
     const replayNow: MenuItem = {
       label: "Watch the replay",
       run: () => {
@@ -3309,6 +3324,8 @@ export default function TrackDriveSim({
               keepReplay(replayView.id, on).catch(() => setToast("Couldn't save the replay in this browser"));
             }}
             onClose={() => replayRef.current.stop()}
+            exitLabel={replayOnOpen ? (onMainMenu ? "Main menu" : undefined) : closeLabel}
+            onExit={replayOnOpen ? onMainMenu : onClose}
           />
         </div>
       )}
