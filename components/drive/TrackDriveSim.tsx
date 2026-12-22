@@ -17,7 +17,8 @@ import {
   type DriveGridPosition,
   type DriveStartLine,
 } from "./trackGeometry";
-import { buildEnvironment, ROSTRUM_HEIGHT, ROSTRUM_RAIL_HEIGHT } from "./hallScene";
+import { buildEnvironment, ROSTRUM_RAIL_HEIGHT } from "./hallScene";
+import { ROSTRUM_STANDARD } from "@/lib/rostrumStand";
 
 /** Driver eye height above the rostrum deck: at least 40 cm over the rail. */
 const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
@@ -107,6 +108,8 @@ export type TrackDriveSimProps = {
   trackLength: number;
   trackWidth: number;
   rostrum: RostrumSide;
+  /** How high its deck is (m). */
+  rostrumHeight?: number;
   /** The gaps between the track and the walls (null: the standard hall). */
   hallMargins?: HallMargins | null;
   /** Where the race information board and the TV hang (null: where they usually go). */
@@ -488,6 +491,7 @@ export default function TrackDriveSim({
   trackLength,
   trackWidth,
   rostrum,
+  rostrumHeight = ROSTRUM_STANDARD,
   hallMargins = null,
   hallBoards = null,
   pitTables = [],
@@ -707,6 +711,7 @@ export default function TrackDriveSim({
     trackLength,
     trackWidth,
     rostrum,
+    rostrumHeight,
     hallMargins,
     hallBoards,
     pitTables,
@@ -925,7 +930,8 @@ export default function TrackDriveSim({
       trackWidth,
       rostrum,
       hallMargins,
-      pitTables
+      pitTables,
+      rostrumHeight
     );
 
     // The race information board and the TV, on the walls the track wants
@@ -1762,7 +1768,7 @@ export default function TrackDriveSim({
     const rostrumMiddle = new THREE.Vector3(
       // Leaning over the rail, so the rail doesn't fill the desktop view.
       rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * 0.45,
-      ROSTRUM_HEIGHT + 1.7,
+      rostrumHeight + 1.7,
       rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * 0.45
     );
     const rostrumEye = rostrumMiddle.clone();
@@ -1888,7 +1894,7 @@ export default function TrackDriveSim({
           }
           rig.position.set(
             rostrumPlacementData.x + Math.cos(rostrumPlacementData.facing) * VR_EYE_AHEAD - vrOffset.x,
-            ROSTRUM_HEIGHT + eyeLift,
+            rostrumHeight + eyeLift,
             rostrumPlacementData.y + Math.sin(rostrumPlacementData.facing) * VR_EYE_AHEAD - vrOffset.z
           );
           rig.position.addScaledVector(alongRostrum, stand.now);

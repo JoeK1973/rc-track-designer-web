@@ -17,6 +17,7 @@ import { db } from "@/lib/firestore";
 import { normaliseRoomCode } from "@/lib/online/room";
 import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
+import { normaliseRostrumHeight } from "@/lib/rostrumStand";
 import { normalisePitTables, type PitTable } from "@/lib/pitTables";
 import { normaliseViewPoints, type ViewPoint } from "@/lib/viewPoints";
 import LapTimes from "@/components/drive/LapTimes";
@@ -71,6 +72,7 @@ type SimTrack = {
   trackLength: number;
   trackWidth: number;
   rostrum: RostrumSide;
+  rostrumHeight: number;
   hallMargins: HallMargins | null;
   hallBoards: HallBoards | null;
   pitTables: PitTable[];
@@ -169,6 +171,7 @@ function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     trackLength: Number(d.trackLength) || 12,
     trackWidth: Number(d.trackWidth) || 8,
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
+    rostrumHeight: normaliseRostrumHeight(d.rostrumHeight),
     hallMargins: normaliseMargins(d.hallMargins),
     hallBoards: normaliseBoards(d.hallBoards),
     pitTables: normalisePitTables(d.pitTables),
@@ -199,6 +202,7 @@ export default function SimHome() {
         trackLength={drive.track.trackLength}
         trackWidth={drive.track.trackWidth}
         rostrum={drive.track.rostrum}
+        rostrumHeight={drive.track.rostrumHeight}
         hallMargins={drive.track.hallMargins}
         hallBoards={drive.track.hallBoards}
         pitTables={drive.track.pitTables}

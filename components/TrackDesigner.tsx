@@ -32,6 +32,7 @@ import { noMargins, normaliseMargins, type HallMargins } from "@/lib/hallMargins
 import { matsSide } from "@/lib/crashMats";
 import HallMarginsFields from "@/components/HallMarginsFields";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
+import { normaliseRostrumHeight, ROSTRUM_STANDARD, rostrumHeights } from "@/lib/rostrumStand";
 import { normalisePitTables, type PitTable } from "@/lib/pitTables";
 import { normaliseViewPoints, POINT_COLOURS, pointLabels, type ViewPoint } from "@/lib/viewPoints";
 import {
@@ -802,6 +803,7 @@ export default function TrackDesigner() {
   const [trackWidth, setTrackWidth] = useState(8);
   const [rostrum, setRostrum] = useState<RostrumPosition>("bottom");
   // null: a saved track that has never had any margins set.
+  const [rostrumHeight, setRostrumHeight] = useState(ROSTRUM_STANDARD);
   const [hallMargins, setHallMargins] = useState<HallMargins | null>(noMargins);
   const [hallBoards, setHallBoards] = useState<HallBoards | null>(null);
   const [pitTables, setPitTables] = useState<PitTable[]>([]);
@@ -1086,6 +1088,7 @@ useEffect(() => {
       ) {
         setRostrum(data.rostrum);
       }
+      setRostrumHeight(normaliseRostrumHeight(data.rostrumHeight));
       setHallMargins(normaliseMargins(data.hallMargins));
       setHallBoards(normaliseBoards(data.hallBoards));
       setPitTables(normalisePitTables(data.pitTables));
@@ -3713,6 +3716,7 @@ async function copyPublicTrack() {
         trackLength: safeLength,
         trackWidth: safeWidth,
         rostrum,
+        rostrumHeight,
         ...(hallMargins ? { hallMargins } : {}),
         ...(hallBoards ? { hallBoards } : {}),
         pitTables,
@@ -3832,6 +3836,7 @@ async function saveTrackDesign() {
       trackLength: safeLength,
       trackWidth: safeWidth,
       rostrum,
+      rostrumHeight,
       ...(hallMargins ? { hallMargins } : {}),
       ...(hallBoards ? { hallBoards } : {}),
       pitTables,
@@ -4315,6 +4320,7 @@ setSnapIndicator(null);
     trackLength={safeLength}
     trackWidth={safeWidth}
     rostrum={rostrum}
+    rostrumHeight={rostrumHeight}
     hallMargins={hallMargins}
     hallBoards={hallBoards}
     pitTables={pitTables}
@@ -4377,6 +4383,15 @@ setSnapIndicator(null);
                 ))}
               </div>
             </fieldset>
+
+            <label title={`How high the drivers stand above the floor: ${ROSTRUM_STANDARD} m is the usual. Its steps take up the same room at any height`}>
+              Rostrum height
+              <select value={rostrumHeight} disabled={readOnly} onChange={(e) => setRostrumHeight(normaliseRostrumHeight(Number(e.target.value)))}>
+                {rostrumHeights(rostrumHeight).map((height) => (
+                  <option key={height} value={height}>{height.toFixed(Math.abs(height * 10 - Math.round(height * 10)) < 1e-6 ? 1 : 2)} m</option>
+                ))}
+              </select>
+            </label>
             <HallMarginsFields
               margins={hallMargins}
               rostrum={rostrum}

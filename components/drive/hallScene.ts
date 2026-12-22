@@ -31,10 +31,9 @@ import {
 } from "@/lib/hallMargins";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
 import { LANDING, placedTables, tableHalf, underRostrum, type PitTable } from "@/lib/pitTables";
 
-/** Height of the rostrum deck above the floor (metres). */
-export const ROSTRUM_HEIGHT = 1.0;
 /** Height of the rostrum handrail above the deck (metres). */
 export const ROSTRUM_RAIL_HEIGHT = 1.0;
 
@@ -456,7 +455,9 @@ export function buildEnvironment(
   trackWidth: number,
   rostrumSide: RostrumSide,
   ownMargins: HallMargins | null = null,
-  pitTables: PitTable[] = []
+  pitTables: PitTable[] = [],
+  /** Height of the rostrum deck above the floor (metres). */
+  rostrumHeight = ROSTRUM_STANDARD
 ) {
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
@@ -1067,17 +1068,17 @@ export function buildEnvironment(
   const span = placement.span;
   const rostrumFrame = new THREE.Group();
   rostrum.add(rostrumFrame);
-  box(keep, rostrumFrame, deckMaterial, [1.3, 0.06, span], [0, ROSTRUM_HEIGHT - 0.03, 0], { cast: true, receive: true });
-  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, span / 2]);
-  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, ROSTRUM_HEIGHT - 0.06, -span / 2]);
+  box(keep, rostrumFrame, deckMaterial, [1.3, 0.06, span], [0, rostrumHeight - 0.03, 0], { cast: true, receive: true });
+  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, rostrumHeight - 0.06, span / 2]);
+  box(keep, rostrumFrame, aluminium, [1.32, 0.08, 0.04], [0, rostrumHeight - 0.06, -span / 2]);
   const legs = Math.max(2, Math.round(span / 1.5) + 1);
   for (let i = 0; i < legs; i += 1) {
     const z = -span / 2 + 0.05 + ((span - 0.1) * i) / (legs - 1);
     for (const x of [-0.6, 0.6]) {
-      tube(keep, rostrumFrame, aluminium, 0.024, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, ROSTRUM_HEIGHT - 0.06, z), true);
+      tube(keep, rostrumFrame, aluminium, 0.024, new THREE.Vector3(x, 0, z), new THREE.Vector3(x, rostrumHeight - 0.06, z), true);
     }
     // Cross bracing.
-    tube(keep, rostrumFrame, aluminium, 0.012, new THREE.Vector3(-0.6, 0.15, z), new THREE.Vector3(0.6, ROSTRUM_HEIGHT - 0.15, z));
+    tube(keep, rostrumFrame, aluminium, 0.012, new THREE.Vector3(-0.6, 0.15, z), new THREE.Vector3(0.6, rostrumHeight - 0.15, z));
   }
   // Handrails (front and back) with posts.
   const posts = Math.max(2, Math.round(span / 1.2) + 1);
@@ -1088,13 +1089,13 @@ export function buildEnvironment(
         rostrumFrame,
         aluminium,
         0.02,
-        new THREE.Vector3(x, ROSTRUM_HEIGHT + h, -span / 2),
-        new THREE.Vector3(x, ROSTRUM_HEIGHT + h, span / 2)
+        new THREE.Vector3(x, rostrumHeight + h, -span / 2),
+        new THREE.Vector3(x, rostrumHeight + h, span / 2)
       );
     }
     for (let i = 0; i < posts; i += 1) {
       const z = -span / 2 + (span * i) / (posts - 1);
-      tube(keep, rostrumFrame, aluminium, 0.02, new THREE.Vector3(x, ROSTRUM_HEIGHT, z), new THREE.Vector3(x, ROSTRUM_HEIGHT + 1.0, z));
+      tube(keep, rostrumFrame, aluminium, 0.02, new THREE.Vector3(x, rostrumHeight, z), new THREE.Vector3(x, rostrumHeight + 1.0, z));
     }
   }
   // The club's banner on the front rail (the game's tools/make_club_banner.py
@@ -1113,7 +1114,7 @@ export function buildEnvironment(
     })
     .catch(() => undefined);
   const banner = new THREE.Mesh(keep(new THREE.PlaneGeometry(bannerWide, bannerHigh)), bannerMaterial);
-  banner.position.set(0.685, ROSTRUM_HEIGHT + 0.99 - bannerHigh / 2, 0);
+  banner.position.set(0.685, rostrumHeight + 0.99 - bannerHigh / 2, 0);
   banner.rotation.y = Math.PI / 2;
   rostrum.add(banner);
   // Plain back, so drivers don't see the lettering reversed.
@@ -1124,23 +1125,24 @@ export function buildEnvironment(
   bannerBack.position.copy(banner.position).setX(banner.position.x - 0.004);
   bannerBack.rotation.y = -Math.PI / 2;
   rostrum.add(bannerBack);
-  // Steps up at both ends.
-  const stepCount = 5;
-  for (const end of [-1, 1]) {
-    for (let i = 0; i < stepCount; i += 1) {
-      const h = ((i + 1) * ROSTRUM_HEIGHT) / stepCount;
-      const out = STEPS_RUN * (1 - (i + 0.5) / stepCount);
-      box(keep, rostrumFrame, deckMaterial, [0.8, 0.04, 0.23], [-0.1, h - 0.02, end * (span / 2 + out)], { cast: true });
+  // Steps up at both ends, as many as it takes.
+  const treads = rostrumTreads(rostrumHeight, STEPS_RUN);
+  const foot = treads[0].out + treads[0].deep / 2;
+  const buildSteps = (deck: THREE.Material, metal: THREE.Material) => {
+    for (const end of [-1, 1]) {
+      const at = (x: number, y: number, out: number) => new THREE.Vector3(x - 0.1, y, end * (span / 2 + out));
+      for (const t of treads) {
+        box(keep, rostrumFrame, deck, [0.8, 0.03, t.deep + 0.03], at(0, t.top - 0.015, t.out).toArray(), { cast: true, receive: true });
+        box(keep, rostrumFrame, metal, [0.81, 0.02, 0.02], at(0, t.top - 0.01, t.out + t.deep / 2 + 0.015).toArray());
+      }
+      for (const x of [-0.42, 0.42]) {
+        tube(keep, rostrumFrame, metal, 0.02, at(x, 0, foot), at(x, rostrumHeight, 0), true);
+        tube(keep, rostrumFrame, metal, 0.022, at(x, 0, foot), at(x, 0.9, foot), true);
+        tube(keep, rostrumFrame, metal, 0.022, at(x, 0.9, foot), at(x, rostrumHeight + 0.9, 0), true);
+      }
     }
-    tube(
-      keep,
-      rostrumFrame,
-      aluminium,
-      0.018,
-      new THREE.Vector3(0.32, 0.9, end * (span / 2 + STEPS_RUN)),
-      new THREE.Vector3(0.32, ROSTRUM_HEIGHT + 0.9, (end * span) / 2)
-    );
-  }
+  };
+  buildSteps(deckMaterial, aluminium);
   hall.add(rostrum);
 
   // Detailed pit set-ups and rostrum staging modelled in Blender
@@ -1181,6 +1183,20 @@ export function buildEnvironment(
         }
         if (bay && steps) {
           rostrumFrame.clear();
+          const standard = rostrumHeight === ROSTRUM_STANDARD;
+          const named: Record<string, THREE.Material> = {};
+          bay.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const material = mesh.material as THREE.Material;
+            named[material.name] = material;
+            if (standard) return;
+            const points = mesh.geometry.getAttribute("position");
+            for (let i = 0; i < points.count; i += 1) points.setY(i, rostrumHeightAt(points.getY(i), rostrumHeight));
+            points.needsUpdate = true;
+            mesh.geometry.computeBoundingBox();
+            mesh.geometry.computeBoundingSphere();
+          });
           const bayLength = 1.5;
           const count = Math.max(1, Math.ceil(span / bayLength - 0.15));
           for (let i = 0; i < count; i += 1) {
@@ -1189,7 +1205,15 @@ export function buildEnvironment(
             section.scale.set(1, 1, span / (count * bayLength));
             rostrumFrame.add(section);
           }
-          for (const end of [-1, 1]) {
+          // The new steps have no baked shading (vertex colours) like the model's.
+          const plain = (material: THREE.Material | undefined, other: THREE.Material) => {
+            if (!material) return other;
+            const own = keep(material.clone());
+            own.vertexColors = false;
+            return own;
+          };
+          if (!standard) buildSteps(plain(named.Deck, deckMaterial), plain(named.Aluminium, aluminium));
+          else for (const end of [-1, 1]) {
             const stairs = steps.clone();
             stairs.position.set(-0.1, 0, (end * span) / 2);
             stairs.rotation.set(0, end > 0 ? Math.PI : 0, 0);

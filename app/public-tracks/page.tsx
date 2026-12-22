@@ -42,6 +42,7 @@ type TrackDesign = {
   trackLength: number;
   trackWidth: number;
   rostrum: string;
+  rostrumHeight?: unknown;
   hallMargins?: unknown;
   hallBoards?: unknown;
   pitTables?: unknown;
@@ -289,6 +290,7 @@ export default function PublicTracksPage() {
         trackLength: Number(track.trackLength) || 12,
         trackWidth: Number(track.trackWidth) || 8,
         rostrum: track.rostrum,
+        ...(track.rostrumHeight ? { rostrumHeight: track.rostrumHeight } : {}),
         ...(track.hallMargins ? { hallMargins: track.hallMargins } : {}),
         ...(track.hallBoards ? { hallBoards: track.hallBoards } : {}),
         ...(track.pitTables ? { pitTables: track.pitTables } : {}),

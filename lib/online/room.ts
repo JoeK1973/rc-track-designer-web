@@ -36,6 +36,8 @@ export type RoomTrack = {
   trackLength: number;
   trackWidth: number;
   rostrum: string;
+  /** How high the rostrum is (m; not given: the standard one). */
+  rostrumHeight?: number;
   hallMargins?: HallMargins | null;
   hallBoards?: HallBoards | null;
   pitTables?: PitTable[];

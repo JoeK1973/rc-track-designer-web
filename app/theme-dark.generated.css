@@ -44,6 +44,7 @@ body{background:#17181b;color:#f4f4f5}
 .designer-settings-panel{background:#1d1f24;border:1px solid rgba(255,255,255,0.11);box-shadow:0 10px 30px rgba(0,0,0,0.12)}
 .settings-heading p{color:#9ba0a8}
 .settings-heading button{background:#17181b}
+.settings-fields label>select{border:1px solid rgba(255,255,255,0.11);background:#1d1f24}
 .input-with-unit{border:1px solid rgba(255,255,255,0.11);background:#1d1f24}
 .input-with-unit span{background:#17181b;color:#9ba0a8;border-left:1px solid rgba(255,255,255,0.11)}
 .rostrum-options button{border:1px solid rgba(255,255,255,0.11);background:#1d1f24}

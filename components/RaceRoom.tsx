@@ -12,6 +12,7 @@ import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
+import { normaliseRostrumHeight } from "@/lib/rostrumStand";
 import { normalisePitTables } from "@/lib/pitTables";
 import { normaliseViewPoints } from "@/lib/viewPoints";
 import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DrivePiece, type RostrumSide } from "@/components/drive/trackGeometry";
@@ -49,6 +50,7 @@ export default function RaceRoom({ room }: { room: string }) {
         trackLength={info.track.trackLength}
         trackWidth={info.track.trackWidth}
         rostrum={info.track.rostrum as RostrumSide}
+        rostrumHeight={normaliseRostrumHeight(info.track.rostrumHeight)}
         hallMargins={normaliseMargins(info.track.hallMargins)}
         hallBoards={normaliseBoards(info.track.hallBoards)}
         pitTables={normalisePitTables(info.track.pitTables)}
