@@ -245,6 +245,7 @@ function getPrintPieceColour(
 ): string {
   if (piece.type === "yellow-marker") return "#facc15";
   if (piece.type === "red-marker") return "#dc2626";
+  if (piece.type === "arc") return "#646464";
 
   return getTrackPrintColour(piece.length);
 }
@@ -517,9 +518,11 @@ function exportTrackLayoutPdf(
     pdf.setLineWidth(Math.max(2.5, 0.20 * scale));
     if (piece.type === "arc") {
       const path = piecePath(piece, trackLength, trackWidth);
+      pdf.setLineCap("round"); // (no gaps on the outside of the bend)
       for (let i = 1; i < path.length; i += 1) {
         pdf.line(toPdfX(path[i - 1].x), toPdfY(path[i - 1].y), toPdfX(path[i].x), toPdfY(path[i].y));
       }
+      pdf.setLineCap("butt");
       const { at, out } = arcApex(piece, trackLength, trackWidth);
       drawPdfLabel(formatLength(pieceLength(piece)), toPdfX(at.x + out.x * 0.7), toPdfY(at.y + out.y * 0.7));
       continue;
