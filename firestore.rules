@@ -195,6 +195,29 @@ service cloud.firestore {
         && request.resource.data.setups.size() <= 100;
     }
 
+    // Layouts for the game's outdoor tracks (only where the hoses or pipes go):
+    // the owner's own, or shared with everyone signed in ("Public Layouts").
+    match /outdoorLayouts/{layoutId} {
+      function goodLayout() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['track', 'name', 'barriers', 'ownerId', 'ownerUsername', 'visibility', 'createdAt', 'updatedAt'])
+          && d.ownerId == request.auth.uid
+          && d.track is string && d.track.size() <= 40
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.barriers is list && d.barriers.size() <= 40
+          && d.visibility in ['private', 'public']
+          && d.ownerUsername is string
+          && (!('username' in profile()) || d.ownerUsername == profile().username);
+      }
+
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public' || isAdmin()
+      );
+      allow create: if signedIn() && goodLayout();
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && goodLayout();
+      allow delete: if signedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
     // Lap records: each driver's best lap on a website track in a speed
     // class (id trackId_speedClass_uid), written only when it improves.
     match /lapRecords/{recordId} {
