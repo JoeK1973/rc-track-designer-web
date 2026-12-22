@@ -234,6 +234,16 @@ const PIPE_CORNER = 0.011;
 const PIPE_WOOD = 0.092;
 /** The tape texture covers once round the beam and 0.3 m along it. */
 const TAPE_TILE = 0.3;
+/**
+ * A curve: two flat strips of flexible PVC on edge, one each side of a wooden
+ * dowel at each end, which slides into the next piece and is taped there.
+ */
+const STRIP_OUT = 0.03; // from the middle to a strip's outside
+const STRIP_THICK = 0.003;
+const STRIP_H = 0.047;
+const DOWEL_H = 0.044;
+const DOWEL_LONG = 0.07;
+const CURVE_TAPE = 0.045; // how far the tape reaches, each way from the join
 
 /**
  * The barrier pieces cut to fit inside the perimeter: one that reaches the
@@ -325,25 +335,91 @@ function heading(a: { x: number; y: number }, b: { x: number; y: number }) {
   return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
 }
 
-/** A beam like beamGeometry's, bent along a line of points on the floor. */
-function curvedBeamGeometry(points: Array<{ x: number; y: number }>, grow: number) {
-  const section = beamSection(BEAM_W * grow, BEAM_H * grow, BEAM_CORNER);
-  const n = section.length;
-  const along: number[] = [0];
-  for (let i = 1; i < n; i += 1) along.push(along[i - 1] + Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]));
-  const perimeter = along[n - 1];
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const across: Array<{ x: number; y: number }> = [];
-  let far = 0;
-  points.forEach((p, k) => {
+type Spot = { x: number; y: number };
+type Soup = { positions: number[]; normals: number[]; uvs: number[]; indices: number[] };
+
+/** The first `inside` metres of a line, begun `outside` metres before it. */
+function endOf(points: Spot[], out: Spot, outside: number, inside: number) {
+  const line: Spot[] = [];
+  if (outside > 0) line.push({ x: points[0].x + out.x * outside, y: points[0].y + out.y * outside });
+  line.push(points[0]);
+  let left = inside;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const step = Math.hypot(b.x - a.x, b.y - a.y);
+    if (step >= left) {
+      line.push({ x: a.x + ((b.x - a.x) * left) / step, y: a.y + ((b.y - a.y) * left) / step });
+      break;
+    }
+    line.push(b);
+    left -= step;
+  }
+  return line;
+}
+
+/**
+ * Which way is across a line at each of its points: mitred, so what's drawn
+ * along it is as wide between the points as at its ends.
+ */
+function acrossOf(points: Spot[]) {
+  return points.map((p, k) => {
     const before = k > 0 ? heading(points[k - 1], p) : heading(p, points[1]);
     const after = k < points.length - 1 ? heading(p, points[k + 1]) : before;
     const u = heading({ x: 0, y: 0 }, { x: before.x + after.x, y: before.y + after.y });
-    // Mitred, so it's as wide between the points as at its ends.
     const wide = Math.max(u.x * before.x + u.y * before.y, 0.5);
-    across.push({ x: -u.y / wide, y: u.x / wide });
+    return { x: -u.y / wide, y: u.x / wide };
+  });
+}
+
+/** Adds the two strips of a curve. */
+function addStrips({ positions, normals, indices }: Soup, points: Spot[]) {
+  const across = acrossOf(points);
+  const last = points.length - 1;
+  const put = (k: number, z: number, y: number, normal: [number, number, number]) => {
+    positions.push(points[k].x + across[k].x * z, y, points[k].y + across[k].y * z);
+    normals.push(...normal);
+  };
+  for (const side of [1, -1]) {
+    const hi = side > 0 ? STRIP_OUT : STRIP_THICK - STRIP_OUT;
+    const lo = hi - STRIP_THICK;
+    // Its faces, each from one edge to another: [across, up] and which way it looks.
+    for (const [z0, y0, z1, y1, way] of [
+      [hi, 0, hi, STRIP_H, 1],
+      [hi, STRIP_H, lo, STRIP_H, 0],
+      [lo, STRIP_H, lo, 0, -1],
+    ]) {
+      const base = positions.length / 3;
+      points.forEach((_, k) => {
+        const a = heading({ x: 0, y: 0 }, across[k]);
+        const normal: [number, number, number] = way === 0 ? [0, 1, 0] : [a.x * way, 0, a.y * way];
+        put(k, z0, y0, normal);
+        put(k, z1, y1, normal);
+        const p = base + k * 2;
+        if (k < last) indices.push(p, p + 2, p + 1, p + 1, p + 2, p + 3);
+      });
+    }
+    for (const k of [0, last]) {
+      const base = positions.length / 3;
+      const way = k === 0 ? -1 : 1;
+      const normal: [number, number, number] = [across[k].y * way, 0, -across[k].x * way];
+      for (const [z, y] of [[hi, 0], [hi, STRIP_H], [lo, STRIP_H], [lo, 0]]) put(k, z, y, normal);
+      for (const v of k === 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) indices.push(base + v);
+    }
+  }
+}
+
+/** Adds a beam like beamGeometry's, bent along a line of points on the floor. */
+function sweep({ positions, uvs, indices }: Soup, points: Spot[], wide: number, high: number, corner: number) {
+  const section = beamSection(wide, high, corner);
+  const n = section.length;
+  const base = positions.length / 3;
+  const along: number[] = [0];
+  for (let i = 1; i < n; i += 1) along.push(along[i - 1] + Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]));
+  const perimeter = along[n - 1];
+  const across = acrossOf(points);
+  let far = 0;
+  points.forEach((p, k) => {
     if (k > 0) far += Math.hypot(p.x - points[k - 1].x, p.y - points[k - 1].y);
     section.forEach(([z, y], i) => {
       positions.push(p.x + across[k].x * z, y, p.y + across[k].y * z);
@@ -352,13 +428,13 @@ function curvedBeamGeometry(points: Array<{ x: number; y: number }>, grow: numbe
   });
   for (let k = 0; k < points.length - 1; k += 1) {
     for (let i = 0; i < n - 1; i += 1) {
-      const p = k * n + i;
+      const p = base + k * n + i;
       indices.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
     }
   }
   for (const k of [0, points.length - 1]) {
     const start = positions.length / 3;
-    positions.push(points[k].x, (BEAM_H * grow) / 2, points[k].y);
+    positions.push(points[k].x, high / 2, points[k].y);
     uvs.push(0.5, 0);
     section.forEach(([z, y]) => {
       positions.push(points[k].x + across[k].x * z, y, points[k].y + across[k].y * z);
@@ -369,11 +445,15 @@ function curvedBeamGeometry(points: Array<{ x: number; y: number }>, grow: numbe
       else indices.push(start, start + 2 + i, start + 1 + i);
     }
   }
+}
+
+function soupGeometry({ positions, normals, uvs, indices }: Soup) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  if (uvs.length > 0) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  if (normals.length > 0) geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  else geometry.computeVertexNormals();
   return geometry;
 }
 
@@ -1059,29 +1139,57 @@ export function buildEnvironment(
       hall.add(woggle);
     }
   }
-  // Curves: one beam each, bent along its line, its ends like a straight's.
-  for (const points of curves) {
-    const n = points.length;
-    const bent = points.slice();
-    for (const [k, next] of [[0, 1], [n - 1, n - 2]]) {
-      const out = heading(points[next], points[k]);
-      fixing.position.set(points[k].x - out.x * 0.09, BEAM_H + 0.0008, points[k].y - out.y * 0.09);
-      fixing.rotation.set(0, 0, 0);
-      fixing.updateMatrix();
-      fixings.push(fixing.matrix.clone());
-      const more = extension(points[k], out);
-      bent[k] = { x: points[k].x + out.x * more, y: points[k].y + out.y * more };
+  // Every curve's strips, dowels and tape: one mesh of each for all of them.
+  if (curves.length > 0) {
+    const soup = (): Soup => ({ positions: [], normals: [], uvs: [], indices: [] });
+    const [strips, dowels, tape] = [soup(), soup(), soup()];
+    let joins = 0;
+    for (const points of curves) {
+      const line = points.slice();
+      let total = 0;
+      for (let i = 1; i < points.length; i += 1) total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      for (const end of [0, points.length - 1]) {
+        const from = end === 0 ? points : points.slice().reverse();
+        let out = heading(from[1], from[0]);
+        let more = extension(from[0], out);
+        line[end] = { x: from[0].x + out.x * more, y: from[0].y + out.y * more };
+        sweep(dowels, endOf(from, out, more, Math.min(DOWEL_LONG, total * 0.4)), (STRIP_OUT - STRIP_THICK) * 2, DOWEL_H, 0.002);
+        // Taped where it joins another piece: over both when that carries
+        // straight on, else just round this one's end.
+        let joined = false;
+        for (const dir of ends.get(endKey(from[0])) ?? []) {
+          if (Math.hypot(dir.x + out.x, dir.y + out.y) < 1e-4) continue;
+          joined = true;
+          if (dir.x * out.x + dir.y * out.y > 0.985) {
+            out = dir;
+            more = CURVE_TAPE;
+          }
+        }
+        if (joined) {
+          // (two curves' tapes can overlap: never quite the same size)
+          const grow = joins % 2 === 0 ? 1.04 : 1.055;
+          joins += 1;
+          sweep(tape, endOf(from, out, more, Math.min(CURVE_TAPE, total * 0.3)), BEAM_W * grow, BEAM_H * grow, BEAM_CORNER);
+        }
+      }
+      addStrips(strips, line);
     }
-    const mid = { x: (bent[0].x + bent[n - 1].x) / 2, y: (bent[0].y + bent[n - 1].y) / 2 };
-    const beam = new THREE.Mesh(
-      keep(curvedBeamGeometry(bent.map((p) => ({ x: p.x - mid.x, y: p.y - mid.y })), beamIndex % 2 === 0 ? 1 : 1.012)),
-      barrierMaterial
-    );
-    beam.position.set(mid.x, 0, mid.y);
-    beamIndex += 1;
-    beam.castShadow = true;
-    beam.receiveShadow = true;
-    hall.add(beam);
+    const pvc = keep(new THREE.MeshStandardMaterial({ color: 0xf2ecd8, roughness: 0.35 }));
+    const silver = keep(new THREE.MeshStandardMaterial({ color: 0xb4b6b8, roughness: 0.5 }));
+    void loadTexture(renderer, keep, "/textures/tape/tape_diff.jpg", true)
+      .then((map) => {
+        silver.map = map;
+        silver.color.set(0xd6d8da);
+        silver.needsUpdate = true;
+      })
+      .catch(() => undefined);
+    for (const [parts, material] of [[strips, pvc], [dowels, wood], [tape, silver]] as const) {
+      if (parts.positions.length === 0) continue;
+      const mesh = new THREE.Mesh(keep(soupGeometry(parts)), material);
+      mesh.castShadow = parts === strips;
+      mesh.receiveShadow = true;
+      hall.add(mesh);
+    }
   }
   if (fixings.length > 0) {
     const washers = new THREE.InstancedMesh(washerGeometry, washerMaterial, fixings.length);
