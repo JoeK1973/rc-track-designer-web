@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "./TrackDriveSim.module.css";
 import type { OnlineRace, OnlineSnapshot } from "./onlineRace";
 import EventPanel from "./EventPanel";
 import ReadyPanel from "./ReadyPanel";
+import HostPanel from "./HostPanel";
 import { formatResult } from "@/lib/online/raceEvent";
 
 type Props = {
@@ -18,14 +19,9 @@ type Props = {
   onHost: () => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
-  onStart: () => void;
-  onStopWaiting: () => void;
-  onLaps: (laps: number) => void;
   onLobby: () => void;
   onClose: () => void;
 };
-
-const LAP_OPTIONS = [3, 5, 10, 15, 20];
 
 const LINK_LABELS = {
   waiting: "waiting for the host to answer…",
@@ -42,6 +38,16 @@ function formatRaceTime(seconds: number | null) {
   return minutes > 0 ? `${minutes}:${rest.toFixed(3).padStart(6, "0")}` : rest.toFixed(3);
 }
 
+/** "Practice · 4:32 left", or that it's over. */
+function PracticeClock({ race, over }: { race: OnlineRace; over: boolean }) {
+  const [left, setLeft] = useState(() => Math.ceil(race.practiceLeft()));
+  useEffect(() => {
+    const id = window.setInterval(() => setLeft(Math.ceil(race.practiceLeft())), 250);
+    return () => window.clearInterval(id);
+  }, [race]);
+  return <p className={styles.eventNext}>{over ? "Practice is over" : `Practice · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`}</p>;
+}
+
 export default function OnlinePanel({
   snapshot,
   race,
@@ -53,9 +59,6 @@ export default function OnlinePanel({
   onHost,
   onJoin,
   onLeave,
-  onStart,
-  onStopWaiting,
-  onLaps,
   onLobby,
   onClose,
 }: Props) {
@@ -150,6 +153,8 @@ export default function OnlinePanel({
               <p className={styles.modalHint}>Waiting for someone to open the invite link…</p>
             )}
 
+            {race && snapshot.practice && snapshot.phase === "lobby" && <PracticeClock race={race} over={snapshot.practice.over} />}
+
             {race && !snapshot.event && snapshot.phase === "lobby" ? (
               <ReadyPanel race={race} snapshot={snapshot} selfId={selfId} />
             ) : (
@@ -166,25 +171,8 @@ export default function OnlinePanel({
               </>
             )}
 
-            {snapshot.phase === "lobby" && snapshot.role === "host" && !snapshot.event && (
-              <div className={styles.onlineActions}>
-                <label className={styles.sheetName}>
-                  Laps
-                  <select className={styles.select} value={snapshot.laps} onChange={(event) => onLaps(Number(event.target.value))}>
-                    {LAP_OPTIONS.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button type="button" className={`${styles.button} ${snapshot.waiting ? "" : styles.vrButton}`} onClick={snapshot.waiting ? onStopWaiting : onStart}>
-                  {snapshot.waiting ? "Don't start yet" : "Start race"}
-                </button>
-              </div>
-            )}
             {snapshot.phase === "lobby" && snapshot.role === "guest" && snapshot.connected && !snapshot.event && (
-              <p className={styles.modalHint}>Practise while you wait: the host starts the race ({snapshot.laps} laps).</p>
+              <p className={styles.modalHint}>Practise while you wait: the host starts the race ({snapshot.raceMinutes > 0 ? `${snapshot.raceMinutes} min` : `${snapshot.laps} laps`}).</p>
             )}
 
             {snapshot.phase === "results" && (
@@ -205,13 +193,15 @@ export default function OnlinePanel({
                   ))}
                 </ol>
                 <p className={styles.modalHint}>The replay is saved: once you&apos;ve left the room, it&apos;s under Replays on the sim&apos;s main menu.</p>
-                {snapshot.role === "host" && (
+                {snapshot.role === "host" && snapshot.event && (
                   <button type="button" className={styles.button} onClick={onLobby}>
                     Back to the lobby
                   </button>
                 )}
               </>
             )}
+
+            {race && <HostPanel race={race} snapshot={snapshot} />}
 
             {race && <EventPanel race={race} snapshot={snapshot} selfId={selfId} onDrive={onClose} />}
 

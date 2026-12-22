@@ -3,6 +3,7 @@
 // Who's ready for the next race, with the button to say you are; the host can
 // go without whoever isn't, or take them out of the room. Shown in the lobby
 // and between an event's races (the Godot game: scripts/ready_panel.gd).
+// During and after a timed practice it has the best laps too, fastest first.
 
 import styles from "./TrackDriveSim.module.css";
 import type { OnlineRace, OnlineSnapshot, Player } from "./onlineRace";
@@ -12,7 +13,15 @@ export default function ReadyPanel({ race, snapshot, selfId }: { race: OnlineRac
   const due = race.dueDrivers();
   const missing = race.notReady();
   // In the lobby the drivers left out are listed too: they can still change their mind.
-  const shown = snapshot.event ? snapshot.players.filter((p) => due.includes(p.id)) : snapshot.players;
+  const times = snapshot.practice?.rows ?? [];
+  const place = (p: Player) => (times.findIndex((r) => r.id === p.id) + times.length + 1) % (times.length + 1); // (no time: last)
+  const shown = snapshot.event
+    ? snapshot.players.filter((p) => due.includes(p.id))
+    : [...snapshot.players].sort((a, b) => place(a) - place(b));
+  const lapOf = (p: Player) => {
+    const row = times.find((r) => r.id === p.id);
+    return row ? `${row.best.toFixed(3)} (${row.laps} lap${row.laps === 1 ? "" : "s"})` : "no time";
+  };
   const asks = race.asksReady();
   const state = (p: Player) => {
     if (p.out) return "sitting this one out";
@@ -33,6 +42,7 @@ export default function ReadyPanel({ race, snapshot, selfId }: { race: OnlineRac
               {p.index === 0 && <small> host</small>}
               {p.id === selfId && <small> you</small>}
             </span>
+            {snapshot.practice && <span className={styles.practiceLap}>{lapOf(p)}</span>}
             {(shown.length > 1 || snapshot.event) && <span className={styles.readyState}>{state(p)}</span>}
             {host && p.ready === false && !p.out && snapshot.waiting && (
               <button type="button" className={styles.button} onClick={() => race.leaveOut(p.id)}>

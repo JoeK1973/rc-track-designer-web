@@ -692,6 +692,10 @@ input.sheetInput::-webkit-inner-spin-button {
   align-items: center;
   gap: 6px;
 }
+.practiceLap {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .setupSummary {
   margin: 10px 0;
   color: #c9cfda;

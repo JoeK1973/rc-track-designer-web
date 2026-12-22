@@ -583,6 +583,7 @@ export default function TrackDriveSim({
   const raceHooksRef = useRef({
     start: (slot: number, startAtLocal: number, laps: number, minutes: number) => void [slot, startAtLocal, laps, minutes],
     lobby: () => undefined as void,
+    practice: (slot: number, count: number) => void [slot, count],
   });
   const autoJoinedRef = useRef(false);
   /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
@@ -728,6 +729,7 @@ export default function TrackDriveSim({
   const startOnline = (race: OnlineRace) => {
     race.onRaceStart = (slot, startAtLocal, laps, minutes) => raceHooksRef.current.start(slot, startAtLocal, laps, minutes);
     race.onLobby = () => raceHooksRef.current.lobby();
+    race.onPractice = (slot, count) => raceHooksRef.current.practice(slot, count);
     race.onEventSave = (ev) => {
       const me = race.getSnapshot().players.find((p) => p.index === 0);
       if (!user) return;
@@ -1972,7 +1974,9 @@ export default function TrackDriveSim({
       const what = race.active
         ? `${title || "Race"} · ${race.minutes > 0 ? `${race.minutes} min` : `${race.laps} laps`}`
         : onlineRef.current
-          ? "Online practice"
+          ? onlineRef.current.practiceOn
+            ? `Practice · ${onlineRef.current.getSnapshot().practice!.minutes} min`
+            : "Online practice"
           : practice.active && !practice.finished
             ? `Timed practice · ${practice.minutes} min`
             : versus.active && !versus.finished
@@ -2039,6 +2043,7 @@ export default function TrackDriveSim({
                 }
               }
               if (!race.active && (!versus.active || versus.finished)) sayLap(time, isBest);
+              if (!race.active) onlineRef.current?.practiceLap(time);
             }
             startLap();
           }
@@ -2353,6 +2358,26 @@ export default function TrackDriveSim({
         voice.quiet();
         if (race.logged) beginLaps();
       },
+      // The host starts a timed practice: everyone to the start, lap times afresh.
+      practice: (slot, count) => {
+        const pose = startSpots(Math.max(count, slot + 1), false).poses[Math.max(0, slot)];
+        practice.active = false;
+        car = createCarState(pose.x, pose.y, pose.heading);
+        trail.length = 0;
+        laps = 0;
+        lapStart = null;
+        lapValid = true;
+        lastLap = null;
+        bestLap = null;
+        if (track.startLine) previousSide = lineSide(car.x, car.y);
+        beginLaps();
+        const minutes = onlineRef.current?.getSnapshot().practice?.minutes ?? 0;
+        voice.play([{ say: `Practice has started. ${minutes} minutes`, now: false }], settingsRef.current.soundOn);
+        cameraState.initialised = false;
+        keys.clear();
+        setOnlineOpen(false);
+        closeMenu();
+      },
     };
 
     // Timed practice: held on the grid for 30 seconds, then the clock runs.
@@ -2433,6 +2458,7 @@ export default function TrackDriveSim({
     beginLaps();
     practiceRestartRef.current();
     let wasOnline = false;
+    let wasPractice = false; // a room's timed practice
     let wasWaiting = false;
 
     const clockText = (seconds: number) => {
@@ -2517,9 +2543,21 @@ export default function TrackDriveSim({
         const left = online.nextLeft();
         out.what = `Room ${snap.code}`;
         out.note = sidelined ? "Watching" : "Practice";
-        if (snap.players.length > 1 || snap.event) {
+        const session = snap.phase === "lobby" ? snap.practice : null;
+        if (session) {
+          out.what = `Practice · ${session.minutes} min`;
+          if (session.over) out.note = "Practice is over";
+          else {
+            out.time = clockText(online.practiceLeft());
+            out.note = "left";
+          }
+          out.placesBy = "Best";
+          out.places = session.rows.map((r) => ({ id: r.id, car: online.carNumber(r.id), name: r.name, laps: r.best.toFixed(2), finished: false, you: r.id === online.selfId }));
+        }
+        // (while a practice runs, nobody's asked until the host wants the race)
+        if ((snap.players.length > 1 && (!online.practiceOn || snap.waiting)) || snap.event) {
           const due = online.dueDrivers();
-          out.ready = snap.phase === "lobby" || snap.event
+          out.ready = (snap.phase === "lobby" && (!session || snap.waiting)) || snap.event
             ? snap.players.filter((p) => due.includes(p.id)).map((p) => ({ id: p.id, name: p.name, ready: p.ready ?? null, you: p.id === online.selfId }))
             : [];
           const key = bound.ready.find(Boolean);
@@ -2934,6 +2972,11 @@ export default function TrackDriveSim({
         if (!race.active) beginLaps();
       }
       // Nobody should miss that the race is being held up, headset on or not.
+      const practising = !!online?.practiceOn;
+      if (practising !== wasPractice) {
+        wasPractice = practising;
+        if (!practising && online?.getSnapshot().practice) voice.play([{ say: "Practice is over", now: false }], settingsRef.current.soundOn);
+      }
       const waiting = !!online && online.waitText() !== "";
       if (waiting !== wasWaiting) {
         wasWaiting = waiting;
@@ -3166,6 +3209,8 @@ export default function TrackDriveSim({
                 })()
               : online && online.nextDue() && online.nextLeft() !== null
               ? `${raceTitle(online.nextDue()!)} in ${clockText(online.nextLeft() ?? 0)} · ${sidelined ? "watching" : "practice"}`
+              : online?.practiceOn
+              ? `Practice ${clockText(online.practiceLeft())} left   Best ${formatTime(bestLap)}`
               : track.startLine
                 ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}`
                 : "A: reset  B: camera",
@@ -3225,7 +3270,7 @@ export default function TrackDriveSim({
       for (const id of [...remotes.keys()]) disposeRemote(id);
       endVersus();
       ghostState.model?.dispose();
-      raceHooksRef.current = { start: () => undefined, lobby: () => undefined };
+      raceHooksRef.current = { start: () => undefined, lobby: () => undefined, practice: () => undefined };
       liveryRef.current = () => undefined;
       vrAntialias.dispose();
       vrHud.dispose();
@@ -3599,9 +3644,6 @@ export default function TrackDriveSim({
           onHost={() => void hostRoom()}
           onJoin={(code) => void joinRoomByCode(code)}
           onLeave={leaveRoom}
-          onStart={() => online?.askToStart()}
-          onStopWaiting={() => online?.stopWaiting()}
-          onLaps={(n) => online?.setLaps(n)}
           onLobby={() => online?.backToLobby()}
           onClose={() => setOnlineOpen(false)}
         />

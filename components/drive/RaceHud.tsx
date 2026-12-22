@@ -6,7 +6,7 @@
 
 import styles from "./RaceHud.module.css";
 
-export type HudPlace = { id: string; car: number; name: string; laps: number; finished: boolean; you: boolean };
+export type HudPlace = { id: string; car: number; name: string; laps: number | string; finished: boolean; you: boolean };
 export type HudState = {
   /** What's being run, the clock ("" for none) and a line under it. */
   what: string;
@@ -25,6 +25,8 @@ export type HudState = {
   speedClass: string;
   /** In race order. */
   places: HudPlace[];
+  /** What their last column is, if not laps. */
+  placesBy?: string;
   /** Before a race in a room: its drivers, and whether they're ready (null: can't say). */
   ready?: Array<{ id: string; name: string; ready: boolean | null; you: boolean }>;
   /** Under the clock: something to do, or to wait for. */
@@ -106,7 +108,7 @@ export default function RaceHud({ state, timing }: { state: HudState; timing: bo
         {!state.ready?.length && shown.length > 0 && (
           <div className={`${styles.card} ${styles.places}`}>
             <p className={styles.heading}>
-              Positions <small>Laps</small>
+              Positions <small>{state.placesBy ?? "Laps"}</small>
             </p>
             <ol>
               {shown.map(({ place, position }) => (

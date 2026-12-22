@@ -13,6 +13,11 @@
 // everyone sees who is (in the roster), and the host can leave out whoever
 // isn't, or take them out of the room ({ t: "removed" }). Drivers on versions
 // from before that (no "ready" in their hello) aren't waited for.
+//
+// Outside a race event the host can also run a timed practice ({ t:
+// "practice" }: everyone goes to the start, a clock runs, and each driver's
+// laps ({ t: "lap" }) make a list of best ones). Older versions don't know the
+// message and just carry on driving.
 
 import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
 import * as RE from "@/lib/online/raceEvent";
@@ -46,6 +51,28 @@ export type Standing = {
   best: number;
 };
 
+/** A timed practice: the one being run, or the last one until something else starts. rows: fastest first. */
+export type Practice = {
+  minutes: number;
+  /** Local time (performance.now()) it ends. */
+  endsAt: number;
+  over: boolean;
+  rows: Array<{ id: string; name: string; laps: number; best: number }>;
+};
+
+/** What the grid can be in the order of (the game's host_panel.gd has the same). */
+export const GRIDS = {
+  room: "Room order",
+  practice: "Practice times",
+  result: "Last result",
+  reversed: "Last result, reversed",
+  random: "Random",
+} as const;
+export type GridOrder = keyof typeof GRIDS;
+export const LAP_OPTIONS = [3, 5, 10, 15, 20];
+export const MINUTE_OPTIONS = [2, 3, 5, 8, 10, 15, 20];
+export const PRACTICE_OPTIONS = [3, 5, 10, 15, 20, 30];
+
 export type OnlineSnapshot = {
   code: string;
   role: "host" | "guest";
@@ -53,6 +80,12 @@ export type OnlineSnapshot = {
   players: Player[];
   phase: Phase;
   laps: number;
+  /** The next race's length, not an event's (0: it's over laps). */
+  raceMinutes: number;
+  /** Host: the next grid's order, and how long the next timed practice is. */
+  gridBy: GridOrder;
+  practiceMinutes: number;
+  practice: Practice | null;
   /** The race's length when timed (0: a number of laps). */
   minutes: number;
   /** Who's racing (empty: everyone). */
@@ -143,6 +176,10 @@ export class OnlineRace {
   /** The next race is held up by drivers who aren't ready (guests: the host says so). */
   private waiting = false;
   private removed = false;
+  /** Host: the last practice's drivers (fastest first), the last race's (in finishing order), and the grid of the race being run. */
+  private practiceOrder: string[] = [];
+  private resultOrder: string[] = [];
+  private lastGrid: string[] = [];
   /** The event race being run, or the last one run: its index in the event's races (-1: not one of an event's). */
   raceIndex = -1;
   /** Local time the current race's countdown reaches 0. */
@@ -165,6 +202,8 @@ export class OnlineRace {
 
   onRaceStart: (slot: number, startAtLocal: number, laps: number, minutes: number) => void = () => undefined;
   onLobby: () => void = () => undefined;
+  /** A timed practice is starting: our place among the cars at the start. */
+  onPractice: (slot: number, count: number) => void = () => undefined;
   /** Host: the event reached a point worth saving (after qualifying, at the end). */
   onEventSave: (event: RE.RaceEvent) => void = () => undefined;
 
@@ -181,6 +220,10 @@ export class OnlineRace {
       players: [],
       phase: "lobby",
       laps: 5,
+      raceMinutes: 0,
+      gridBy: "room",
+      practiceMinutes: 5,
+      practice: null,
       minutes: 0,
       drivers: [],
       raceTitle: "",
@@ -214,7 +257,24 @@ export class OnlineRace {
   }
 
   setLaps(laps: number) {
-    if (this.connection.role === "host") this.emit({ laps });
+    if (this.connection.role !== "host") return;
+    this.emit({ laps });
+    this.publishRoster();
+  }
+
+  /** The next race's length (0: it's over laps). */
+  setRaceMinutes(raceMinutes: number) {
+    if (this.connection.role !== "host") return;
+    this.emit({ raceMinutes });
+    this.publishRoster();
+  }
+
+  setGrid(gridBy: GridOrder) {
+    if (this.connection.role === "host") this.emit({ gridBy });
+  }
+
+  setPracticeMinutes(practiceMinutes: number) {
+    if (this.connection.role === "host") this.emit({ practiceMinutes });
   }
 
   /** Driving the front-wheel drive car (sent with each packet, so others see its shell). */
@@ -294,6 +354,7 @@ export class OnlineRace {
           this.syncEntries();
           this.publishEvent();
         }
+        if (this.snapshot.practice) this.publishPractice(fromId);
         // Someone joining mid-race watches from the lobby until the next one.
         break;
       case "roster": {
@@ -302,11 +363,17 @@ export class OnlineRace {
         this.players.clear();
         for (const p of list) this.players.set(p.id, p);
         this.connection.setIndices(list.map((p) => ({ id: p.id, index: p.index })));
-        this.emit({ laps: Number(message.laps) || this.snapshot.laps, waiting: message.waiting === true });
+        this.emit({ laps: Number(message.laps) || this.snapshot.laps, raceMinutes: Number(message.minutes) || 0, waiting: message.waiting === true });
         break;
       }
       case "ready":
         if (host) this.markReady(fromId, message.on === true);
+        break;
+      case "practice":
+        if (!host) this.practiceNews(message);
+        break;
+      case "lap":
+        if (host && this.players.has(fromId)) this.recordPractice(fromId, Number(message.time));
         break;
       case "removed":
         if (!host) this.removed = true;
@@ -338,7 +405,8 @@ export class OnlineRace {
         );
         break;
       case "finish":
-        if (!host) return;
+        // (one from before a restart doesn't count)
+        if (!host || (!this.eventRace && performance.now() < this.startAtHost)) return;
         this.recordFinish(fromId, Number(message.time), message.laps === undefined ? -1 : Number(message.laps));
         break;
       case "results":
@@ -359,6 +427,7 @@ export class OnlineRace {
         const gap = typeof message.nextLeft === "number" ? message.nextLeft : null;
         this.nextAt = gap !== null && message.nextHeld !== true ? performance.now() + gap : 0;
         this.nextHeld = gap !== null && message.nextHeld === true ? gap : -1;
+        if (this.eventState) this.emit({ practice: null });
         this.emit({ event: this.eventState, breakEndsAt: this.breakEndsAt, nextAt: this.nextAt, nextHeld: this.nextHeld });
         break;
       }
@@ -405,20 +474,149 @@ export class OnlineRace {
 
   private publishRoster() {
     const players = [...this.players.values()];
-    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, waiting: this.waiting });
+    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, minutes: this.snapshot.raceMinutes, waiting: this.waiting });
     this.emit({ waiting: this.waiting });
   }
 
   startRace() {
     if (this.connection.role !== "host") return;
-    const all = [...this.players.values()].sort((a, b) => a.index - b.index);
-    const grid = all.filter((p) => !p.out).map((p) => p.id);
+    this.runRace(this.gridOrder(this.sortedPlayers().filter((p) => !p.out).map((p) => p.id)));
+  }
+
+  private sortedPlayers() {
+    return [...this.players.values()].sort((a, b) => a.index - b.index);
+  }
+
+  private runRace(grid: string[]) {
     if (grid.length === 0) return;
-    const drivers = grid.length < all.length ? grid : []; // (empty: everyone)
+    const drivers = grid.length < this.players.size ? grid : []; // (empty: everyone)
     const startAt = performance.now() + COUNTDOWN_MS;
+    const minutes = this.snapshot.raceMinutes;
+    const laps = minutes > 0 ? 0 : this.snapshot.laps;
+    // (its title, or older versions would call a timed race "5 laps")
+    const title = minutes > 0 ? "Race" : "";
     this.eventRace = false;
-    this.connection.sendControl({ t: "start", startAt, laps: this.snapshot.laps, grid, drivers });
-    this.beginRace(startAt, this.snapshot.laps, grid, 0, drivers);
+    this.lastGrid = grid;
+    this.connection.sendControl({ t: "start", startAt, laps, grid, drivers, minutes, title });
+    this.beginRace(startAt, laps, grid, minutes, drivers, title);
+  }
+
+  /** These drivers in the order the host wants the grid in. Anyone who wasn't in that practice or race starts at the back. */
+  private gridOrder(ids: string[]) {
+    let order: string[] = [];
+    if (this.snapshot.gridBy === "practice") order = this.practiceOrder;
+    else if (this.snapshot.gridBy === "result") order = this.resultOrder;
+    else if (this.snapshot.gridBy === "reversed") order = [...this.resultOrder].reverse();
+    else if (this.snapshot.gridBy === "random") {
+      order = [...ids];
+      for (let i = order.length - 1; i > 0; i--) {
+        const k = Math.floor(Math.random() * (i + 1));
+        [order[i], order[k]] = [order[k], order[i]];
+      }
+    }
+    return [...order.filter((id) => ids.includes(id)), ...ids.filter((id) => !order.includes(id))];
+  }
+
+  /** Host: the race again from the start, with the same grid. */
+  restartRace() {
+    if (this.connection.role === "host" && !this.eventState && this.busy) this.runRace(this.lastGrid.filter((id) => this.players.has(id)));
+  }
+
+  /** Host: the race is over now; the result is the order they're in. */
+  finishNow() {
+    if (this.connection.role === "host" && !this.eventState && this.snapshot.phase === "racing") this.publishResults();
+  }
+
+  /** Host: another race like the last one, once everyone's ready. */
+  raceAgain() {
+    if (this.connection.role !== "host" || this.eventState || this.snapshot.phase !== "results") return;
+    this.backToLobby();
+    this.askToStart();
+  }
+
+  // --- timed practice ----------------------------------------------------------------
+
+  /** Is a timed practice being run? */
+  get practiceOn() {
+    return !!this.snapshot.practice && !this.snapshot.practice.over;
+  }
+
+  /** Seconds left of it. */
+  practiceLeft() {
+    const p = this.snapshot.practice;
+    return p && !p.over ? Math.max(0, (p.endsAt - performance.now()) / 1000) : 0;
+  }
+
+  /** Host: everyone to the start, and the clock runs from now. */
+  startPractice() {
+    if (this.connection.role !== "host" || this.eventState || this.busy) return;
+    if (this.snapshot.phase !== "lobby") this.backToLobby();
+    this.waiting = false;
+    for (const p of this.players.values()) {
+      if (p.ready) p.ready = false;
+      p.out = false;
+    }
+    this.practiceOrder = [];
+    const minutes = this.snapshot.practiceMinutes;
+    this.emit({ practice: { minutes, endsAt: performance.now() + minutes * 60000, over: false, rows: [] } });
+    this.publishPractice(undefined, true);
+    this.publishRoster();
+    this.practiceStarts();
+  }
+
+  /** Host: that's enough practice (the times stand). */
+  endPractice() {
+    const p = this.snapshot.practice;
+    if (this.connection.role !== "host" || !p || p.over) return;
+    this.emit({ practice: { ...p, endsAt: performance.now(), over: true } });
+    this.publishPractice();
+  }
+
+  private practiceStarts() {
+    this.onPractice(this.sortedPlayers().findIndex((p) => p.id === this.self.id), this.players.size);
+  }
+
+  private publishPractice(to?: string, starting = false) {
+    const p = this.snapshot.practice;
+    if (!p) return;
+    this.connection.sendControl({ t: "practice", minutes: p.minutes, left: Math.max(0, p.endsAt - performance.now()), rows: p.rows, new: starting }, to);
+  }
+
+  private practiceNews(message: Record<string, unknown>) {
+    const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    const minutes = Math.trunc(number(message.minutes));
+    if (minutes <= 0) return;
+    const before = this.snapshot.practice;
+    const now = performance.now();
+    // (messages take a moment: the end never moves later, or it could end twice)
+    const endsAt = Math.min(now + number(message.left), before && message.new !== true ? before.endsAt : Infinity);
+    const rows = (Array.isArray(message.rows) ? (message.rows as Array<Record<string, unknown>>) : [])
+      .filter((r) => r && typeof r === "object")
+      .map((r) => ({ id: String(r.id), name: String(r.name ?? "Driver"), laps: Math.trunc(number(r.laps)), best: number(r.best) }));
+    this.emit({ practice: { minutes, endsAt, over: now >= endsAt, rows } });
+    if (message.new === true) this.practiceStarts();
+  }
+
+  /** We've done a lap (seconds). One begun before the time was up counts. */
+  practiceLap(time: number) {
+    const p = this.snapshot.practice;
+    if (!p || this.snapshot.phase !== "lobby") return;
+    if (this.connection.role === "host") this.recordPractice(this.self.id, time);
+    else if (performance.now() - time * 1000 < p.endsAt) this.connection.sendControl({ t: "lap", time });
+  }
+
+  private recordPractice(id: string, time: number) {
+    const p = this.snapshot.practice;
+    // (a second's grace: a guest's lap takes a moment to arrive)
+    if (!p || !Number.isFinite(time) || time <= 0 || performance.now() - time * 1000 > p.endsAt + (id === this.self.id ? 0 : 1000)) return;
+    const had = p.rows.find((r) => r.id === id);
+    const row = had
+      ? { ...had, laps: had.laps + 1, best: Math.min(had.best, time) }
+      : { id, name: this.players.get(id)?.name ?? "Driver", laps: 1, best: time };
+    const rows = [...p.rows.filter((r) => r.id !== id), row].sort((a, b) => a.best - b.best);
+    this.practiceOrder = rows.map((r) => r.id);
+    this.emit({ practice: { ...p, rows } });
+    this.publishPractice();
   }
 
   // --- who's ready -----------------------------------------------------------------
@@ -610,7 +808,7 @@ export class OnlineRace {
     this.firstFinishAt = 0;
     let slot = grid.indexOf(this.self.id);
     if (slot < 0 && drivers.length === 0) slot = 0;
-    this.emit({ phase: "countdown", laps: laps > 0 ? laps : this.snapshot.laps, minutes, drivers, raceTitle: title, standings: [], nextAt: 0, nextHeld: -1, waiting: false });
+    this.emit({ phase: "countdown", laps: laps > 0 ? laps : this.snapshot.laps, minutes, drivers, raceTitle: title, standings: [], nextAt: 0, nextHeld: -1, waiting: false, practice: null });
     this.onRaceStart(slot, startAtHost - this.clockOffset, laps, minutes);
   }
 
@@ -647,6 +845,7 @@ export class OnlineRace {
     this.connection.sendControl(message);
     this.emit({ phase: "results", standings: this.computeStandings("results") });
     const ev = this.eventState;
+    if (!ev) this.resultOrder = this.snapshot.standings.map((r) => r.id);
     if (this.eventRace && ev) {
       this.eventRace = false;
       RE.record(ev, this.results);
@@ -703,6 +902,8 @@ export class OnlineRace {
 
   /** Every frame: send this car's state (30 a second), keep the clock synced, update standings. */
   update(now: number, pose: CarPose, race: { laps: number; lastCross: number }) {
+    const running = this.snapshot.practice;
+    if (running && !running.over && now >= running.endsAt) this.emit({ practice: { ...running, over: true } });
     if (this.connection.role === "guest" && this.snapshot.connected && now - this.lastPing > 2000) this.ping();
     if (now - this.lastSent >= SEND_INTERVAL_MS) {
       this.lastSent = now;
@@ -895,7 +1096,7 @@ export class OnlineRace {
     const ev = this.eventState;
     const out: RB.BoardState = { timer: null, number: 0, round: 0, laps: 0, title: this.track.name ?? "", caption: "", rows: [] };
     const mostLaps = Math.max(0, ...standings.map((r) => r.laps));
-    const what = raceTitle || `${laps} laps`;
+    const what = this.snapshot.minutes > 0 && !ev ? `${this.snapshot.minutes} minute race` : raceTitle || `${laps} laps`;
     let shown: RE.EventRace | null; // the event race the clock and number are for
     if (this.busy) {
       const start = this.startAtLocal;
@@ -919,6 +1120,12 @@ export class OnlineRace {
       } else if (shown && ev) {
         out.rows = RB.lineUp(ev, shown);
         out.caption = `Next: ${RE.raceTitle(shown)}`;
+      } else if (this.snapshot.practice) {
+        const p = this.snapshot.practice;
+        out.timer = p.over ? null : Math.ceil(this.practiceLeft());
+        out.caption = p.over ? "Practice is over" : `Practice · ${p.minutes} min`;
+        out.rows = RB.boardRows(p.rows.map((r) => ({ id: r.id, car: this.carNumber(r.id), name: r.name, laps: r.laps, cross: -1, best: r.best })), 0);
+        out.laps = Math.max(0, ...p.rows.map((r) => r.laps));
       }
       const wait = this.waitText();
       if (wait) out.caption = wait;
@@ -975,6 +1182,8 @@ export class OnlineRace {
   /** Starts setting up an event with everyone in the room. */
   createEvent() {
     if (this.connection.role !== "host" || this.eventState) return;
+    this.endPractice();
+    this.emit({ practice: null });
     const ev = RE.newEvent([...this.players.values()].sort((a, b) => a.index - b.index).map((p) => ({ id: p.id, name: p.name })));
     ev.id = newEventId();
     ev.trackName = this.track.name ?? "";
