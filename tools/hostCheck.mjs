@@ -32,9 +32,20 @@ function connection(id, role) {
       race.handleClose("h");
     },
     close() {},
+    // (the room's document: `saved`, or no connection)
+    async changeTrack(track) {
+      await null;
+      if (!store.online) throw new Error("offline");
+      store.saved = track;
+    },
+    async reload() {
+      await null;
+      return store.online ? { track: JSON.parse(JSON.stringify(store.saved)) } : null;
+    },
   };
 }
 const rooms = {};
+const store = { online: true, saved: {} };
 const join = (id) => {
   const r = new OnlineRace(connection(id, id === "h" ? "host" : "guest"), { id, name: "Name " + id, livery: "blaze" }, { name: "Test", pieces: [] });
   r.slots = [];
@@ -161,6 +172,54 @@ g1.finish(302, 21);
 g2.finish(303, 20);
 check("laps, then time", everyone((_, s) => s.phase === "results" && s.standings.map((x) => x.id).join() === "g1,h,g2"), g1.getSnapshot().standings);
 h.backToLobby();
+
+// Another track.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const moved = {};
+for (const id of ids) rooms[id].onTrack = (t) => (moved[id] = [...(moved[id] ?? []), t.name]);
+h.startPractice();
+store.online = false;
+check("no connection: it says so, and stays", (await h.changeTrack({ name: "Nowhere", pieces: [] })) !== "" && h.track.name === "Test" && h.getSnapshot().trackNo === 0 && !h.getSnapshot().changingTrack);
+store.online = true;
+h.askToStart();
+const going = h.changeTrack({ name: "Second", pieces: [] });
+h.askToStart();
+h.startPractice();
+check("nothing starts while it's changing", h.getSnapshot().changingTrack && !h.getSnapshot().waiting && phase("h") === "lobby");
+await going;
+await settle();
+check("everyone's moved", ids.every((id) => moved[id]?.join() === "Second" && rooms[id].track.name === "Second") && everyone((_, s) => s.practice === null && s.players.every((p) => p.at === 1)), moved);
+// (one of them slow to load)
+h.players.get("g1").at = 0;
+h.askToStart();
+g1.setReady(true);
+g2.setReady(true);
+check("a race waits for whoever's loading", phase("h") === "lobby" && h.notReady().some((p) => p.id === "g1"), h.notReady());
+h.players.get("g1").at = 1;
+h.publishRoster();
+g1.setReady(true);
+g2.setReady(true);
+check("then it starts", everyone((_, s) => s.phase === "countdown"), h.getSnapshot().players);
+check("not during a race", h.cantChangeTrack() !== "" && (await h.changeTrack({ name: "Third", pieces: [] })) !== "");
+h.backToLobby();
+// (one after another: straight to the last)
+void h.changeTrack({ name: "Third", pieces: [] }).then(() => h.changeTrack({ name: "Fourth", pieces: [] }));
+await settle();
+check("two changes at once end on the last", ids.every((id) => rooms[id].track.name === "Fourth") && everyone((_, s) => s.trackNo === 3 && s.players.every((p) => p.at === 3)), moved);
+// Someone who joins afterwards has read the new track already.
+const later = new OnlineRace(connection("g3", "guest"), { id: "g3", name: "Late", livery: "blaze" }, store.saved);
+later.loadedTrack = JSON.stringify(store.saved);
+later.onTrack = () => (moved.g3 = true);
+h.connection.peers.set("g3", later);
+later.connection.peers.set("h", h);
+rooms.g3 = later;
+later.handleOpen("h");
+await settle();
+check("a late one isn't moved twice", !moved.g3 && h.players.get("g3").at === 3, h.getSnapshot().players);
+h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false });
+check("an older version can't follow", h.cantChangeTrack().includes("Olga"), h.cantChangeTrack());
+h.connection.drop("g3");
+check("so not with them here", h.cantChangeTrack() === "", h.cantChangeTrack());
 
 h.startPractice();
 h.createEvent();

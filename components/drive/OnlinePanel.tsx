@@ -20,6 +20,7 @@ type Props = {
   onJoin: (code: string) => void;
   onLeave: () => void;
   onLobby: () => void;
+  onChangeTrack: () => void;
   onClose: () => void;
 };
 
@@ -60,6 +61,7 @@ export default function OnlinePanel({
   onJoin,
   onLeave,
   onLobby,
+  onChangeTrack,
   onClose,
 }: Props) {
   const [code, setCode] = useState("");
@@ -199,7 +201,7 @@ export default function OnlinePanel({
               </>
             )}
 
-            {race && <HostPanel race={race} snapshot={snapshot} />}
+            {race && <HostPanel race={race} snapshot={snapshot} onChangeTrack={onChangeTrack} />}
 
             {race && <EventPanel race={race} snapshot={snapshot} selfId={selfId} onDrive={onClose} />}
 

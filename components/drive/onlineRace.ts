@@ -37,6 +37,8 @@ export type Player = {
   ready?: boolean | null;
   /** Left out of the next race (not an event's) for not being ready. */
   out?: boolean;
+  /** How many of the host's track changes they've followed (not a number: their version can't). */
+  at?: number | null;
 };
 export type Phase = "lobby" | "countdown" | "racing" | "results";
 export type Standing = {
@@ -105,6 +107,9 @@ export type OnlineSnapshot = {
   links: Array<{ id: string; name: string; status: LinkStatus }>;
   /** The next race is wanted, but is waiting for drivers who aren't ready. */
   waiting: boolean;
+  /** How many times the host has changed the track, and whether a change is being saved. */
+  trackNo: number;
+  changingTrack: boolean;
 };
 
 export type CarPose = {
@@ -180,6 +185,11 @@ export class OnlineRace {
   private practiceOrder: string[] = [];
   private resultOrder: string[] = [];
   private lastGrid: string[] = [];
+  /** The track change we've got to (guest), and the one being fetched. */
+  private trackNo = 0;
+  private fetching = 0;
+  /** The room's track as it was read, to tell whether it's really another one. */
+  loadedTrack = "";
   /** The event race being run, or the last one run: its index in the event's races (-1: not one of an event's). */
   raceIndex = -1;
   /** Local time the current race's countdown reaches 0. */
@@ -204,13 +214,15 @@ export class OnlineRace {
   onLobby: () => void = () => undefined;
   /** A timed practice is starting: our place among the cars at the start. */
   onPractice: (slot: number, count: number) => void = () => undefined;
+  /** The room has moved to another track: rebuild the world on it. */
+  onTrack: (track: RoomTrack) => void = () => undefined;
   /** Host: the event reached a point worth saving (after qualifying, at the end). */
   onEventSave: (event: RE.RaceEvent) => void = () => undefined;
 
   constructor(
     connection: RoomConnection,
     private self: { id: string; name: string; livery: LiveryId },
-    readonly track: RoomTrack
+    public track: RoomTrack
   ) {
     this.connection = connection;
     this.snapshot = {
@@ -235,9 +247,11 @@ export class OnlineRace {
       message: "",
       links: [],
       waiting: false,
+      trackNo: 0,
+      changingTrack: false,
     };
     if (connection.role === "host") {
-      this.players.set(self.id, { ...self, index: connection.assignIndex(self.id), ready: false });
+      this.players.set(self.id, { ...self, index: connection.assignIndex(self.id), ready: false, at: 0 });
       this.publishRoster();
     }
   }
@@ -291,7 +305,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true });
       this.ping();
     }
     void peerId;
@@ -348,8 +362,11 @@ export class OnlineRace {
           livery: LIVERY_IDS.includes(message.livery as LiveryId) ? (message.livery as LiveryId) : "blaze",
           index: this.connection.assignIndex(fromId),
           ready: typeof message.ready === "boolean" ? false : null,
+          at: message.tracks === true ? (this.snapshot.trackNo > 0 ? -1 : 0) : null,
         });
         this.publishRoster();
+        // (they may have read the room just before it changed)
+        if (this.snapshot.trackNo > 0) this.connection.sendControl({ t: "track", n: this.snapshot.trackNo }, fromId);
         if (this.eventState) {
           this.syncEntries();
           this.publishEvent();
@@ -363,7 +380,17 @@ export class OnlineRace {
         this.players.clear();
         for (const p of list) this.players.set(p.id, p);
         this.connection.setIndices(list.map((p) => ({ id: p.id, index: p.index })));
-        this.emit({ laps: Number(message.laps) || this.snapshot.laps, raceMinutes: Number(message.minutes) || 0, waiting: message.waiting === true });
+        this.emit({ laps: Number(message.laps) || this.snapshot.laps, raceMinutes: Number(message.minutes) || 0, waiting: message.waiting === true, trackNo: Number(message.trackNo) || 0 });
+        break;
+      }
+      case "track":
+        if (!host && Number.isFinite(Number(message.n))) void this.followTrack(Number(message.n));
+        break;
+      case "on_track": {
+        const player = this.players.get(fromId);
+        if (!host || !player || !Number.isFinite(Number(message.n))) break;
+        player.at = Number(message.n);
+        this.publishRoster();
         break;
       }
       case "ready":
@@ -478,8 +505,83 @@ export class OnlineRace {
 
   private publishRoster() {
     const players = [...this.players.values()];
-    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, minutes: this.snapshot.raceMinutes, waiting: this.waiting });
+    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, minutes: this.snapshot.raceMinutes, waiting: this.waiting, trackNo: this.snapshot.trackNo });
     this.emit({ waiting: this.waiting });
+  }
+
+  // --- another track -----------------------------------------------------------------
+
+  /** Is this player still loading the track the room has moved to? */
+  isLoading(p: Player) {
+    return typeof p.at === "number" && p.at !== this.snapshot.trackNo;
+  }
+
+  /** Why the host can't change the track just now ("" when they can). */
+  cantChangeTrack(): string {
+    if (this.connection.role !== "host" || this.eventState) return "The track can't be changed during a race meeting.";
+    if (this.busy) return "Stop the race first.";
+    if (this.snapshot.changingTrack) return "Changing the track…";
+    const old = this.sortedPlayers().filter((p) => typeof p.at !== "number").map((p) => p.name);
+    return old.length > 0 ? `${old.join(" and ")} would be left behind on this track: an older version of the game can't follow.` : "";
+  }
+
+  /** Host: moves everyone to another track. Returns "" or what went wrong. */
+  async changeTrack(to: RoomTrack): Promise<string> {
+    const why = this.cantChangeTrack();
+    if (why) return why;
+    this.waiting = false;
+    this.emit({ changingTrack: true });
+    this.publishRoster();
+    try {
+      await this.connection.changeTrack(to);
+    } catch {
+      this.emit({ changingTrack: false });
+      return "Couldn't change the track: check your connection and try again.";
+    }
+    this.emit({ changingTrack: false });
+    if (this.snapshot.phase === "results") this.backToLobby();
+    this.track = to;
+    this.trackNo = this.snapshot.trackNo + 1;
+    this.practiceOrder = [];
+    this.samples.clear();
+    for (const p of this.players.values()) {
+      if (p.ready) p.ready = false;
+      p.out = false;
+    }
+    this.players.get(this.self.id)!.at = this.trackNo;
+    this.emit({ practice: null, trackNo: this.trackNo });
+    this.connection.sendControl({ t: "track", n: this.trackNo });
+    this.publishRoster();
+    this.onTrack(to);
+    return "";
+  }
+
+  /** Guest: the room's track has changed: fetches it, and says when we're on it. */
+  private async followTrack(n: number) {
+    if (n <= this.trackNo || n === this.fetching) return;
+    this.fetching = n;
+    this.samples.clear();
+    this.emit({ practice: null, waiting: false, message: "The host has changed the track: loading it…" });
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const room = await this.connection.reload().catch(() => null);
+      if (this.fetching !== n || !this.snapshot.connected) return; // (changed again meanwhile, or we've left)
+      if (room) {
+        this.fetching = 0;
+        this.trackNo = n;
+        this.emit({ message: "" });
+        // (someone who joined just after a change has it already)
+        const read = JSON.stringify(room.track);
+        const had = read === this.loadedTrack;
+        this.loadedTrack = read;
+        this.track = room.track;
+        if (!had) this.onTrack(room.track);
+        this.connection.sendControl({ t: "on_track", n });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    this.fetching = 0;
+    this.emit({ message: "Couldn't load the new track. Leave the room and join it again." });
   }
 
   startRace() {
@@ -553,7 +655,7 @@ export class OnlineRace {
 
   /** Host: everyone to the start, and the clock runs from now. */
   startPractice() {
-    if (this.connection.role !== "host" || this.eventState || this.busy) return;
+    if (this.connection.role !== "host" || this.eventState || this.busy || this.snapshot.changingTrack) return;
     if (this.snapshot.phase !== "lobby") this.backToLobby();
     this.waiting = false;
     for (const p of this.players.values()) {
@@ -650,7 +752,7 @@ export class OnlineRace {
   /** Is this player asked whether they're ready? (Left out of a race, they can say so to get back in.) */
   asksReady(): boolean {
     const me = this.players.get(this.self.id);
-    if (this.busy || !me || typeof me.ready !== "boolean") return false;
+    if (this.busy || !me || typeof me.ready !== "boolean" || this.isLoading(me)) return false;
     return this.eventState ? this.dueDrivers().includes(this.self.id) : this.players.size > 1;
   }
 
@@ -672,7 +774,7 @@ export class OnlineRace {
   private markReady(id: string, on: boolean) {
     const player = this.players.get(id);
     if (!player || this.busy) return;
-    player.ready = on;
+    player.ready = on && !this.isLoading(player);
     if (on) player.out = false;
     this.publishRoster();
     this.checkReady();
@@ -680,7 +782,7 @@ export class OnlineRace {
 
   /** Host: starts the race, once everyone in it is ready. */
   askToStart() {
-    if (this.connection.role !== "host" || this.busy || this.eventState) return;
+    if (this.connection.role !== "host" || this.busy || this.eventState || this.snapshot.changingTrack) return;
     this.waiting = true;
     const me = this.players.get(this.self.id);
     if (me && !me.out) me.ready = true;
@@ -1211,7 +1313,7 @@ export class OnlineRace {
 
   /** Starts setting up an event with everyone in the room. */
   createEvent() {
-    if (this.connection.role !== "host" || this.eventState) return;
+    if (this.connection.role !== "host" || this.eventState || this.snapshot.changingTrack) return;
     this.endPractice();
     this.emit({ practice: null });
     const ev = RE.newEvent([...this.players.values()].sort((a, b) => a.index - b.index).map((p) => ({ id: p.id, name: p.name })));

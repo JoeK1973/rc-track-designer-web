@@ -54,7 +54,12 @@ import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./c
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
-import { piecesForRoom } from "@/lib/arcPiece";
+import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
+import { normaliseRostrumHeight } from "@/lib/rostrumStand";
+import { normaliseMargins } from "@/lib/hallMargins";
+import { normaliseBoards } from "@/lib/hallBoards";
+import { normalisePitTables } from "@/lib/pitTables";
+import { normaliseViewPoints } from "@/lib/viewPoints";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { FINAL_BEEPS_END_MS, FINAL_PAUSE_MS, OnlineRace, type OnlineSnapshot } from "./onlineRace";
 import { createOpponents, MOST_OPPONENTS, nearestOnLine, type AiDriver } from "./aiDriver";
@@ -80,6 +85,7 @@ import {
 import { createVrAntialias } from "./vrAntialias";
 import PauseMenu from "./PauseMenu";
 import OnlinePanel from "./OnlinePanel";
+import TrackPicker, { toRoomTrack } from "@/components/sim/TrackPicker";
 import RaceHud, { type HudState } from "./RaceHud";
 import {
   REPLAY_LEAD,
@@ -128,6 +134,8 @@ export type TrackDriveSimProps = {
   onClose: () => void;
   /** Join this private room as soon as the driver is signed in (the /race invite page). */
   joinRoom?: string;
+  /** The room's track as it was read (JSON), to tell a later change by. */
+  joinTrack?: string;
   /** Host a room on this track as soon as the driver is signed in (the sim's Multiplayer page). */
   /** Host a room as soon as it opens; "meeting" also opens race meeting setup. */
   hostOnOpen?: boolean | "meeting";
@@ -488,7 +496,49 @@ type RaceResult = {
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
 
-export default function TrackDriveSim({
+/**
+ * The sim on a track. When the host of an online room moves it to another
+ * track, the world is built again on that one, and the race (with its
+ * connections) carries over.
+ */
+export default function TrackDriveSim(props: TrackDriveSimProps) {
+  const [moved, setMoved] = useState<{ race: OnlineRace; track: RoomTrack; speedClass: SpeedClass; key: number } | null>(null);
+  const move = (race: OnlineRace, track: RoomTrack, speedClass: SpeedClass) => setMoved((was) => ({ race, track, speedClass, key: (was?.key ?? 0) + 1 }));
+  if (!moved) return <SimOnTrack {...props} onMove={move} />;
+  const { track } = moved;
+  return (
+    <SimOnTrack
+      key={moved.key}
+      pieces={piecesFromRoom(track.pieces) as DrivePiece[]}
+      trackLength={track.trackLength}
+      trackWidth={track.trackWidth}
+      rostrum={track.rostrum as RostrumSide}
+      rostrumHeight={normaliseRostrumHeight(track.rostrumHeight)}
+      hallMargins={normaliseMargins(track.hallMargins)}
+      hallBoards={normaliseBoards(track.hallBoards)}
+      pitTables={normalisePitTables(track.pitTables)}
+      viewPoints={normaliseViewPoints(track.viewPoints)}
+      directionArrow={track.directionArrow as DriveDirectionArrow | null}
+      startLine={cleanStartLine(track.startLine)}
+      gridPositions={cleanGrid(track.gridPositions)}
+      trackName={track.name}
+      initialSpeedClass={moved.speedClass}
+      closeLabel={props.closeLabel}
+      onClose={props.onClose}
+      onMove={move}
+      carried={moved.race}
+    />
+  );
+}
+
+type SimOnTrackProps = TrackDriveSimProps & {
+  /** The online race's room has moved to another track. */
+  onMove: (race: OnlineRace, track: RoomTrack, speedClass: SpeedClass) => void;
+  /** The race we were in before the room moved here. */
+  carried?: OnlineRace;
+};
+
+function SimOnTrack({
   pieces,
   trackLength,
   trackWidth,
@@ -512,7 +562,10 @@ export default function TrackDriveSim({
   replay: replayOnOpen,
   closeLabel = "Back to designer",
   onMainMenu,
-}: TrackDriveSimProps) {
+  joinTrack,
+  onMove,
+  carried,
+}: SimOnTrackProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const audioRef = useRef<CarAudio | null>(null);
@@ -587,6 +640,11 @@ export default function TrackDriveSim({
     practice: (slot: number, count: number) => void [slot, count],
   });
   const autoJoinedRef = useRef(false);
+  /** The room is moving to another track: the race goes with it. */
+  const movingRef = useRef(false);
+  /** Host: the class picked with the new track. */
+  const nextClassRef = useRef<SpeedClass | null>(null);
+  const [pickingTrack, setPickingTrack] = useState(false);
   /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
   const xrFramesRef = useRef(0);
   const vrDiagnosticsRef = useRef({ contextLost: false });
@@ -597,7 +655,7 @@ export default function TrackDriveSim({
   const toastRef = useRef<(message: string) => void>(() => undefined);
   // While a panel is open, keys and controllers don't drive the car.
   const controllersOpenRef = useRef(false);
-  controllersOpenRef.current = controllersOpen || setupOpen || onlineOpen || lapTimesOpen || pauseOpen || !!practiceResult || !!raceResult;
+  controllersOpenRef.current = pickingTrack || controllersOpen || setupOpen || onlineOpen || lapTimesOpen || pauseOpen || !!practiceResult || !!raceResult;
   const [hud, setHud] = useState<HudState>({
     what: "Open practice",
     time: "",
@@ -704,10 +762,18 @@ export default function TrackDriveSim({
   // Leave the room when the sim closes.
   useEffect(
     () => () => {
-      void onlineRef.current?.leave();
+      if (!movingRef.current) void onlineRef.current?.leave();
     },
     []
   );
+
+  // The room has moved here: carry on with its race.
+  useEffect(() => {
+    if (!carried) return;
+    startOnline(carried);
+    setToast(`The room has moved to ${carried.track.name}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carried]);
 
   const roomTrack = (): RoomTrack => ({
     name: trackName?.trim() || "RC track",
@@ -731,6 +797,10 @@ export default function TrackDriveSim({
     race.onRaceStart = (slot, startAtLocal, laps, minutes) => raceHooksRef.current.start(slot, startAtLocal, laps, minutes);
     race.onLobby = () => raceHooksRef.current.lobby();
     race.onPractice = (slot, count) => raceHooksRef.current.practice(slot, count);
+    race.onTrack = (next) => {
+      movingRef.current = true;
+      onMove(race, next, nextClassRef.current ?? settingsRef.current.speedClass);
+    };
     race.onEventSave = (ev) => {
       const me = race.getSnapshot().players.find((p) => p.index === 0);
       if (!user) return;
@@ -780,6 +850,7 @@ export default function TrackDriveSim({
       const deferred = deferredEvents();
       const connection = await RoomConnection.join(code, user.uid, name, deferred.events);
       const race = new OnlineRace(connection, { id: user.uid, name, livery }, roomTrack());
+      race.loadedTrack = joinTrack ?? "";
       deferred.attach(race);
       startOnline(race);
     } catch (error) {
@@ -3677,8 +3748,28 @@ export default function TrackDriveSim({
           onJoin={(code) => void joinRoomByCode(code)}
           onLeave={leaveRoom}
           onLobby={() => online?.backToLobby()}
+          onChangeTrack={() => setPickingTrack(true)}
           onClose={() => setOnlineOpen(false)}
         />
+      )}
+
+      {pickingTrack && online && (
+        <div className={styles.modalBackdrop} role="dialog" aria-label="Change track">
+          <div className={styles.trackPicker}>
+            <TrackPicker
+              user={user}
+              hostMode="change"
+              onBack={() => setPickingTrack(false)}
+              onDrive={(picked) => {
+                setPickingTrack(false);
+                nextClassRef.current = picked.speedClass;
+                void online.changeTrack(toRoomTrack(picked.track)).then((problem) => {
+                  if (problem) setToast(problem);
+                });
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {inVr && (

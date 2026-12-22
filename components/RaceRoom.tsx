@@ -60,6 +60,7 @@ export default function RaceRoom({ room }: { room: string }) {
         gridPositions={cleanGrid(info.track.gridPositions)}
         trackName={info.track.name}
         joinRoom={code}
+        joinTrack={JSON.stringify(info.track)}
         closeLabel="Main menu"
         onClose={() => router.push("/sim")}
       />

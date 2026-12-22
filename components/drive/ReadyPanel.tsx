@@ -24,6 +24,7 @@ export default function ReadyPanel({ race, snapshot, selfId }: { race: OnlineRac
   };
   const asks = race.asksReady();
   const state = (p: Player) => {
+    if (race.isLoading(p)) return "loading the track…";
     if (p.out) return "sitting this one out";
     if (p.ready === true) return "✓ ready";
     if (p.ready === false) return "not ready";

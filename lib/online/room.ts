@@ -192,6 +192,16 @@ export class RoomConnection {
     return connection;
   }
 
+  /** Host: the room is on another track from now on (one write; whoever joins later reads it as they do). */
+  async changeTrack(track: RoomTrack) {
+    await updateDoc(doc(db, "rooms", this.code), { track });
+  }
+
+  /** The room as it is now (its track may have changed since we joined). */
+  reload() {
+    return loadRoom(this.code);
+  }
+
   /** Joins an existing room as a guest. */
   static async join(code: string, selfId: string, name: string, events: ConnectionEvents) {
     const connection = new RoomConnection(code, "guest", selfId, events);

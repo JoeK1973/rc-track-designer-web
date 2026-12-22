@@ -9,7 +9,7 @@ import { useState } from "react";
 import styles from "./TrackDriveSim.module.css";
 import { GRIDS, LAP_OPTIONS, MINUTE_OPTIONS, PRACTICE_OPTIONS, type GridOrder, type OnlineRace, type OnlineSnapshot } from "./onlineRace";
 
-export default function HostPanel({ race, snapshot }: { race: OnlineRace; snapshot: OnlineSnapshot }) {
+export default function HostPanel({ race, snapshot, onChangeTrack }: { race: OnlineRace; snapshot: OnlineSnapshot; onChangeTrack: () => void }) {
   const [racing, setRacing] = useState(true); // the next thing is a race (or a practice)
   if (snapshot.role !== "host" || snapshot.event) return null;
   const { phase, waiting, raceMinutes, practice } = snapshot;
@@ -31,8 +31,24 @@ export default function HostPanel({ race, snapshot }: { race: OnlineRace; snapsh
         </button>
       </div>
     );
+  // Where the room is, and the way to somewhere else.
+  const why = race.cantChangeTrack();
+  const trackRow = (
+    <div className={styles.setupRow}>
+      <div>
+        <strong>Track</strong> <small>{why || race.track.name}</small>
+      </div>
+      <div className={styles.setupControl}>
+        <button type="button" className={styles.button} disabled={!!why} title="Everyone in the room moves with you" onClick={onChangeTrack}>
+          Change track…
+        </button>
+      </div>
+    </div>
+  );
   if (phase === "results")
     return (
+      <>
+      {trackRow}
       <div className={styles.onlineActions}>
         <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={() => race.raceAgain()}>
           Race again
@@ -41,6 +57,7 @@ export default function HostPanel({ race, snapshot }: { race: OnlineRace; snapsh
           Back to the lobby
         </button>
       </div>
+      </>
     );
 
   const choice = (on: boolean, text: string, pick: () => void) => (
@@ -109,6 +126,7 @@ export default function HostPanel({ race, snapshot }: { race: OnlineRace; snapsh
           </button>
         )}
       </div>
+      {trackRow}
     </>
   );
 }
