@@ -17,12 +17,14 @@ import {
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
+import { piecePath } from "@/lib/arcPiece";
 import { ensureUserProfile } from "@/lib/userProfile";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
   length: number;
+  bend?: number;
   rotation: number;
   x: number;
   y: number;
@@ -96,6 +98,17 @@ function TrackPreview({ track }: { track: TrackDesign }) {
             pointerEvents="none"
           />
           {pieces.map((piece) => {
+            if (piece.type === "arc") {
+              return (
+                <polyline
+                  key={piece.instanceId}
+                  points={piecePath(piece, trackLength, trackWidth).map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  className="track-preview-svg-piece"
+                />
+              );
+            }
+
             const centreX = (piece.x / 100) * trackLength;
             const centreY = (piece.y / 100) * trackWidth;
             const angle = (piece.rotation * Math.PI) / 180;

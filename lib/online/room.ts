@@ -28,6 +28,7 @@ import { db } from "@/lib/firestore";
 
 import type { HallMargins } from "@/lib/hallMargins";
 import type { HallBoards } from "@/lib/hallBoards";
+import { piecesFromRoom } from "@/lib/arcPiece";
 import type { PitTable } from "@/lib/pitTables";
 import type { ViewPoint } from "@/lib/viewPoints";
 
@@ -105,7 +106,7 @@ export async function loadRoom(code: string): Promise<RoomInfo | null> {
   const data = snapshot.data();
   const expires = (data.expiresAt as Timestamp | undefined)?.toMillis() ?? 0;
   if (expires < Date.now()) return null;
-  return { code, hostUid: data.hostUid, hostName: data.hostName ?? "Host", track: data.track as RoomTrack };
+  return { code, hostUid: data.hostUid, hostName: data.hostName ?? "Host", track: { ...(data.track as RoomTrack), pieces: piecesFromRoom((data.track as RoomTrack).pieces ?? []) } };
 }
 
 /** Waits until the connection has gathered its ICE candidates (or a short timeout). */

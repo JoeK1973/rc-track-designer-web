@@ -54,6 +54,7 @@ import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./c
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
+import { piecesForRoom } from "@/lib/arcPiece";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { FINAL_BEEPS_END_MS, FINAL_PAUSE_MS, OnlineRace, type OnlineSnapshot } from "./onlineRace";
 import { createOpponents, MOST_OPPONENTS, nearestOnLine, type AiDriver } from "./aiDriver";
@@ -721,13 +722,7 @@ export default function TrackDriveSim({
       : null,
     startLine: cleanStartLine(startLine),
     gridPositions: cleanGrid(gridPositions),
-    pieces: pieces.map((piece) => ({
-      type: piece.type,
-      length: piece.length,
-      x: piece.x,
-      y: piece.y,
-      rotation: piece.rotation,
-    })),
+    pieces: piecesForRoom(pieces, trackLength, trackWidth),
   });
 
   const startOnline = (race: OnlineRace) => {
@@ -1106,7 +1101,7 @@ export default function TrackDriveSim({
     // The ghost: your best lap on this layout in this car class, in practice.
     const ghost = new Ghost();
     const ghostLayout = layoutKey([
-      pieces.map((p) => [p.type, p.length, p.x, p.y, p.rotation]),
+      pieces.map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : [])]),
       trackLength,
       trackWidth,
       track.startLine && [track.startLine.a, track.startLine.b, track.startLine.dir],

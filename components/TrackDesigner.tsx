@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -48,6 +49,7 @@ import {
 } from "@/components/drive/trackGeometry";
 import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gridPositions";
 import jsPDF from "jspdf";
+import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
 import dynamic from "next/dynamic";
 
 // The 3D driving simulator (three.js + WebXR) is only loaded when opened.
@@ -57,7 +59,7 @@ const TrackDriveSim = dynamic(() => import("@/components/drive/TrackDriveSim"), 
 
 type Piece = {
   id: string;
-  type: "straight" | "oval" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
   length: number;
   quantity?: number;
 };
@@ -83,6 +85,8 @@ type PlacedPiece = Piece & {
   x: number;
   y: number;
   rotation: number;
+  /** A curve's bend (see lib/arcPiece). */
+  bend?: number;
   locked?: boolean;
 };
 
@@ -97,6 +101,9 @@ type Measurement = {
   end: CanvasPoint;
   distance: number;
 };
+
+/** The curve being drawn, as far as it's got (metres). */
+type ArcDraft = { at: CanvasPoint; snap: CanvasPoint | null; a?: CanvasPoint; b?: CanvasPoint; bend: number; smooth: boolean };
 
 type HistoryState = {
   placedPieces: PlacedPiece[];
@@ -198,6 +205,7 @@ function sortAvailablePieces(a: Piece, b: Piece) {
   const typeOrder: Record<Piece["type"], number> = {
     straight: 0,
     oval: 1,
+    arc: 1.5,
     "yellow-marker": 2,
     "red-marker": 3,
   };
@@ -507,6 +515,15 @@ function exportTrackLayoutPdf(
 
     pdf.setDrawColor(red, green, blue);
     pdf.setLineWidth(Math.max(2.5, 0.20 * scale));
+    if (piece.type === "arc") {
+      const path = piecePath(piece, trackLength, trackWidth);
+      for (let i = 1; i < path.length; i += 1) {
+        pdf.line(toPdfX(path[i - 1].x), toPdfY(path[i - 1].y), toPdfX(path[i].x), toPdfY(path[i].y));
+      }
+      const { at, out } = arcApex(piece, trackLength, trackWidth);
+      drawPdfLabel(formatLength(pieceLength(piece)), toPdfX(at.x + out.x * 0.7), toPdfY(at.y + out.y * 0.7));
+      continue;
+    }
     pdf.line(
       toPdfX(startX),
       toPdfY(startY),
@@ -843,6 +860,12 @@ const [directionArrow, setDirectionArrow] = useState<DirectionArrow | null>(null
 // The start / timing line, and drawing it (two clicks, like a measurement).
 const [startLine, setStartLine] = useState<DriveStartLine | null>(null);
 const [startLineMode, setStartLineMode] = useState(false);
+// Drawing a curve: click its two ends, then bend the line and click again.
+const [arcMode, setArcMode] = useState(false);
+const [arcDraft, setArcDraft] = useState<ArcDraft | null>(null);
+// A selected curve's handle being dragged: its ends, or its apex.
+const arcDragRef = useRef<{ id: string; handle: "a" | "b" | "apex"; shape: number; moved: boolean } | null>(null);
+const [arcDragging, setArcDragging] = useState<{ id: string; smooth: boolean; snap: CanvasPoint | null } | null>(null);
 // The finals grid, pole first, and placing it: a click puts gridCount
 // positions down, gridSpacing metres apart.
 const [gridPositions, setGridPositions] = useState<DriveGridPosition[]>([]);
@@ -1107,6 +1130,8 @@ useEffect(() => {
       }
       setStartLine(cleanStartLine(data.startLine));
       setStartLineMode(false);
+      setArcMode(false);
+      setArcDraft(null);
       setGridPositions(cleanGrid(data.gridPositions));
       setSelectedGrid([]);
       setGridMode(false);
@@ -1337,6 +1362,7 @@ const inventoryIssues = useMemo(() => {
 
     const usedCounts = new Map<string, number>();
     for (const piece of placedPieces) {
+      if (piece.type === "arc") continue; // made to measure: not in track sets
       const key = keyForPiece(piece);
       usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1);
     }
@@ -1462,6 +1488,13 @@ function getPieceEndpoints(
   return [start, end];
 }
 
+/** The way a piece leaves one of its ends, towards the rest of it. */
+function pieceInward(piece: PlacedPiece, end: CanvasPoint): CanvasPoint {
+  const [a, b] = getPieceEndpoints(piece);
+  const atEnd = distanceBetween(end, b) < distanceBetween(end, a);
+  return arcInward(a, b, piece.type === "arc" ? piece.bend ?? 0 : 0, atEnd);
+}
+
 function getRequiredEndpoints(
   piece: PlacedPiece
 ): CanvasPoint[] {
@@ -1475,8 +1508,8 @@ function getRequiredEndpoints(
 
   const [start, end] = getPieceEndpoints(piece);
 
-  // Straight pieces must have both ends connected.
-  if (piece.type === "straight") {
+  // Straights and curves must have both ends connected.
+  if (piece.type === "straight" || piece.type === "arc") {
     return [start, end];
   }
 
@@ -1566,6 +1599,10 @@ function getConnectionDirection(
   trackLengthMetres: number,
   trackWidthMetres: number
 ): CanvasPoint {
+  if (connectionEndpoint.piece.type === "arc") {
+    return pieceInward(connectionEndpoint.piece, connectionEndpoint.endpoint);
+  }
+
   const centre = {
     x: (connectionEndpoint.piece.x / 100) * trackLengthMetres,
     y: (connectionEndpoint.piece.y / 100) * trackWidthMetres,
@@ -1702,6 +1739,7 @@ function calculatePickingList(
 ): PickingListRow[] {
   const straightLengths = new Map<number, number>();
   const ovalLengths = new Map<number, number>();
+  const curveLengths = new Map<number, number>();
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -1725,6 +1763,12 @@ function calculatePickingList(
           (ovalLengths.get(length) ?? 0) + 1
         );
       }
+      continue;
+    }
+
+    if (piece.type === "arc") {
+      const length = pieceLength(piece);
+      curveLengths.set(length, (curveLengths.get(length) ?? 0) + 1);
       continue;
     }
 
@@ -1758,6 +1802,17 @@ function calculatePickingList(
       rows.push({
         key: `oval-${length}`,
         label: `${formatLength(length)} (W)`,
+        quantity,
+        section: "Track Pieces",
+      });
+    });
+
+  Array.from(curveLengths.entries())
+    .sort(([first], [second]) => second - first)
+    .forEach(([length, quantity]) => {
+      rows.push({
+        key: `arc-${length}`,
+        label: `${formatLength(length)} Curve`,
         quantity,
         section: "Track Pieces",
       });
@@ -1877,9 +1932,13 @@ function getMeasurementPoint(
     return canvasPoint;
   }
 
-  const [start, end] = getPieceEndpoints(piece);
-
-  return nearestPointOnSegment(canvasPoint, start, end);
+  const path = piecePath(piece, safeLength, safeWidth);
+  let nearest = path[0];
+  for (let i = 1; i < path.length; i += 1) {
+    const near = nearestPointOnSegment(canvasPoint, path[i - 1], path[i]);
+    if (distanceBetween(near, canvasPoint) < distanceBetween(nearest, canvasPoint)) nearest = near;
+  }
+  return nearest;
 }
 
 function getMeasurementLineStyle(
@@ -2014,7 +2073,7 @@ function segmentDistance(
 }
 
 function piecesCollide(
-  piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">,
+  piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type" | "bend">,
   otherPiece: PlacedPiece
 ) {
     if (
@@ -2037,12 +2096,14 @@ function piecesCollide(
    */
   const COLLISION_WIDTH_METRES = 0.2;
 
-  const centrelineDistance = segmentDistance(
-    pieceStart,
-    pieceEnd,
-    otherStart,
-    otherEnd
-  );
+  const path = piecePath(piece, safeLength, safeWidth);
+  const otherPath = piecePath(otherPiece, safeLength, safeWidth);
+  let centrelineDistance = Infinity;
+  for (let i = 1; i < path.length; i += 1) {
+    for (let j = 1; j < otherPath.length; j += 1) {
+      centrelineDistance = Math.min(centrelineDistance, segmentDistance(path[i - 1], path[i], otherPath[j - 1], otherPath[j]));
+    }
+  }
 
   if (centrelineDistance > COLLISION_WIDTH_METRES) {
     return false;
@@ -2111,18 +2172,13 @@ function findDisconnectedEndpoints(
   ) {
     if (
       marker.type !== "yellow-marker" ||
-      straight.type !== "straight"
+      (straight.type !== "straight" && straight.type !== "arc")
     ) {
       return false;
     }
 
     const centre = markerCentre(marker);
-    const angle = (straight.rotation * Math.PI) / 180;
-
-    const direction = {
-      x: Math.cos(angle),
-      y: Math.sin(angle),
-    };
+    const direction = pieceInward(straight, endpoint);
 
     const expectedCentres = [
       {
@@ -2146,7 +2202,7 @@ function findDisconnectedEndpoints(
     piece: PlacedPiece,
     endpoint: CanvasPoint
   ) {
-    if (piece.type !== "straight") {
+    if (piece.type !== "straight" && piece.type !== "arc") {
       return false;
     }
 
@@ -2253,6 +2309,15 @@ function findBoundaryViolations(
      */
     const [start, end] = getPieceEndpoints(piece);
 
+    if (piece.type === "arc") {
+      // By its centre line: a curve may end at the edge, at a slant.
+      const amount = Math.max(
+        ...piecePath(piece, safeLength, safeWidth).map((p) => Math.max(-p.x, p.x - safeLength, -p.y, p.y - safeWidth))
+      );
+      if (amount > BOUNDARY_EPSILON_METRES) violations.push({ instanceId: piece.instanceId, amount });
+      continue;
+    }
+
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const centrelineLength = Math.hypot(dx, dy);
@@ -2334,32 +2399,18 @@ function snapYellowMarkerPosition(
     | null = null;
 
   for (const otherPiece of otherPieces) {
-    if (otherPiece.type !== "straight") {
+    if (otherPiece.type !== "straight" && otherPiece.type !== "arc") {
       continue;
     }
 
-    const [start, end] = getPieceEndpoints(otherPiece);
-
-    const straightAngle =
-      (otherPiece.rotation * Math.PI) / 180;
-
-    const direction = {
-      x: Math.cos(straightAngle),
-      y: Math.sin(straightAngle),
-    };
-
-    const candidateCentres = [
-      {
-        target: start,
-        x: start.x - direction.x * MARKER_RADIUS_METRES,
-        y: start.y - direction.y * MARKER_RADIUS_METRES,
-      },
-      {
-        target: end,
-        x: end.x + direction.x * MARKER_RADIUS_METRES,
-        y: end.y + direction.y * MARKER_RADIUS_METRES,
-      },
-    ];
+    const candidateCentres = getPieceEndpoints(otherPiece).map((target) => {
+      const inward = pieceInward(otherPiece, target);
+      return {
+        target,
+        x: target.x - inward.x * MARKER_RADIUS_METRES,
+        y: target.y - inward.y * MARKER_RADIUS_METRES,
+      };
+    });
 
     for (const candidate of candidateCentres) {
       const distance = distanceBetween(markerCentre, {
@@ -3044,7 +3095,7 @@ function clearSelection() {
 }
 
   function startMarqueeSelection(event: React.PointerEvent<HTMLDivElement>) {
-    if (readOnly || measureMode || startLineMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
+    if (readOnly || measureMode || startLineMode || arcMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
 
     const point = pointToCanvas(event.clientX, event.clientY);
     if (!point) return;
@@ -3141,6 +3192,7 @@ function clearSelection() {
   function toggleStartLineMode() {
     if (readOnly) return;
     setStartLineMode((current) => !current);
+    setArcMode(false);
     setMeasureMode(false);
     setGridMode(false);
     setMeasurementStart(null);
@@ -3150,12 +3202,318 @@ function clearSelection() {
 
   const trackSize = { length: safeLength, width: safeWidth };
 
+  function toggleArcMode() {
+    if (readOnly) return;
+    setArcMode((current) => !current);
+    setArcDraft(null);
+    setMeasureMode(false);
+    setStartLineMode(false);
+    setGridMode(false);
+    setMeasurementStart(null);
+    setMeasurementCurrent(null);
+    setMeasurementSnapPoint(null);
+    clearSelection();
+  }
+
+  /** The pointer in metres, kept on the track. */
+  function pointOnTrack(clientX: number, clientY: number): CanvasPoint | null {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      x: Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * safeLength,
+      y: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)) * safeWidth,
+    };
+  }
+
+  const isMarker = (piece: PlacedPiece) => piece.type === "yellow-marker" || piece.type === "red-marker";
+
+  /** Where the end of a curve snaps to: the end of another piece, or the edge of the track. `but` is the curve itself. */
+  function snapArcEnd(at: CanvasPoint, but = ""): CanvasPoint | null {
+    const nearest = (points: CanvasPoint[]) =>
+      points
+        .filter((p) => distanceBetween(at, p) <= 0.35)
+        .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
+    return (
+      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p)).flatMap(getPieceEndpoints)) ??
+      nearest([{ x: at.x, y: 0 }, { x: at.x, y: safeWidth }, { x: 0, y: at.y }, { x: safeLength, y: at.y }])
+    );
+  }
+
+  /**
+   * The bend for a curve from a to b pulled to a point: through the point, or
+   * the one near it that carries straight on from a piece it joins.
+   */
+  function arcBendAt(a: CanvasPoint, b: CanvasPoint, at: CanvasPoint, but = "") {
+    const bend = bendThrough(a, b, at);
+    let best = { bend, smooth: false };
+    let gap = SMOOTH_SNAP;
+    for (const piece of placedPieces) {
+      if (piece.instanceId === but || isMarker(piece)) continue;
+      for (const end of getPieceEndpoints(piece)) {
+        for (const atEnd of [false, true]) {
+          if (distanceBetween(end, atEnd ? b : a) > 0.02) continue;
+          const smooth = smoothBend(a, b, pieceInward(piece, end), atEnd);
+          if (Number.isFinite(smooth) && Math.abs(smooth - bend) <= gap) {
+            gap = Math.abs(smooth - bend);
+            best = { bend: smooth, smooth: true };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /** A curve's place, from its ends (metres) and bend. */
+  function arcFrom(a: CanvasPoint, b: CanvasPoint, bend: number) {
+    const length = distanceBetween(a, b);
+    return {
+      ...metresToCanvasPoint({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
+      length,
+      rotation: normaliseRotation((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI),
+      bend: cleanBend(Math.round(bend * 1000) / 1000, length),
+    };
+  }
+
+  /** The curve being drawn, with the pointer here. */
+  function arcDraftAt(event: React.PointerEvent): ArcDraft | null {
+    const point = pointOnTrack(event.clientX, event.clientY);
+    if (!point) return null;
+    if (arcDraft?.a && arcDraft.b) return { ...arcDraft, snap: null, at: point, ...arcBendAt(arcDraft.a, arcDraft.b, point) };
+    const snap = snapArcEnd(point);
+    return { a: arcDraft?.a, bend: 0, smooth: false, snap, at: snap ?? point };
+  }
+
+  function clickArc(event: React.PointerEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    const draft = arcDraftAt(event);
+    if (readOnly || !draft || event.button !== 0) return;
+    if (!draft.a) {
+      setArcDraft({ ...draft, a: draft.at });
+    } else if (!draft.b) {
+      if (distanceBetween(draft.a, draft.at) >= ARC_MIN_LENGTH) setArcDraft({ ...draft, b: draft.at, snap: null });
+    } else {
+      const instanceId = `arc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const piece: PlacedPiece = { id: "arc", type: "arc", instanceId, ...arcFrom(draft.a, draft.b, draft.bend) };
+      recordHistory();
+      setPlacedPieces((current) => [...current, piece]);
+      setArcMode(false);
+      setArcDraft(null);
+      setSelectedPieceId(instanceId);
+      setSelectedPieceIds(new Set([instanceId]));
+      setSaveMessage("");
+    }
+  }
+
+  function startArcDrag(event: React.PointerEvent<SVGCircleElement>, piece: PlacedPiece, handle: "a" | "b" | "apex") {
+    if (readOnly || event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    arcDragRef.current = { id: piece.instanceId, handle, shape: (piece.bend ?? 0) / Math.max(piece.length, 0.001), moved: false };
+    setArcDragging({ id: piece.instanceId, smooth: false, snap: null });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  /** Drags a selected curve's end (keeping its shape) or apex. */
+  function moveArcDrag(event: React.PointerEvent) {
+    const drag = arcDragRef.current;
+    const point = pointOnTrack(event.clientX, event.clientY);
+    const piece = drag && placedPieces.find((p) => p.instanceId === drag.id);
+    if (!drag || !point || !piece) return;
+    let [a, b] = getPieceEndpoints(piece);
+    let bend: number;
+    let smooth = false;
+    let snap: CanvasPoint | null = null;
+    if (drag.handle === "apex") {
+      ({ bend, smooth } = arcBendAt(a, b, point, piece.instanceId));
+    } else {
+      snap = snapArcEnd(point, piece.instanceId);
+      if (drag.handle === "a") a = snap ?? point;
+      else b = snap ?? point;
+      if (distanceBetween(a, b) < ARC_MIN_LENGTH) return;
+      bend = drag.shape * distanceBetween(a, b);
+    }
+    if (!drag.moved) recordHistory();
+    drag.moved = true;
+    const next = arcFrom(a, b, bend);
+    setPlacedPieces((current) => current.map((p) => (p.instanceId === drag.id ? { ...p, ...next } : p)));
+    setArcDragging({ id: drag.id, smooth, snap });
+    setSaveMessage("");
+  }
+
+  function endArcDrag() {
+    arcDragRef.current = null;
+    setArcDragging(null);
+  }
+
+  /** Something written just outside a curve's apex, clear of the curve. */
+  function arcLabel(piece: Omit<PlacedPiece, "id" | "instanceId">, text: string, colour?: string) {
+    const { at, out } = arcApex(piece, safeLength, safeWidth);
+    const place = metresToCanvasPoint(at);
+    return (
+      <span
+        className="placed-length-canvas"
+        style={{
+          left: `${place.x}%`,
+          top: `${place.y}%`,
+          transform: `translate(calc(-50% + ${out.x.toFixed(4)} * (50% + 12px)), calc(-50% + ${out.y.toFixed(4)} * (50% + 12px)))`,
+          ...(colour ? { color: colour, zIndex: 21 } : {}),
+        }}
+      >
+        {text}
+      </span>
+    );
+  }
+
+  const arcNote = (piece: { type: string; length: number; bend?: number }, smooth: boolean) =>
+    `${formatLength(pieceLength(piece))} · apex ${Math.abs(piece.bend ?? 0).toFixed(2)} m${smooth ? " · smooth" : ""}`;
+
+  /** A placed curve: its line, its length and, when it's the piece selected, its handles. */
+  function renderArc(piece: PlacedPiece) {
+    const selected = selectedPieceIds.has(piece.instanceId);
+    const colliding = validationEnabled && collidingPieceIds.includes(piece.instanceId);
+    const line = piecePath(piece, safeLength, safeWidth).map((p) => `${p.x},${p.y}`).join(" ");
+    const [a, b] = getPieceEndpoints(piece);
+    const apex = arcApex(piece, safeLength, safeWidth).at;
+    const idle = !measureMode && !startLineMode && !gridMode && !arcMode;
+    const handles = selected && selectedPieceIds.size === 1 && !piece.locked && !readOnly && idle;
+    const dragging = arcDragging?.id === piece.instanceId ? arcDragging : null;
+    const spot = (p: CanvasPoint) => ({ left: `${(p.x / safeLength) * 100}%`, top: `${(p.y / safeWidth) * 100}%` });
+    return (
+      <Fragment key={piece.instanceId}>
+        <svg
+          className={`placed-arc ${selected ? "selected" : ""} ${colliding ? "collision" : ""} ${piece.locked ? "locked" : ""}`}
+          viewBox={`0 0 ${safeLength} ${safeWidth}`}
+          preserveAspectRatio="none"
+        >
+          {selected && <polyline className="placed-arc-glow" points={line} />}
+          <polyline className="placed-arc-line" points={line} />
+          {handles && <line className="placed-arc-chord" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
+          <polyline className="placed-arc-hit" data-instance-id={piece.instanceId} points={line} onPointerDown={(event) => pressPiece(event, piece)} />
+        </svg>
+        {piece.locked && <span className="piece-lock-indicator" style={spot(apex)} aria-label="Locked">🔒</span>}
+        {handles &&
+          ([["a", a], ["b", b], ["apex", apex]] as const).map(([handle, p]) => (
+            <svg key={handle} className={`placed-arc-handle ${handle}`} style={spot(p)} viewBox="-10 -10 20 20">
+              <title>{handle === "apex" ? "Drag to bend the curve" : "Drag to move this end"}</title>
+              <circle
+                r={6}
+                onPointerDown={(event) => startArcDrag(event, piece, handle)}
+                onPointerMove={moveArcDrag}
+                onPointerUp={endArcDrag}
+                onPointerCancel={endArcDrag}
+              />
+            </svg>
+          ))}
+        {dragging
+          ? arcLabel(piece, arcNote(piece, dragging.smooth), dragging.smooth ? "#22c55e" : "#ff8a1f")
+          : arcLabel(piece, formatLength(pieceLength(piece)))}
+        {dragging?.snap && <div className="snap-indicator" style={spot(dragging.snap)}><span></span></div>}
+      </Fragment>
+    );
+  }
+
+  /** A press on a placed piece: measuring or drawing the start line on it, else moving it. */
+  function pressPiece(event: React.PointerEvent, piece: PlacedPiece) {
+    if (measureMode || startLineMode) {
+      event.stopPropagation();
+
+      const measurementPoint = getMeasurementPoint(
+        event.clientX,
+        event.clientY,
+        piece
+      );
+
+      if (!measurementPoint) return;
+
+      if (!measurementStart) {
+        setMeasurementStart(measurementPoint);
+        setMeasurementCurrent(measurementPoint);
+        setMeasurementSnapPoint(measurementPoint);
+        return;
+      }
+
+      if (startLineMode) {
+        if (distanceBetween(measurementStart, measurementPoint) < 0.2) return;
+        recordHistory();
+        setStartLine(orientStartLine(measurementStart, measurementPoint, directionArrow));
+        setStartLineMode(false);
+        setMeasurementStart(null);
+        setMeasurementCurrent(null);
+        setMeasurementSnapPoint(null);
+        setSaveMessage("");
+        return;
+      }
+
+      const distance = distanceBetween(
+        measurementStart,
+        measurementPoint
+      );
+
+      recordHistory();
+
+      setMeasurements((current) => [
+        ...current,
+        {
+          start: measurementStart,
+          end: measurementPoint,
+          distance,
+        },
+      ]);
+
+      setMeasurementStart(null);
+      setMeasurementCurrent(null);
+      setMeasurementSnapPoint(null);
+      setSelectedMeasurementIndex(null);
+      return;
+    }
+
+    startMoving(event, piece.instanceId);
+  }
+
+  /** The curve being drawn, and what to do next. */
+  function renderArcDraft() {
+    const spot = (p: CanvasPoint) => ({ left: `${(p.x / safeLength) * 100}%`, top: `${(p.y / safeWidth) * 100}%` });
+    const { a, b, at, snap, bend, smooth } = arcDraft ?? { at: null, snap: null, bend: 0, smooth: false };
+    const piece = a && b ? { type: "arc" as const, ...arcFrom(a, b, bend) } : null;
+    const line = piece ? piecePath(piece, safeLength, safeWidth) : a && at ? [a, at] : [];
+    return (
+      <>
+        <div className="arc-hint">
+          {!a ? "Click where the curve starts (it snaps to the end of a piece)" : !b ? "Click where it ends" : "Move the mouse to bend it, then click to finish"}
+        </div>
+        {line.length > 1 && (
+          <svg className="placed-arc selected" viewBox={`0 0 ${safeLength} ${safeWidth}`} preserveAspectRatio="none">
+            <polyline className="placed-arc-glow" points={line.map((p) => `${p.x},${p.y}`).join(" ")} />
+            <polyline className="placed-arc-line" points={line.map((p) => `${p.x},${p.y}`).join(" ")} />
+            {a && b && <line className="placed-arc-chord" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
+          </svg>
+        )}
+        {piece && arcLabel(piece, arcNote(piece, smooth), smooth ? "#22c55e" : "#ff8a1f")}
+        {a && !b && at && distanceBetween(a, at) > 0.01 && (
+          <span className="placed-length-canvas label-above" style={{ ...spot({ x: (a.x + at.x) / 2, y: (a.y + at.y) / 2 }), marginTop: -8, color: "#ff8a1f", zIndex: 21 }}>
+            {distanceBetween(a, at).toFixed(2)} m
+          </span>
+        )}
+        {[a, b].map((p, i) => p && <div key={i} className="measurement-start-marker" style={spot(p)} />)}
+        {snap && <div className="snap-indicator" style={spot(snap)}><span></span></div>}
+        <div
+          aria-label="Draw the curve"
+          style={{ position: "absolute", inset: 0, zIndex: 22, cursor: "crosshair", touchAction: "none" }}
+          onPointerMove={(event) => setArcDraft(arcDraftAt(event))}
+          onPointerDown={clickArc}
+        />
+      </>
+    );
+  }
+
   function toggleGridMode() {
     if (readOnly) return;
     setGridMode((current) => !current);
     setGridPointer(null);
     setMeasureMode(false);
     setStartLineMode(false);
+    setArcMode(false);
     setMeasurementStart(null);
     setMeasurementCurrent(null);
     setMeasurementSnapPoint(null);
@@ -3620,6 +3978,12 @@ useEffect(() => {
       return;
     }
 
+    if (event.key === "Escape" && arcMode) {
+      setArcMode(false);
+      setArcDraft(null);
+      return;
+    }
+
     if (event.key === "Delete" || event.key === "Backspace") {
       if (selectedMeasurementIndex !== null) {
         event.preventDefault();
@@ -3678,6 +4042,7 @@ useEffect(() => {
   };
 }, [
   driveOpen,
+  arcMode,
   readOnly,
   movingId,
   draggingPiece,
@@ -4405,12 +4770,9 @@ setSnapIndicator(null);
               onTablesChange={setPitTables}
               points={viewPoints}
               onPointsChange={setViewPoints}
-              pipes={placedPieces.map((p) => {
-                const x = (p.x / 100) * safeLength;
-                const y = (p.y / 100) * safeWidth;
-                const a = (p.rotation * Math.PI) / 180;
-                const [dx, dy] = [(Math.cos(a) * p.length) / 2, (Math.sin(a) * p.length) / 2];
-                return [x - dx, y - dy, x + dx, y + dy];
+              pipes={placedPieces.flatMap((p) => {
+                const path = piecePath(p, safeLength, safeWidth);
+                return path.slice(1).map((b, i): [number, number, number, number] => [path[i].x, path[i].y, b.x, b.y]);
               })}
               matsSide={matsSide(rostrum, raceStart(startLine, directionArrow, safeLength, safeWidth)?.dir ?? null)}
             />
@@ -4775,6 +5137,21 @@ inventoryIssues.length === 0 ? (
       </label>
     </div>
 
+    <div className="cad-tool-group cad-tool-group-curve">
+      <span className="cad-tool-group-label">Curve</span>
+      <div className="cad-tool-group-buttons">
+        <button
+          type="button"
+          className={`measure-button ${arcMode ? "active" : ""}`}
+          onClick={toggleArcMode}
+          disabled={readOnly}
+          title="A curved barrier: click its two ends (they snap to the ends of other pieces), then move the mouse to bend it and click again. Select it later to drag its ends, or the blue dot for its apex."
+        >
+          {arcMode ? "Cancel" : "Draw curve"}
+        </button>
+      </div>
+    </div>
+
     <div className="cad-tool-group cad-tool-group-measure">
       <span className="cad-tool-group-label">Measure</span>
       <div className="cad-tool-group-buttons">
@@ -4784,6 +5161,7 @@ inventoryIssues.length === 0 ? (
           onClick={() => {
             setMeasureMode((current) => !current);
             setStartLineMode(false);
+            setArcMode(false);
             setGridMode(false);
             setMeasurementStart(null);
             setMeasurementCurrent(null);
@@ -5042,7 +5420,10 @@ inventoryIssues.length === 0 ? (
   </div>
 )}
 
+{arcMode && renderArcDraft()}
+
 {placedPieces.map((piece) => {
+if (piece.type === "arc") return renderArc(piece);
 const lengthPercent =
   piece.type === "yellow-marker" || piece.type === "red-marker"
     ? (MARKER_DIAMETER_METRES / safeLength) * 100
@@ -5090,62 +5471,7 @@ className={`placed-piece ${piece.type} ${
           transform: `translate(-50%, -50%) rotate(${piece.rotation}deg)`,
         }}
 
-  onPointerDown={(event) => {
-  if (measureMode || startLineMode) {
-    event.stopPropagation();
-
-    const measurementPoint = getMeasurementPoint(
-      event.clientX,
-      event.clientY,
-      piece
-    );
-
-    if (!measurementPoint) return;
-
-    if (!measurementStart) {
-      setMeasurementStart(measurementPoint);
-      setMeasurementCurrent(measurementPoint);
-      setMeasurementSnapPoint(measurementPoint);
-      return;
-    }
-
-    if (startLineMode) {
-      if (distanceBetween(measurementStart, measurementPoint) < 0.2) return;
-      recordHistory();
-      setStartLine(orientStartLine(measurementStart, measurementPoint, directionArrow));
-      setStartLineMode(false);
-      setMeasurementStart(null);
-      setMeasurementCurrent(null);
-      setMeasurementSnapPoint(null);
-      setSaveMessage("");
-      return;
-    }
-
-    const distance = distanceBetween(
-      measurementStart,
-      measurementPoint
-    );
-
-    recordHistory();
-
-    setMeasurements((current) => [
-      ...current,
-      {
-        start: measurementStart,
-        end: measurementPoint,
-        distance,
-      },
-    ]);
-
-    setMeasurementStart(null);
-    setMeasurementCurrent(null);
-    setMeasurementSnapPoint(null);
-    setSelectedMeasurementIndex(null);
-    return;
-  }
-
-  startMoving(event, piece.instanceId);
-}}
+  onPointerDown={(event) => pressPiece(event, piece)}
         
       >
 {piece.locked && (
@@ -5457,7 +5783,7 @@ className={`placed-piece ${piece.type} ${
           key={i}
           data-grid-position={place}
           opacity={placed ? 1 : 0.6}
-          style={{ pointerEvents: placed && !readOnly && !measureMode && !startLineMode && !gridMode ? "auto" : "none", cursor: "grab", touchAction: "none" }}
+          style={{ pointerEvents: placed && !readOnly && !measureMode && !startLineMode && !gridMode && !arcMode ? "auto" : "none", cursor: "grab", touchAction: "none" }}
           onPointerDown={(event) => startMovingGrid(event, i)}
           onPointerMove={moveGridDrag}
           onPointerUp={endGridDrag}

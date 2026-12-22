@@ -16,12 +16,14 @@ import {
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
+import { arcInward, pieceEnds, pieceLength, piecePath } from "@/lib/arcPiece";
 import * as XLSX from "xlsx";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
   length: number;
+  bend?: number;
   rotation: number;
   x: number;
   y: number;
@@ -109,7 +111,7 @@ function getRequiredEndpoints(
   }
 
   const [start, end] = getPieceEndpoints(piece, trackLength, trackWidth);
-  return piece.type === "straight" ? [start, end] : [start];
+  return piece.type === "oval" ? [start] : [start, end];
 }
 
 function findConnectionNodes(
@@ -172,6 +174,10 @@ function getConnectionDirection(
   trackLength: number,
   trackWidth: number
 ): CanvasPoint {
+  if (item.piece.type === "arc") {
+    const [a, b] = pieceEnds(item.piece, trackLength, trackWidth);
+    return arcInward(a, b, item.piece.bend ?? 0, distanceBetween(item.endpoint, b) < distanceBetween(item.endpoint, a));
+  }
   const centre = {
     x: (item.piece.x / 100) * trackLength,
     y: (item.piece.y / 100) * trackWidth,
@@ -262,6 +268,7 @@ function calculatePickingList(
 ): PickingListRow[] {
   const straightLengths = new Map<number, number>();
   const ovalLengths = new Map<number, number>();
+  const curveLengths = new Map<number, number>();
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -286,6 +293,8 @@ function calculatePickingList(
         length,
         (ovalLengths.get(length) ?? 0) + 1
       );
+    } else if (piece.type === "arc") {
+      curveLengths.set(pieceLength(piece), (curveLengths.get(pieceLength(piece)) ?? 0) + 1);
     } else if (piece.type === "yellow-marker") {
       yellowMarker += 1;
     } else if (piece.type === "red-marker") {
@@ -320,6 +329,10 @@ function calculatePickingList(
         quantity,
       })
     );
+
+  Array.from(curveLengths.entries())
+    .sort(([a], [b]) => a - b)
+    .forEach(([length, quantity]) => rows.push({ key: `arc-${length}`, label: `${formatLength(length)} Curve`, quantity }));
 
   if (yellowMarker > 0) {
     rows.push({
@@ -378,6 +391,8 @@ function pickingRowSortKey(row: PickingListRow): [number, number] {
       Number(row.key.replace("oval-", "")),
     ];
   }
+
+  if (row.key.startsWith("arc-")) return [1.5, Number(row.key.replace("arc-", ""))];
 
   const order: Record<string, number> = {
     "yellow-marker": 2,
@@ -494,6 +509,17 @@ function TrackPreview({ track }: { track: TrackDesign }) {
           className="track-preview-svg"
         >
           {pieces.map((piece) => {
+            if (piece.type === "arc") {
+              return (
+                <polyline
+                  key={piece.instanceId}
+                  points={piecePath(piece, trackLength, trackWidth).map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  className="track-preview-svg-piece"
+                />
+              );
+            }
+
             const centreX = (piece.x / 100) * trackLength;
             const centreY = (piece.y / 100) * trackWidth;
 

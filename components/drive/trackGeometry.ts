@@ -8,9 +8,10 @@
 
 import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins, type HallSide } from "@/lib/hallMargins";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
+import { arcPoints, cleanBend } from "@/lib/arcPiece";
 import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
 
-export type DrivePieceType = "straight" | "oval" | "yellow-marker" | "red-marker";
+export type DrivePieceType = "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
 
 export type DrivePiece = {
   type: DrivePieceType;
@@ -20,6 +21,8 @@ export type DrivePiece = {
   /** Centre as a percentage of the track width (0–100). */
   y: number;
   rotation: number;
+  /** A curve's bend (see lib/arcPiece). */
+  bend?: number;
 };
 
 export type DriveDirectionArrow = { x: number; y: number; rotation: number };
@@ -126,7 +129,8 @@ export type BuiltTrack = {
   segments: SegmentCollider[];
   circles: CircleCollider[];
   /** Pieces in metres, for rendering. */
-  pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number }>;
+  /** A curve is several, one after another, with the same `curve` number. */
+  pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number; curve?: number }>;
   /** Corner markers (rendering, and bumps for the physics). */
   markers: Array<{ c: Vec2; colour: "yellow" | "red" }>;
   /** The markers' centres as x, y pairs (stepCar's markerBumps). */
@@ -221,6 +225,7 @@ export function buildTrack(
   const circles: CircleCollider[] = [];
   const pipes: BuiltTrack["pipes"] = [];
   const markers: BuiltTrack["markers"] = [];
+  let curves = 0;
 
   for (const piece of pieces) {
     const cx = (piece.x / 100) * trackLength;
@@ -238,6 +243,17 @@ export function buildTrack(
     const dy = Math.sin(angle) * half;
     const a = { x: cx - dx, y: cy - dy };
     const b = { x: cx + dx, y: cy + dy };
+
+    if (piece.type === "arc") {
+      const points = arcPoints(a, b, cleanBend(piece.bend, piece.length));
+      curves += 1;
+      for (let i = 1; i < points.length; i += 1) {
+        const [from, to] = [points[i - 1], points[i]];
+        segments.push({ a: from, b: to, r: PIPE_RADIUS });
+        pipes.push({ a: from, b: to, oval: false, length: Math.hypot(to.x - from.x, to.y - from.y), curve: curves });
+      }
+      continue;
+    }
 
     segments.push({ a, b, r: PIPE_RADIUS });
     pipes.push({ a, b, oval: piece.type === "oval", length: piece.length });

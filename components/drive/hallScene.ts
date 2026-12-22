@@ -279,11 +279,8 @@ function pipeLengths(side: number) {
   return out;
 }
 
-/**
- * A square beam with rounded edges, lying along x, standing on y = 0. Its
- * texture goes once round it and covers `tile` metres along it.
- */
-function beamGeometry(length: number, wide = BEAM_W, high = BEAM_H, corner = BEAM_CORNER, tile = TAPE_TILE, shift = 0) {
+/** A beam's cross-section: [across, up], once round it. */
+function beamSection(wide: number, high: number, corner: number) {
   // Cross-section in (z, y), anticlockwise, rounded corners.
   const section: Array<[number, number]> = [];
   const hw = wide / 2;
@@ -300,6 +297,92 @@ function beamGeometry(length: number, wide = BEAM_W, high = BEAM_H, corner = BEA
     }
   }
   section.push(section[0]);
+  return section;
+}
+
+/**
+ * The curves among the pipes, each as the points along it. (One that runs
+ * off the track's edge and back is more than one.)
+ */
+function curvesOf(pipes: BuiltTrack["pipes"]) {
+  const out: Array<Array<{ x: number; y: number }>> = [];
+  let number = -1;
+  for (const { a, b, curve } of pipes) {
+    if (curve === undefined || Math.hypot(b.x - a.x, b.y - a.y) < 0.001) continue;
+    const last = out[out.length - 1]?.at(-1);
+    if (curve !== number || !last || Math.hypot(last.x - a.x, last.y - a.y) > 0.001) {
+      out.push([a]);
+      number = curve;
+    }
+    out[out.length - 1].push(b);
+  }
+  return out;
+}
+
+/** The way from one point to another, as a unit vector. */
+function heading(a: { x: number; y: number }, b: { x: number; y: number }) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+}
+
+/** A beam like beamGeometry's, bent along a line of points on the floor. */
+function curvedBeamGeometry(points: Array<{ x: number; y: number }>, grow: number) {
+  const section = beamSection(BEAM_W * grow, BEAM_H * grow, BEAM_CORNER);
+  const n = section.length;
+  const along: number[] = [0];
+  for (let i = 1; i < n; i += 1) along.push(along[i - 1] + Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]));
+  const perimeter = along[n - 1];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const across: Array<{ x: number; y: number }> = [];
+  let far = 0;
+  points.forEach((p, k) => {
+    const before = k > 0 ? heading(points[k - 1], p) : heading(p, points[1]);
+    const after = k < points.length - 1 ? heading(p, points[k + 1]) : before;
+    const u = heading({ x: 0, y: 0 }, { x: before.x + after.x, y: before.y + after.y });
+    // Mitred, so it's as wide between the points as at its ends.
+    const wide = Math.max(u.x * before.x + u.y * before.y, 0.5);
+    across.push({ x: -u.y / wide, y: u.x / wide });
+    if (k > 0) far += Math.hypot(p.x - points[k - 1].x, p.y - points[k - 1].y);
+    section.forEach(([z, y], i) => {
+      positions.push(p.x + across[k].x * z, y, p.y + across[k].y * z);
+      uvs.push(along[i] / perimeter, far / TAPE_TILE);
+    });
+  });
+  for (let k = 0; k < points.length - 1; k += 1) {
+    for (let i = 0; i < n - 1; i += 1) {
+      const p = k * n + i;
+      indices.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+    }
+  }
+  for (const k of [0, points.length - 1]) {
+    const start = positions.length / 3;
+    positions.push(points[k].x, (BEAM_H * grow) / 2, points[k].y);
+    uvs.push(0.5, 0);
+    section.forEach(([z, y]) => {
+      positions.push(points[k].x + across[k].x * z, y, points[k].y + across[k].y * z);
+      uvs.push(0.5 + z / BEAM_W, y / TAPE_TILE);
+    });
+    for (let i = 0; i < n - 1; i += 1) {
+      if (k === 0) indices.push(start, start + 1 + i, start + 2 + i);
+      else indices.push(start, start + 2 + i, start + 1 + i);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/**
+ * A square beam with rounded edges, lying along x, standing on y = 0. Its
+ * texture goes once round it and covers `tile` metres along it.
+ */
+function beamGeometry(length: number, wide = BEAM_W, high = BEAM_H, corner = BEAM_CORNER, tile = TAPE_TILE, shift = 0) {
+  const section = beamSection(wide, high, corner);
   const along: number[] = [0];
   for (let i = 1; i < section.length; i += 1) {
     along.push(along[i - 1] + Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]));
@@ -862,7 +945,9 @@ export function buildEnvironment(
     });
   }
 
-  const pipes = fitted(track.pipes, trackLength, trackWidth);
+  const allPipes = fitted(track.pipes, trackLength, trackWidth);
+  const pipes = allPipes.filter((pipe) => pipe.curve === undefined);
+  const curves = curvesOf(allPipes);
 
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end
@@ -900,15 +985,17 @@ export function buildEnvironment(
   // Where piece ends meet, and in which directions the pieces leave.
   const endKey = (p: { x: number; y: number }) => `${Math.round(p.x * 200)},${Math.round(p.y * 200)}`;
   const ends = new Map<string, Array<{ x: number; y: number }>>();
+  const addEnd = (p: { x: number; y: number }, dir: { x: number; y: number }) => ends.set(endKey(p), [...(ends.get(endKey(p)) ?? []), dir]);
+  for (const points of curves) {
+    addEnd(points[0], heading(points[0], points[1]));
+    addEnd(points[points.length - 1], heading(points[points.length - 1], points[points.length - 2]));
+  }
   for (const pipe of pipes) {
     const len = Math.hypot(pipe.b.x - pipe.a.x, pipe.b.y - pipe.a.y);
     if (len < 0.01) continue;
     const d = { x: (pipe.b.x - pipe.a.x) / len, y: (pipe.b.y - pipe.a.y) / len };
-    for (const [p, dir] of [[pipe.a, d], [pipe.b, { x: -d.x, y: -d.y }]] as const) {
-      const list = ends.get(endKey(p)) ?? [];
-      list.push(dir);
-      ends.set(endKey(p), list);
-    }
+    addEnd(pipe.a, d);
+    addEnd(pipe.b, { x: -d.x, y: -d.y });
   }
   /**
    * How far to extend a beam past its end point: enough to close up an
@@ -971,6 +1058,30 @@ export function buildEnvironment(
       woggle.renderOrder = 1;
       hall.add(woggle);
     }
+  }
+  // Curves: one beam each, bent along its line, its ends like a straight's.
+  for (const points of curves) {
+    const n = points.length;
+    const bent = points.slice();
+    for (const [k, next] of [[0, 1], [n - 1, n - 2]]) {
+      const out = heading(points[next], points[k]);
+      fixing.position.set(points[k].x - out.x * 0.09, BEAM_H + 0.0008, points[k].y - out.y * 0.09);
+      fixing.rotation.set(0, 0, 0);
+      fixing.updateMatrix();
+      fixings.push(fixing.matrix.clone());
+      const more = extension(points[k], out);
+      bent[k] = { x: points[k].x + out.x * more, y: points[k].y + out.y * more };
+    }
+    const mid = { x: (bent[0].x + bent[n - 1].x) / 2, y: (bent[0].y + bent[n - 1].y) / 2 };
+    const beam = new THREE.Mesh(
+      keep(curvedBeamGeometry(bent.map((p) => ({ x: p.x - mid.x, y: p.y - mid.y })), beamIndex % 2 === 0 ? 1 : 1.012)),
+      barrierMaterial
+    );
+    beam.position.set(mid.x, 0, mid.y);
+    beamIndex += 1;
+    beam.castShadow = true;
+    beam.receiveShadow = true;
+    hall.add(beam);
   }
   if (fixings.length > 0) {
     const washers = new THREE.InstancedMesh(washerGeometry, washerMaterial, fixings.length);
