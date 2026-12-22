@@ -644,6 +644,58 @@ input.sheetInput::-webkit-inner-spin-button {
 }
 
 /* Race events (EventPanel.tsx, also the Results page) */
+.setupTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.setupTabs button {
+  padding: 8px clamp(7px, 2vw, 12px) 9px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #a4abb8;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.setupTabs button:hover {
+  color: #fff;
+}
+.setupTabs button[aria-selected="true"] {
+  border-bottom-color: #e54b38;
+  color: #fff;
+}
+/* (tall enough for most tabs, so the buttons below don't jump about) */
+.setupPanel {
+  min-height: 290px;
+}
+.setupRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.setupRow > div:first-child {
+  flex: 1 1 200px;
+}
+.setupRow small {
+  display: block;
+  color: #98a0ad;
+}
+.setupControl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.setupSummary {
+  margin: 10px 0;
+  color: #c9cfda;
+}
 .eventRow {
   display: flex;
   flex-wrap: wrap;

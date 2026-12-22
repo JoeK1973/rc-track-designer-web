@@ -26,6 +26,22 @@ const clock = (seconds: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** The set-up's tabs (the game's event_page.gd has the same). */
+const TABS = ["Qualifying", "Finals", "Breaks", "Heats"] as const;
+
+/** The whole set-up in a line (the game's summary() has the same words). */
+function setupSummary(cfg: RE.EventConfig) {
+  const parts: string[] = [];
+  if (cfg.seeding) parts.push(`${cfg.seedMinutes} min seeding run`);
+  parts.push(`${cfg.rounds} round${cfg.rounds === 1 ? "" : "s"} of ${cfg.heatMinutes} min`);
+  parts.push(`${cfg.finalMinutes} min finals of up to ${cfg.finalSize}${cfg.bumpUps ? `, ${cfg.bumpCount} bumped up` : ""}`);
+  if (cfg.aLegs > 1) parts.push(`A final of ${cfg.aLegs} legs`);
+  if (cfg.gapSeconds !== undefined) parts.push(`${clock(cfg.gapSeconds)} between races`);
+  if (cfg.breakOn) parts.push(`${cfg.breakMinutes} min break`);
+  // (a line breaks between the parts, not inside one)
+  return parts.map((p) => p.replaceAll(" ", "\u00a0")).join(" · ");
+}
+
 export default function EventPanel({
   race,
   snapshot,
@@ -40,6 +56,7 @@ export default function EventPanel({
   const ev = snapshot.event;
   const host = snapshot.role === "host";
   const busy = snapshot.phase === "countdown" || snapshot.phase === "racing";
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Qualifying");
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (!snapshot.breakEndsAt && !snapshot.nextAt) return;
@@ -72,42 +89,56 @@ export default function EventPanel({
   const cfg = ev.config;
   const set = (patch: Partial<RE.EventConfig>) => race.setEventConfig(patch);
 
-  const stepper = (label: string, key: keyof RE.EventConfig, lo: number, hi: number, unit = "") => (
-    <div className={styles.eventRow} key={key}>
-      <span>{label}</span>
-      {editable && (
-        <button type="button" className={styles.button} disabled={Number(cfg[key]) <= lo} onClick={() => set({ [key]: Number(cfg[key]) - 1 })}>
-          −
-        </button>
-      )}
-      <span className={styles.eventValue}>
-        {String(cfg[key])}
-        {unit}
-      </span>
-      {editable && (
-        <button type="button" className={styles.button} disabled={Number(cfg[key]) >= hi} onClick={() => set({ [key]: Number(cfg[key]) + 1 })}>
-          +
-        </button>
-      )}
+  /** One setting: its name (and a note underneath) on the left, its control on the right. */
+  const row = (label: string, note: string, control: React.ReactNode) => (
+    <div className={styles.setupRow} key={label}>
+      <div>
+        <strong>{label}</strong>
+        {note && <small>{note}</small>}
+      </div>
+      <div className={styles.setupControl}>{control}</div>
     </div>
   );
-  const choice = (label: string, key: keyof RE.EventConfig, options: Array<[string | boolean, string]>) => (
-    <div className={styles.eventRow} key={key}>
-      <span>{label}</span>
-      {options.map(([value, text]) => (
-        <button
-          key={String(value)}
-          type="button"
-          className={`${styles.button} ${styles.eventChoice}`}
-          aria-pressed={cfg[key] === value}
-          disabled={!editable}
-          onClick={() => set({ [key]: value })}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
+  const stepper = (label: string, note: string, key: keyof RE.EventConfig, lo: number, hi: number, unit = "", step = 1, text = "") => {
+    const value = Number(cfg[key]);
+    return row(
+      label,
+      note,
+      <>
+        {editable && (
+          <button type="button" className={styles.button} aria-label={`${label}: less`} disabled={value <= lo} onClick={() => set({ [key]: Math.max(lo, value - step) })}>
+            −
+          </button>
+        )}
+        <span className={styles.eventValue}>{text || `${value}${unit}`}</span>
+        {editable && (
+          <button type="button" className={styles.button} aria-label={`${label}: more`} disabled={value >= hi} onClick={() => set({ [key]: Math.min(hi, value + step) })}>
+            +
+          </button>
+        )}
+      </>
+    );
+  };
+  const choice = (label: string, note: string, key: keyof RE.EventConfig, options: Array<[string | boolean, string]>) =>
+    row(
+      label,
+      note,
+      editable ? (
+        options.map(([value, text]) => (
+          <button
+            key={String(value)}
+            type="button"
+            className={`${styles.button} ${styles.eventChoice}`}
+            aria-pressed={cfg[key] === value}
+            onClick={() => set({ [key]: value })}
+          >
+            {text}
+          </button>
+        ))
+      ) : (
+        <span className={styles.eventValue}>{options.find(([value]) => cfg[key] === value)?.[1]}</span>
+      )
+    );
 
   const heats = () => {
     const edit = host && RE.canEditHeats(ev);
@@ -145,65 +176,86 @@ export default function EventPanel({
       </h3>
       {ev.stage === "setup" && (
         <>
-          <h3 className={styles.onlineHeading}>Qualifying</h3>
-          {stepper("Rounds", "rounds", 1, 10)}
-          {stepper("Heat length", "heatMinutes", 1, 30, " min")}
-          {choice("Ranking", "ranking", [
-            ["split", "Split (laps + time)"],
-            ["rounds", "Round by round"],
-          ])}
-          {cfg.ranking === "rounds" && stepper("Rounds that count", "countBest", 1, cfg.rounds)}
-          {choice("Seeding run", "seeding", [
-            [false, "Off"],
-            [true, "On"],
-          ])}
-          {cfg.seeding && stepper("Seeding run length", "seedMinutes", 1, 10, " min")}
-          {cfg.seeding && <p className={styles.modalHint}>A seeding run in random heats comes first; its results set the qualifying heats.</p>}
-          <h3 className={styles.onlineHeading}>Finals</h3>
-          {stepper("Drivers per final", "finalSize", 2, 6)}
-          {stepper("Final length", "finalMinutes", 1, 30, " min")}
-          {choice("Bump-ups", "bumpUps", [
-            [false, "Off"],
-            [true, "On"],
-          ])}
-          {cfg.bumpUps && stepper("Drivers bumped up", "bumpCount", 1, cfg.finalSize - 1)}
-          {stepper("A final legs", "aLegs", 1, 5)}
-          {cfg.aLegs > 1 && stepper("A final legs that count", "aCountBest", 1, cfg.aLegs)}
-          <p className={styles.modalHint}>Finals run from the lowest letter up; the A final is last. Other finals are one leg.</p>
-          <h3 className={styles.onlineHeading}>Between races</h3>
-          <div className={styles.eventRow}>
-            <span>Gap to next heat</span>
-            {editable && (
-              <button type="button" className={styles.button} disabled={cfg.gapSeconds <= 30} onClick={() => set({ gapSeconds: cfg.gapSeconds - 30 })}>
-                −
+          <div className={styles.setupTabs} role="tablist" aria-label="Event set-up">
+            {TABS.map((t) => (
+              <button key={t} type="button" role="tab" id={`event-tab-${t}`} aria-selected={tab === t} aria-controls="event-setup" onClick={() => setTab(t)}>
+                {t}
               </button>
-            )}
-            <span className={styles.eventValue}>{clock(cfg.gapSeconds ?? 120)} min</span>
-            {editable && (
-              <button type="button" className={styles.button} disabled={cfg.gapSeconds >= 600} onClick={() => set({ gapSeconds: cfg.gapSeconds + 30 })}>
-                +
-              </button>
-            )}
+            ))}
           </div>
-          <p className={styles.modalHint}>
-            Each race starts by itself this long after the last one ends. The drivers in it can practise until 30 seconds
-            before, when their cars are put in their starting places.
-          </p>
-          <h3 className={styles.onlineHeading}>Comfort break before the finals</h3>
-          {choice("Break", "breakOn", [
-            [false, "Host starts the finals"],
-            [true, "Timed"],
-          ])}
-          {cfg.breakOn && stepper("Break length", "breakMinutes", 1, 60, " min")}
-          <h3 className={styles.onlineHeading}>Qualifying heats{cfg.seeding ? " (set by the seeding run)" : ""}</h3>
-          {!cfg.seeding && heats()}
+          <div className={styles.setupPanel} role="tabpanel" id="event-setup" aria-labelledby={`event-tab-${tab}`}>
+            {tab === "Qualifying" && (
+              <>
+                {stepper("Rounds", "How many times each heat runs", "rounds", 1, 10)}
+                {stepper("Heat length", "", "heatMinutes", 1, 30, " min")}
+                {choice("Ranking", "Split: your best single run counts. Round by round: points for your place in each round", "ranking", [
+                  ["split", "Split (laps + time)"],
+                  ["rounds", "Round by round"],
+                ])}
+                {cfg.ranking === "rounds" && stepper("Rounds that count", "Each driver's best ones", "countBest", 1, cfg.rounds)}
+                {choice("Seeding run", "A run in random heats comes first; its results set the qualifying heats", "seeding", [
+                  [false, "Off"],
+                  [true, "On"],
+                ])}
+                {cfg.seeding && stepper("Seeding run length", "", "seedMinutes", 1, 10, " min")}
+              </>
+            )}
+            {tab === "Finals" && (
+              <>
+                {stepper("Drivers per final", "Finals run from the lowest letter up; the A final is last", "finalSize", 2, 6)}
+                {stepper("Final length", "", "finalMinutes", 1, 30, " min")}
+                {choice("Bump-ups", "The first home in each final also race in the next one up", "bumpUps", [
+                  [false, "Off"],
+                  [true, "On"],
+                ])}
+                {cfg.bumpUps && stepper("Drivers bumped up", "", "bumpCount", 1, cfg.finalSize - 1)}
+                {stepper("A final legs", "How many times the A final runs. Other finals are one leg", "aLegs", 1, 5)}
+                {cfg.aLegs > 1 && stepper("Legs that count", "Each driver's best ones", "aCountBest", 1, cfg.aLegs)}
+              </>
+            )}
+            {tab === "Breaks" && (
+              <>
+                {cfg.gapSeconds !== undefined &&
+                  stepper(
+                    "Gap to next race",
+                    "Each race starts by itself this long after the last one ends. Its drivers can practise until 30 seconds before, when their cars are put in their starting places",
+                    "gapSeconds",
+                    30,
+                    600,
+                    "",
+                    30,
+                    `${clock(cfg.gapSeconds)} min`
+                  )}
+                {choice("Finals start", "There's a comfort break before them", "breakOn", [
+                  [false, "When the host says"],
+                  [true, "After a timed break"],
+                ])}
+                {cfg.breakOn && stepper("Break length", "The host can still start them sooner", "breakMinutes", 1, 60, " min")}
+              </>
+            )}
+            {tab === "Heats" &&
+              (cfg.seeding ? (
+                <>
+                  <p className={styles.modalText}>{ev.entries.map((e) => e.name).join(", ")}</p>
+                  <p className={styles.modalHint}>
+                    The seeding run sets the qualifying heats, so there&apos;s nothing to do here. Turn it off under Qualifying to
+                    set them yourself.
+                  </p>
+                </>
+              ) : (
+                <>
+                  {heats()}
+                  {host && (
+                    <button type="button" className={styles.button} onClick={() => race.eventAllocateRandom()}>
+                      Random heats
+                    </button>
+                  )}
+                </>
+              ))}
+          </div>
+          <p className={styles.setupSummary}>{setupSummary(cfg)}</p>
           {host ? (
             <div className={styles.onlineActions}>
-              {!cfg.seeding && (
-                <button type="button" className={styles.button} onClick={() => race.eventAllocateRandom()}>
-                  Random heats
-                </button>
-              )}
               <button type="button" className={`${styles.button} ${styles.vrButton}`} disabled={busy || ev.entries.length === 0} onClick={() => race.eventStart()}>
                 Start the event
               </button>
