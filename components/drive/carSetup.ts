@@ -682,6 +682,10 @@ export type DerivedSetup = {
   /** Extra rear grip change while braking (front diff effect). */
   rearBrakeGrip: number;
   yawDamping: number;
+  /** The same setup on the front-wheel drive car (missing on that one itself). */
+  fwd?: DerivedSetup;
+  /** How far the body sits ahead of where the 4WD car's does, from the centre of mass (m). */
+  shift: number;
   /** Rolling drag from rear toe scrub (N per m/s). */
   toeDrag: number;
   /** The sprung wheels (3D model): per-wheel spring rate (N/m) and damping (N s/m), anti-roll bar (N m/rad per axle), droop and ride height (m). */
@@ -716,10 +720,12 @@ const droopOf = (axle: AxleSettings) => Math.max(0.2, 12 - axle.rideHeight - axl
 const damping = (axle: AxleSettings) =>
   (axle.shockOil / 450) * Math.pow(4 / axle.pistonHoles, 1.5) * SHOCK_POSITION_RATE[axle.shockPosition];
 
-function physical(setup: CarSetup) {
+function physical(setup: CarSetup, fwd: boolean) {
   const L = NOMINAL_LENGTH + (setup.front.axleShim + setup.rear.axleShim) / 1000;
   // The CG stays put in the chassis; ballast sets where it is.
-  const a = NOMINAL_LENGTH * (1 - setup.frontWeight / 100) + setup.front.axleShim / 1000;
+  const frontWeight = setup.frontWeight + (fwd ? FWD_FRONT_WEIGHT : 0);
+  const shift = fwd ? (-NOMINAL_LENGTH * FWD_FRONT_WEIGHT) / 100 : 0;
+  const a = NOMINAL_LENGTH * (1 - frontWeight / 100) + setup.front.axleShim / 1000;
   const b = L - a;
   const rideAvg = (setup.front.rideHeight + setup.rear.rideHeight) / 2;
   const h = 0.0165 + rideAvg / 1000;
@@ -743,13 +749,24 @@ function physical(setup: CarSetup) {
   // rear droop and front bottoming.
   const pitchUpMax = Math.min(droopF / 1000 / a, Math.max(0.5, setup.rear.rideHeight - 1.5) / 1000 / b);
   const pitchDownMax = Math.min(droopR / 1000 / b, Math.max(0.5, setup.front.rideHeight - 1.5) / 1000 / a);
-  return { L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
+  return { shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
 }
 
+/**
+ * The front-wheel drive car carries its motor and gearbox in the nose: this
+ * much more of its weight (%) is on the front wheels.
+ */
+const FWD_FRONT_WEIGHT = 11;
+const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
+
 export function deriveSetup(setup: CarSetup): DerivedSetup {
+  return { ...derive(setup, false), fwd: derive(setup, true) };
+}
+
+function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
   const s = setup;
   const d = DEFAULT_SETUP;
-  const phys = physical(s);
+  const phys = physical(s, fwd);
 
   // --- Handling modifiers (fractions, relative to the default setup) ---------
   const fMid: number[] = [];
@@ -874,9 +891,16 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
     // Off-power (lifting or braking) the car stays settled: at carpet grip a
     // front that bit harder here snapped the car round on a lift.
     // On power the front pulls the car wide, as a real one does on exit.
-    gripF: { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
+    // A front-wheel drive car's front tyres pull as well as steer, so it
+    // pushes wide on power by itself; off it, the nose bites and it tucks in,
+    // the rear following.
+    gripF: fwd
+      ? { mid: clampGrip(FWD_GRIP.front + sum(fMid)), on: FWD_GRIP.frontOn + sum(fOn), off: FWD_GRIP.frontOff + sum(fOff) }
+      : { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
-    gripR: { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
+    gripR: fwd
+      ? { mid: clampGrip(FWD_GRIP.rear + sum(rMid)), on: FWD_GRIP.rearOn + sum(rOn), off: FWD_GRIP.rearOff + sum(rOff) }
+      : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)),
     toeDrag: 0.035 * Math.max(0, s.rear.toe),

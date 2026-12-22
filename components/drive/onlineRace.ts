@@ -24,6 +24,8 @@ export type Player = {
   id: string;
   name: string;
   livery: LiveryId;
+  /** Driving the front-wheel drive car (its own shell). */
+  fwd?: boolean;
   index: number;
   /** Ready for the next race (not a boolean: their version can't say). */
   ready?: boolean | null;
@@ -215,6 +217,9 @@ export class OnlineRace {
     if (this.connection.role === "host") this.emit({ laps });
   }
 
+  /** Driving the front-wheel drive car (sent with each packet, so others see its shell). */
+  fwd = false;
+
   setLivery(livery: LiveryId) {
     this.self.livery = livery;
     const me = this.players.get(this.self.id);
@@ -389,6 +394,7 @@ export class OnlineRace {
     const player = this.players.get(fromId);
     const livery = LIVERY_IDS[header[1]];
     if (player && livery && player.livery !== livery) player.livery = livery;
+    if (player) player.fwd = header[2] === 1;
     const list = this.samples.get(fromId) ?? [];
     list.push(sample);
     while (list.length > 12) list.shift();
@@ -704,6 +710,7 @@ export class OnlineRace {
       const header = new Uint8Array(buffer, 0, 4);
       header[0] = this.connection.indexFor(this.self.id) ?? 0;
       header[1] = Math.max(0, LIVERY_IDS.indexOf(this.self.livery));
+      header[2] = this.fwd ? 1 : 0;
       new Float32Array(buffer, 4, PACKET_FLOATS).set([
         pose.x,
         pose.y,
@@ -1122,8 +1129,8 @@ export class OnlineRace {
   // --- remote cars -----------------------------------------------------------------
 
   /** Each other player's car, as it should be drawn now. */
-  remoteCars(now: number): Array<{ id: string; name: string; livery: LiveryId; pose: CarPose }> {
-    const out: Array<{ id: string; name: string; livery: LiveryId; pose: CarPose }> = [];
+  remoteCars(now: number): Array<{ id: string; name: string; livery: LiveryId; fwd: boolean; pose: CarPose }> {
+    const out: Array<{ id: string; name: string; livery: LiveryId; fwd: boolean; pose: CarPose }> = [];
     const renderAt = now - INTERPOLATION_DELAY_MS;
     const racing = this.snapshot.phase === "countdown" || this.snapshot.phase === "racing";
     for (const [id, list] of this.samples) {
@@ -1158,7 +1165,7 @@ export class OnlineRace {
         const ahead = Math.min(0.25, Math.max(0, (renderAt - last.at) / 1000));
         pose = { ...last, x: last.x + last.vx * ahead, y: last.y + last.vy * ahead, heading: last.heading + last.yawRate * ahead };
       }
-      out.push({ id, name: player.name, livery: player.livery, pose });
+      out.push({ id, name: player.name, livery: player.livery, fwd: player.fwd === true, pose });
     }
     return out;
   }

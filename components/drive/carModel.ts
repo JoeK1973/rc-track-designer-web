@@ -615,6 +615,8 @@ export type CarModel = {
   /** Each wheel's suspension travel from ride height (m, up positive), in the physics' order FL FR RL RR. */
   setTravel: (travel: number[]) => void;
   setLivery: (id: LiveryId) => void;
+  /** The front-wheel drive hatchback rather than the touring car. */
+  setFwd: (on: boolean) => void;
   dispose: () => void;
 };
 
@@ -675,6 +677,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   let touringBlaze: THREE.Texture | null = null;
   const touringMaps = new Map<LiveryId, THREE.Texture>();
   let currentLivery: LiveryId = liveryId;
+  let disposed = false;
   const applyTouringLivery = () => {
     if (!touringMaterial || !touringBlaze) return;
     const id = currentLivery;
@@ -705,6 +708,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const setLivery = (id: LiveryId) => {
     currentLivery = id;
     applyTouringLivery();
+    applyFrontieLivery();
     const livery = LIVERIES[id] ?? LIVERIES.blaze;
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
@@ -715,6 +719,112 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       material.metalness = livery.metallic ? 0.55 : 0.05;
       if (material !== touringMaterial) material.roughness = livery.metallic ? 0.38 : 0.32;
     }
+  };
+  // The front-wheel drive "frontie" hatchback (public/models/frontie_car.glb,
+  // made by the game's tools/frontie/), loaded the first time it's wanted.
+  // While it shows, the other bodies hide and the wheels move to its axles.
+  let fwd = false;
+  let frontie: THREE.Object3D | null = null;
+  let frontieLoading = false;
+  let frontieMaterial: THREE.MeshPhysicalMaterial | null = null;
+  const frontieMaps = new Map<LiveryId, THREE.Texture>();
+  const frontieWheels: THREE.Vector3[] = [];
+  let otherWheels: Array<{ position: THREE.Vector3; base: number; scale: THREE.Vector3 }> = [];
+  let hidden: THREE.Object3D[] = [];
+  const applyFrontieLivery = () => {
+    const material = frontieMaterial;
+    if (!material) return;
+    const id: LiveryId = LIVERIES[currentLivery] ? currentLivery : "blaze";
+    material.metalness = LIVERIES[id].metallic ? 0.55 : 0.05;
+    const ready = frontieMaps.get(id);
+    if (ready) {
+      material.map = ready;
+      material.needsUpdate = true;
+      return;
+    }
+    new THREE.TextureLoader().load(`/models/livery/frontie_${id}.jpg`, (texture) => {
+      if (disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      frontieMaps.set(id, keep(texture));
+      if (currentLivery === id) applyFrontieLivery();
+    });
+  };
+  /** Puts the touring car (or its stand-in) back as it was. */
+  const restoreBody = () => {
+    if (frontie) frontie.visible = false;
+    hidden.forEach((child) => (child.visible = true));
+    hidden = [];
+    otherWheels.forEach((w, i) => {
+      spinners[i].parent?.position.copy(w.position);
+      pivotBase[i] = w.base;
+      wheelGroups[i].scale.copy(w.scale);
+    });
+    otherWheels = [];
+  };
+  /** Shows whichever body is wanted now (again after each body loads). */
+  const showBody = () => {
+    restoreBody();
+    if (!fwd || !frontie) return;
+    const pivots = spinners.map((s) => s.parent as THREE.Object3D);
+    otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
+    pivots.forEach((p, i) => {
+      p.position.copy(frontieWheels[i]);
+      pivotBase[i] = frontieWheels[i].y;
+      wheelGroups[i].scale.set(1, 1, Math.sign(wheelGroups[i].scale.z));
+    });
+    // (the name tag, a sprite, and the shadow stay)
+    for (const child of root.children) {
+      if (child === frontie || child === shadow || child instanceof THREE.Sprite || pivots.includes(child) || !child.visible) continue;
+      child.visible = false;
+      hidden.push(child);
+    }
+    frontie.visible = true;
+  };
+  const setFwd = (on: boolean) => {
+    if (on === fwd) return;
+    fwd = on;
+    if (on && !frontie && !frontieLoading) {
+      frontieLoading = true;
+      new GLTFLoader().load(
+        "/models/frontie_car.glb",
+        (gltf) => {
+          const model = gltf.scene;
+          model.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            keep(mesh.geometry);
+            const source = keep(mesh.material as THREE.MeshStandardMaterial);
+            mesh.castShadow = true;
+            if (source.name === "Underside") return;
+            frontieMaterial = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
+            if (source.map) {
+              source.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+              frontieMaps.set("blaze", keep(source.map));
+            }
+            mesh.material = frontieMaterial;
+          });
+          if (disposed) {
+            disposables.forEach((item) => item.dispose());
+            return;
+          }
+          for (const name of ["WheelFR", "WheelFL", "WheelRR", "WheelRL"]) {
+            frontieWheels.push(model.getObjectByName(name)?.position.clone() ?? new THREE.Vector3());
+          }
+          frontie = model;
+          root.add(model);
+          applyFrontieLivery();
+          showBody();
+        },
+        undefined,
+        () => undefined // keep the touring car if it can't load
+      );
+    }
+    showBody();
   };
   setLivery(liveryId);
 
@@ -846,7 +956,6 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // code-built body, wing, chassis and wheels once it has loaded. The body
   // keeps the livery material (same UV layout); baked shading comes in as
   // vertex colours.
-  let disposed = false;
   let touring = false; // the touring car model has loaded: it replaces the bodies below
   // The converted body (public/models/car_body.glb) is preferred; the
   // Blender-built car supplies the wheels and stands in if it's missing.
@@ -865,6 +974,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         mesh.material = atlasMaterial;
         mesh.castShadow = true;
       });
+      restoreBody();
       convertedBody = model;
       if (touring) model.visible = false;
       body.visible = false;
@@ -872,6 +982,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       for (const extra of proceduralExtras) extra.visible = false;
       for (const part of builtParts) part.visible = false;
       root.add(model);
+      showBody();
     },
     undefined,
     () => undefined
@@ -923,6 +1034,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       for (const extra of proceduralExtras) extra.visible = false;
       builtParts = [modelBody, modelWing, modelChassis];
       for (const part of builtParts) part.visible = !convertedBody && !touring;
+      restoreBody();
       root.add(modelBody, modelWing, modelChassis);
 
       modelWheel.position.set(0, 0, 0);
@@ -930,6 +1042,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         for (const child of [...group.children]) group.remove(child);
         group.add(modelWheel.clone());
       }
+      showBody();
     },
     undefined,
     () => undefined // keep the code-built car if the model can't load
@@ -978,6 +1091,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       touringBlaze = source.map;
       applyTouringLivery();
 
+      restoreBody();
       touring = true;
       body.visible = false;
       wing.visible = false;
@@ -998,6 +1112,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         }
       });
       root.add(touringBody);
+      showBody();
     },
     undefined,
     () => undefined // keep the older car if the model can't load
@@ -1015,6 +1130,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       });
     },
     setLivery,
+    setFwd,
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());

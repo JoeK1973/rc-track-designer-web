@@ -91,6 +91,7 @@ const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["beginner", "Beginner (2300kV)"],
   ["club", "Club (3450kV)"],
   ["modified", "Modified (5000kV)"],
+  ["frontie", "Frontie (17.5T)"],
 ];
 const MOST_MINUTES = 60; // of timed practice
 const MODES: Array<[DriveMode, string]> = [

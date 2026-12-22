@@ -19,7 +19,7 @@
 import type { CircleCollider, SegmentCollider } from "./trackGeometry";
 import { DEFAULT_DERIVED, type DerivedSetup } from "./carSetup";
 
-export type SpeedClass = "beginner" | "club" | "modified";
+export type SpeedClass = "beginner" | "club" | "modified" | "frontie";
 
 /**
  * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
@@ -34,11 +34,16 @@ const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
  * (beginner cars run a gentler dual rate and a safer, understeery setup,
  * plus a 90% ESC throttle limit on top speed).
  */
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number }> = {
+export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean }> = {
   beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 0.9, drive: 10, steer: 0.88, front: 0.92 },
   club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16, steer: 1, front: 1 },
   modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
+  // The front-wheel drive "frontie": a 17.5 turn motor on taller gearing (4.1:1).
+  frontie: { label: "Frontie (17.5T)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 1.35, drive: 10.5, steer: 1, front: 1, fwd: true },
 };
+
+/** Is this class the front-wheel drive car (its own shell, wheels and weight)? */
+export const isFwd = (speedClass: string) => speedClass in SPEED_CLASSES && SPEED_CLASSES[speedClass as SpeedClass].fwd === true;
 
 export const CAR = {
   /** Ready to race, with battery. */
@@ -210,7 +215,7 @@ export function createCarState(x: number, y: number, heading: number): CarState 
     ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0,
   };
   setOrientation(c, heading, 0, 0);
-  c.sph = spheres(0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
+  c.sph = spheres(0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
   return c;
 }
 
@@ -222,7 +227,7 @@ export function placeCar(car: CarState, s: DerivedSetup) {
   car.wx = 0;
   car.wy = 0;
   setOrientation(car, car.heading, 0, 0);
-  car.sph = spheres(s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
+  car.sph = spheres(s.shift, s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
   car.placed = true;
 }
 
@@ -284,11 +289,11 @@ export function viewPose(car: CarState) {
   };
 }
 
-function spheres(a: number, b: number, tf: number, tr: number, h: number, ride: number, rideF: number, rideR: number) {
+function spheres(shift: number, a: number, b: number, tf: number, tr: number, h: number, ride: number, rideF: number, rideR: number) {
   const out: number[] = [];
   // The shell: two rows of three along the car, and the front bumper.
-  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx, sy, h - 0.055, 0.045);
-  out.push(0.17, 0, h - 0.025, 0.035);
+  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx + shift, sy, h - 0.055, 0.045);
+  out.push(0.17 + shift, 0, h - 0.025, 0.035);
   // The wheels, touching the outside of each tyre.
   const hubF = h - ride - CAR.wheelRadius + rideF;
   const hubR = h - ride - CAR.wheelRadius + rideR;
@@ -364,7 +369,12 @@ function traction(grip: AxleGrip, lock: number) {
   return 2 * innerCap + lock * (outerCap - innerCap);
 }
 
-const remaining = (peak: number, longForce: number) => Math.sqrt(Math.max(0, peak * peak - longForce * 0.6 * longForce * 0.6));
+/**
+ * How much of a front-wheel drive car's pull comes out of its front grip
+ * (4WD shares the work, so it uses 0.6).
+ */
+const FWD_SHARE = 1.2;
+const remaining = (peak: number, longForce: number, share = 0.6) => Math.sqrt(Math.max(0, peak * peak - longForce * share * longForce * share));
 
 // --- Rigid-body helpers -----------------------------------------------------------
 
@@ -487,9 +497,10 @@ export function stepCar(
   setup: DerivedSetup = DEFAULT_DERIVED,
   markerBumps: number[] = []
 ) {
-  const s = setup;
-  if (!car.placed) placeCar(car, s);
   const cls = SPEED_CLASSES[speedClass];
+  const fwd = cls.fwd === true;
+  const s = fwd ? setup.fwd ?? setup : setup;
+  if (!car.placed) placeCar(car, s);
   const m = CAR.mass;
   const R = rot(car);
   const dZ = R[8];
@@ -623,26 +634,27 @@ export function stepCar(
   let rearSpin = 1;
   if (throttle > 0) {
     const headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
-    const demand = (throttle * cls.drive * s.driveFactor * m * headroom) / 2;
+    const demand = (throttle * cls.drive * s.driveFactor * m * headroom) * (fwd ? 1 : 0.5);
     // A diff sends drive to the wheel with least grip; locking lets the
     // loaded outside wheel use more of it.
     const capF = traction(front, s.frontLock);
     const capR = traction(rear, s.rearLock);
     driveFront = Math.min(demand, capF);
-    driveRear = Math.min(demand, capR);
+    driveRear = fwd ? 0 : Math.min(demand, capR);
     // Wheelspin uses up lateral grip.
     if (demand > capF) frontSpin = 0.75;
-    if (demand > capR) rearSpin = 0.75;
+    if (demand > capR && !fwd) rearSpin = 0.75;
   }
   let brakeForce = 0;
   if (Math.abs(u) > 0.05) {
     if (brake > 0) brakeForce = brake * s.brakeDecel * m;
     else if (throttle === 0) brakeForce = s.dragDecel * m; // ESC drag brake
   }
-  brakeForce = Math.min(brakeForce, 0.98 * (front.peak + rear.peak));
+  brakeForce = Math.min(brakeForce, 0.98 * (front.peak + (fwd ? 0 : rear.peak)));
   const brakeSign = Math.sign(u);
-  // Brakes on all four wheels, shared by axle load.
-  const brakeFront = brakeForce * (loadFront / Math.max(1e-9, loadFront + loadRear));
+  // Brakes on all four wheels, shared by axle load (the motor does the
+  // braking, so a front-wheel drive car's are on the front only).
+  const brakeFront = brakeForce * (fwd ? 1 : loadFront / Math.max(1e-9, loadFront + loadRear));
   const brakeRear = brakeForce - brakeFront;
   const rolling = (Math.abs(u) > 0.02 ? (CAR.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
   const longFront = driveFront - brakeFront * brakeSign - rolling / 2;
@@ -677,7 +689,7 @@ export function stepCar(
   const vfLat = -uf * sd + vf * cd;
   const alphaF = Math.atan(vfLat / Math.max(Math.abs(vfLong), 0.35));
   const alphaR = Math.atan(vrLat / Math.max(Math.abs(ur), 0.35));
-  const fyFront = lateralForce(alphaF, remaining(front.peak, longFront) * frontSpin, front.stiffness);
+  const fyFront = lateralForce(alphaF, remaining(front.peak, longFront, fwd ? FWD_SHARE : 0.6) * frontSpin, front.stiffness);
   let fyRear = lateralForce(alphaR, remaining(rear.peak, longRear) * rearSpin, rear.stiffness);
   car.slip = Math.abs(vrLat);
 
@@ -714,9 +726,9 @@ export function stepCar(
 
   // Chassis, shell and tyre sidewalls on the carpet ---------------------------
   const plate = s.h - ride;
-  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px, py, plate, 1, SHELL_FRICTION, bumps);
-  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
-  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0], p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
+  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px + s.shift, py, plate, 1, SHELL_FRICTION, bumps);
+  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0] + s.shift, p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
+  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0] + s.shift, p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
   if (blend < 1) {
     // The lowest point of each tyre's outer face.
     const len = Math.sqrt(R[6] * R[6] + R[8] * R[8]);

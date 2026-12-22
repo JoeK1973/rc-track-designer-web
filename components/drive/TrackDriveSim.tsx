@@ -35,6 +35,7 @@ import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
   SPEED_CLASSES,
+  isFwd,
   collideCars,
   createCarState,
   setOrientation,
@@ -2084,12 +2085,14 @@ export default function TrackDriveSim({
         let remote = remotes.get(other.id);
         if (!remote) {
           const model = buildCarModel(renderer, other.livery);
+          model.setFwd(other.fwd);
           const tag = makeNameTag(other.name);
           model.root.add(tag.sprite);
           scene.add(model.root);
           remote = { model, livery: other.livery, tag, lastSeen: wallNow, wheels: [0, 0] };
           remotes.set(other.id, remote);
         }
+        remote.model.setFwd(other.fwd);
         if (remote.livery !== other.livery) {
           remote.model.setLivery(other.livery);
           remote.livery = other.livery;
@@ -2387,6 +2390,7 @@ export default function TrackDriveSim({
         d.previousSide = lineSide(d.car.x, d.car.y);
         if (!computerCars[i]) {
           const model = buildCarModel(renderer, d.livery);
+          model.setFwd(isFwd(settingsRef.current.speedClass));
           const tag = makeNameTag(d.name);
           model.root.add(tag.sprite);
           scene.add(model.root);
@@ -2713,6 +2717,7 @@ export default function TrackDriveSim({
         watchAt = 0;
         for (const c of rec.cars) {
           const model = buildCarModel(renderer, c.livery in LIVERIES ? (c.livery as LiveryId) : "blaze");
+          model.setFwd(isFwd(rec.speedClass));
           scene.add(model.root);
           player.cars.push(model);
           if (rec.cars.length > 1) {
@@ -3012,6 +3017,9 @@ export default function TrackDriveSim({
       const input = holding ? { throttle: 0, brake: 1, steer: rawInput.steer } : rawInput;
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
+      carModel.setFwd(isFwd(speedClassNow));
+      ghostState.model?.setFwd(isFwd(speedClassNow));
+      if (online) online.fwd = isFwd(speedClassNow);
 
       car.impact = 0;
       if (!watching && !paused) accumulator += dt;
