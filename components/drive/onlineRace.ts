@@ -19,6 +19,7 @@
 // laps ({ t: "lap" }) make a list of best ones). Older versions don't know the
 // message and just carry on driving.
 
+import { END_WINDOW } from "@/lib/raceEnd";
 import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
 import * as RE from "@/lib/online/raceEvent";
 import * as RB from "@/lib/online/raceBoard";
@@ -139,10 +140,6 @@ export const FINAL_BEEPS_END_MS = 3000;
 const RACE_OVER_MS = 5500;
 const RACE_OVER_CAR_MS = 550;
 export const FINAL_PAUSE_MS = [3000, 5000];
-/** After the first car finishes, the others have this long. */
-const FINISH_WINDOW_MS = 45000;
-/** A timed race: once the time is up, drivers have this long to finish their lap. */
-const TIMED_FINISH_WINDOW_MS = 40000;
 /** Rolling starts: the gap between cars leaving the queue, and time allowed for the last one to reach the line. */
 const RELEASE_MS = 1000;
 const ROLL_IN_MS = 15000;
@@ -161,11 +158,14 @@ export class OnlineRace {
   private lastPing = 0;
   private startAtHost = 0;
   private finishTimes = new Map<string, number>();
-  /** Timed races: laps at the finish. */
+  /** Laps at the finish. */
   private finishLaps = new Map<string, number>();
-  /** Timed races: everyone's laps plus time, from the host. */
+  /** Everyone's laps plus time, from the host. */
   private results: RE.RaceResult[] = [];
-  private firstFinishAt = 0;
+  /** A race over laps: whose time ran out. */
+  private unfinished: string[] = [];
+  /** A race over laps: its winner's time (below 0: nobody's finished). */
+  flagAt = -1;
   /** The current race is the event's next race (host). */
   private eventRace = false;
   /** The race event (host: the one being run; guest: the host's latest). The snapshot holds a copy. */
@@ -417,7 +417,11 @@ export class OnlineRace {
         this.results = Array.isArray(message.results)
           ? (message.results as RE.RaceResult[]).map((r) => ({ id: String(r.id), laps: Number(r.laps) || 0, time: Number(r.time) || 0 }))
           : [];
+        this.unfinished = Array.isArray(message.unfinished) ? (message.unfinished as unknown[]).map(String) : [];
         this.emit({ phase: "results", standings: this.computeStandings("results") });
+        break;
+      case "flag":
+        if (!host && this.busy && this.snapshot.minutes === 0 && Number.isFinite(Number(message.time))) this.flagAt = Number(message.time);
         break;
       case "event": {
         if (host) return;
@@ -777,7 +781,7 @@ export class OnlineRace {
     this.finishTimes.clear();
     this.finishLaps.clear();
     this.results = [];
-    this.firstFinishAt = 0;
+    this.flagAt = -1;
     this.rolling = false;
     this.emit({ phase: "lobby", standings: [], minutes: 0, drivers: [], raceTitle: "" });
     this.onLobby();
@@ -805,7 +809,8 @@ export class OnlineRace {
     this.finishTimes.clear();
     this.finishLaps.clear();
     this.results = [];
-    this.firstFinishAt = 0;
+    this.unfinished = [];
+    this.flagAt = -1;
     let slot = grid.indexOf(this.self.id);
     if (slot < 0 && drivers.length === 0) slot = 0;
     this.emit({ phase: "countdown", laps: laps > 0 ? laps : this.snapshot.laps, minutes, drivers, raceTitle: title, standings: [], nextAt: 0, nextHeld: -1, waiting: false, practice: null });
@@ -825,9 +830,13 @@ export class OnlineRace {
   private recordFinish(id: string, time: number, laps = -1) {
     if (!Number.isFinite(time) || this.finishTimes.has(id) || !this.isRacing(id)) return;
     this.finishTimes.set(id, time);
-    if (laps >= 0) this.finishLaps.set(id, laps);
-    if (!this.firstFinishAt) this.firstFinishAt = performance.now();
+    const { minutes } = this.snapshot;
+    this.finishLaps.set(id, laps >= 0 || minutes > 0 ? laps : this.snapshot.laps);
     if (this.connection.role === "host") {
+      if (minutes === 0 && this.flagAt < 0) {
+        this.flagAt = time;
+        this.connection.sendControl({ t: "flag", time });
+      }
       const everyone = this.racers().every((pid) => this.finishTimes.has(pid));
       if (everyone) this.publishResults();
     }
@@ -837,9 +846,11 @@ export class OnlineRace {
     if (this.snapshot.phase === "results") return;
     const times = Object.fromEntries(this.finishTimes);
     const message: Record<string, unknown> = { t: "results", times };
-    if (this.snapshot.minutes > 0) {
-      this.results = this.timedResults();
-      message.results = this.results;
+    this.results = this.lapsAndTimes();
+    message.results = this.results;
+    if (this.snapshot.minutes === 0) {
+      this.unfinished = this.results.map((r) => r.id).filter((id) => !this.finishTimes.has(id));
+      message.unfinished = this.unfinished;
     }
     if (this.snapshot.raceTitle) message.title = this.snapshot.raceTitle;
     this.connection.sendControl(message);
@@ -853,8 +864,8 @@ export class OnlineRace {
     }
   }
 
-  /** Laps plus time for everyone in a timed race: their finish, or the last line crossing their car reported. */
-  private timedResults(): RE.RaceResult[] {
+  /** Laps plus time for everyone in the race: their finish, or the last line crossing their car reported. */
+  private lapsAndTimes(): RE.RaceResult[] {
     const ids = this.snapshot.drivers.length ? this.snapshot.drivers : [...this.players.keys()];
     const out = ids.map((id) => {
       const time = this.finishTimes.get(id);
@@ -882,16 +893,41 @@ export class OnlineRace {
     if (this.snapshot.phase === "countdown") this.emit({ phase: "racing" });
   }
 
-  /** This player crossed the line for the last lap (and, in a timed race, the laps done). */
-  finish(time: number, laps = -1) {
+  /** This player crossed the line for the last lap (the race time, and the laps done). */
+  finish(time: number, laps: number) {
     if (this.finishTimes.has(this.self.id)) return;
     if (this.connection.role === "host") this.recordFinish(this.self.id, time, laps);
     else {
       this.finishTimes.set(this.self.id, time);
-      if (laps >= 0) {
-        this.finishLaps.set(this.self.id, laps);
-        this.connection.sendControl({ t: "finish", time, laps });
-      } else this.connection.sendControl({ t: "finish", time });
+      this.finishLaps.set(this.self.id, laps);
+      this.connection.sendControl({ t: "finish", time, laps });
+    }
+  }
+
+  /** Seconds the drivers still racing have, once the flag's out (or, in a timed race, the time is up); below 0 until then. */
+  endLeft(): number {
+    if (this.snapshot.phase !== "racing") return -1;
+    const since = (performance.now() - this.startAtLocal) / 1000;
+    const rollAllowance = this.rolling ? Math.max(0, this.gridSize - 1) * RELEASE_MS + ROLL_IN_MS : 0;
+    const from = this.snapshot.minutes === 0 ? this.flagAt : this.snapshot.minutes * 60 + rollAllowance / 1000;
+    return from >= 0 && since >= from ? Math.max(0, from + END_WINDOW - since) : -1;
+  }
+
+  stillRacing() {
+    return this.snapshot.standings.filter((r) => !r.finished).length;
+  }
+
+  /**
+   * Host: cars across the line since the flag have finished. (Their own word
+   * for it comes too, unless their version doesn't know about the flag.)
+   */
+  private watchTheLine() {
+    for (const id of this.racers()) {
+      const now = this.samples.get(id)?.at(-1);
+      if (this.snapshot.phase !== "racing" || this.finishTimes.has(id) || !now) continue;
+      // (packets have the time to about 0.0001 s)
+      if (now.laps > 0 && now.lastCross > this.flagAt + 0.001)
+        this.recordFinish(id, Math.round(now.lastCross * 1000) / 1000, Math.min(Math.trunc(now.laps), this.snapshot.laps));
     }
   }
 
@@ -905,6 +941,9 @@ export class OnlineRace {
     const running = this.snapshot.practice;
     if (running && !running.over && now >= running.endsAt) this.emit({ practice: { ...running, over: true } });
     if (this.connection.role === "guest" && this.snapshot.connected && now - this.lastPing > 2000) this.ping();
+    // (the slowing-down laps don't count)
+    const home = this.finishLaps.get(this.self.id);
+    if (home !== undefined) race = { laps: home, lastCross: this.finishTimes.get(this.self.id)! };
     if (now - this.lastSent >= SEND_INTERVAL_MS) {
       this.lastSent = now;
       const buffer = new ArrayBuffer(4 + PACKET_FLOATS * 4);
@@ -943,10 +982,8 @@ export class OnlineRace {
     // Host: close the results once everyone's in, or a while after the winner
     // (a timed race: a while after the time is up).
     if (this.connection.role === "host" && this.snapshot.phase === "racing") {
-      if (this.snapshot.minutes > 0) {
-        const rollAllowance = this.rolling ? Math.max(0, this.gridSize - 1) * RELEASE_MS + ROLL_IN_MS : 0;
-        if (now - this.startAtLocal > this.snapshot.minutes * 60000 + TIMED_FINISH_WINDOW_MS + rollAllowance) this.publishResults();
-      } else if (this.firstFinishAt && now - this.firstFinishAt > FINISH_WINDOW_MS) this.publishResults();
+      if (this.snapshot.minutes === 0 && this.flagAt >= 0) this.watchTheLine();
+      if (this.endLeft() === 0) this.publishResults();
     }
     // Host: the comfort break runs out (the first final starts as it ends),
     // and the next race gets ready 30 seconds before its start.
@@ -991,7 +1028,7 @@ export class OnlineRace {
         id: r.id,
         name: this.players.get(r.id)?.name ?? (this.eventState ? RE.entryName(this.eventState, r.id) : "Driver"),
         laps: r.laps,
-        finished: true,
+        finished: !this.unfinished.includes(r.id),
         time: r.time,
         self: r.id === this.self.id,
         cross: r.laps > 0 ? r.time : -1,
@@ -1009,24 +1046,17 @@ export class OnlineRace {
       const time = this.finishTimes.get(player.id) ?? remoteFinish;
       rows.push({ id: player.id, name: player.name, laps, finished: time !== null && time !== undefined, time: time ?? null, self, lastCross, cross: lastCross, best: this.lapLog.get(player.id)?.best ?? -1 });
     }
-    if (this.snapshot.minutes > 0) {
-      // Timed: laps, then who got there first.
-      for (const row of rows) {
-        if (row.finished) {
-          row.laps = this.finishLaps.get(row.id) ?? row.laps;
-          row.lastCross = row.time ?? row.lastCross;
-          row.cross = row.lastCross;
-        }
+    // Laps, then who got there first.
+    for (const row of rows) {
+      if (row.finished) {
+        row.laps = this.finishLaps.get(row.id) ?? (this.snapshot.minutes > 0 ? row.laps : Math.min(row.laps, this.snapshot.laps));
+        row.lastCross = row.time ?? row.lastCross;
+        row.cross = row.lastCross;
       }
-      rows.sort(
-        (a, b) => b.laps - a.laps || (a.lastCross < 0 ? Infinity : a.lastCross) - (b.lastCross < 0 ? Infinity : b.lastCross)
-      );
-    } else rows.sort((a, b) => {
-      if (a.finished !== b.finished) return a.finished ? -1 : 1;
-      if (a.finished && b.finished) return (a.time ?? 0) - (b.time ?? 0);
-      if (a.laps !== b.laps) return b.laps - a.laps;
-      return (a.lastCross < 0 ? Infinity : a.lastCross) - (b.lastCross < 0 ? Infinity : b.lastCross);
-    });
+    }
+    rows.sort(
+      (a, b) => b.laps - a.laps || (a.lastCross < 0 ? Infinity : a.lastCross) - (b.lastCross < 0 ? Infinity : b.lastCross)
+    );
     return rows.map((row) => ({
       id: row.id,
       name: row.name,

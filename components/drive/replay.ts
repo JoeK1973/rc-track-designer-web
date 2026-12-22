@@ -2,6 +2,7 @@
 // second, and their laps. The Godot game's scripts/replay.gd does the same.
 // Nothing here knows about the screen, so tools/replayCheck.mjs can test it.
 
+import { finishesRace } from "@/lib/raceEnd";
 import type { RoomTrack } from "@/lib/online/room";
 
 export const REPLAY_HZ = 20;
@@ -213,15 +214,18 @@ export type ReplayPlace = {
 /** The cars in race order at t seconds. */
 export function replayPlaces(replay: Replay, t: number): ReplayPlace[] {
   const places: ReplayPlace[] = replay.cars.map((_, index) => ({ index, laps: 0, cross: -1, best: -1, finished: false, last: -1, lapFrom: -1 }));
+  // The winner's time: the others finish at their next crossing.
+  const wins = replay.laps > 0 ? replay.events.filter((e) => e.laps >= replay.laps).map((e) => e.cross) : [];
+  const flag = wins.length ? Math.min(...wins) : -1;
   for (const e of replay.events) {
     const p = places[e.car];
-    if (e.t > t || !p) continue;
+    if (e.t > t || !p || p.finished) continue;
     p.laps = e.laps;
     p.cross = e.cross;
     p.best = e.best;
     p.lapFrom = e.t;
     if (e.time > 0) p.last = e.time;
-    p.finished = replay.laps > 0 ? e.laps >= replay.laps : replay.minutes > 0 && e.cross >= replay.minutes * 60;
+    p.finished = replay.laps > 0 ? finishesRace(e.laps, e.cross, replay.laps, flag) : replay.minutes > 0 && e.cross >= replay.minutes * 60;
   }
   return places.sort((a, b) => b.laps - a.laps || (a.laps > 0 ? a.cross - b.cross : a.index - b.index));
 }

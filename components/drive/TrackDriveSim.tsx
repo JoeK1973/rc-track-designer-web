@@ -102,6 +102,7 @@ import { lapLog, spokenLap } from "@/lib/lapLog";
 import { RecordKeeper } from "@/lib/lapRecords";
 import LapTimes from "./LapTimes";
 import { Announcer, type Announcement } from "@/lib/online/announcer";
+import { END_WINDOW, endNote, finishesRace, racePlace } from "@/lib/raceEnd";
 import { boardRows, type BoardState } from "@/lib/online/raceBoard";
 
 export type TrackDriveSimProps = {
@@ -476,7 +477,7 @@ function createVrMenu() {
 /** Timed practice is run like a heat, and a race against the computer like a final: held on the line for the last 30 seconds. */
 const PRACTICE_HOLD_MS = 30000;
 
-/** A race against the computer, when you've finished it. */
+/** A race against the computer, when it's over. */
 type RaceResult = {
   rows: Array<{ car: number; name: string; you: boolean; finished: boolean; laps: number; time: number; best: number | null }>;
   best: number | null;
@@ -1093,9 +1094,12 @@ export default function TrackDriveSim({
       go: false,
       goAt: 0,
       ahead: [] as boolean[], // who starts past the line (us last)
-      finished: false,
+      finished: false, // you've finished (it goes on until the last car has)
+      over: false,
+      endedAt: 0,
+      flag: -1, // the winner's time (below 0: nobody's finished)
       cross: -1,
-      best: null as number | null, // your best lap in it, once it's over
+      best: null as number | null, // your best lap in it, once you have
       lapTimes: [] as number[],
       order: [] as number[], // the finishing order
     };
@@ -1166,7 +1170,7 @@ export default function TrackDriveSim({
         if (performance.now() >= race.releaseAt) marshal();
         return;
       }
-      if (versus.active && !versus.finished) {
+      if (versus.active && !versus.over) {
         marshal();
         return;
       }
@@ -1361,7 +1365,7 @@ export default function TrackDriveSim({
         label: "Car speed",
         value: () => SPEED_CLASSES[settingsRef.current.speedClass].label,
         change: (dir) => {
-          if (versus.active && !versus.finished) return;
+          if (versus.active && !versus.over) return;
           const next = cycle(Object.keys(SPEED_CLASSES) as SpeedClass[], settingsRef.current.speedClass, dir);
           settingsRef.current.speedClass = next;
           setSpeedClass(next);
@@ -1979,7 +1983,7 @@ export default function TrackDriveSim({
             : "Online practice"
           : practice.active && !practice.finished
             ? `Timed practice · ${practice.minutes} min`
-            : versus.active && !versus.finished
+            : versus.active && !versus.over
               ? `Race · ${computerRace!.laps} laps`
               : "Open practice";
       lapLog.begin(what, trackName ?? "");
@@ -2013,15 +2017,16 @@ export default function TrackDriveSim({
             if (ghostRuns()) ghost.endLap(time, whole);
             if (whole) recordsRef.current?.lap(lapClass, time, setupNameRef.current);
             // (not the slowing-down laps after a race)
-            if (!(race.active && race.finished)) lapLog.add(time, lapValid, SPEED_CLASSES[settingsRef.current.speedClass].label);
+            if (!(race.active && race.finished) && !(versus.active && versus.finished && !versus.over)) lapLog.add(time, lapValid, SPEED_CLASSES[settingsRef.current.speedClass].label);
             if (lapValid) {
-              if (!versus.finished) laps += 1; // (a race's count stands when it's over)
+              const home = versus.active && (versus.finished || versus.over);
+              if (!home) laps += 1; // (a race's count stands when it's over)
               lastLap = time;
               const isBest = bestLap === null || time < bestLap;
               if (isBest) bestLap = time;
               soloCross = (performance.now() - (practice.active ? practice.startAt : openedAt)) / 1000;
               const own = recording.cars.findIndex((c) => c.you);
-              if (own >= 0) recorder.lap(recordClock(), own, laps, race.active ? raceClock() : versus.active ? simTime - versus.goAt : soloCross, time, bestLap!);
+              if (own >= 0 && !home) recorder.lap(recordClock(), own, laps, race.active ? raceClock() : versus.active ? simTime - versus.goAt : soloCross, time, bestLap!);
               if (practice.active && practice.go && !practice.finished && !race.active) {
                 practice.lapTimes.push(time);
                 const elapsed = (performance.now() - practice.startAt) / 1000;
@@ -2030,19 +2035,22 @@ export default function TrackDriveSim({
                   setPracticeResult({ laps, total: elapsed, best: bestLap, lapTimes: [...practice.lapTimes] });
                   beginLaps();
                 }
-              } else if (versus.active && !versus.finished) {
+              } else if (versus.active && !home) {
                 versus.lapTimes.push(time);
                 versus.cross = simTime - versus.goAt;
-                if (laps >= computerRace!.laps) finishVersus();
+                if (finishesRace(laps, versus.cross, computerRace!.laps, versus.flag)) {
+                  versus.finished = true;
+                  versus.best = bestLap;
+                  if (versus.flag < 0) versus.flag = versus.cross;
+                }
               } else if (race.active && !race.finished) {
                 race.lastCross = raceClock();
                 if (race.minutes > 0 ? race.lastCross >= race.minutes * 60 : laps >= race.laps) {
                   race.finished = true;
-                  if (race.minutes > 0) onlineRef.current?.finish(race.lastCross, laps);
-                  else onlineRef.current?.finish(race.lastCross);
+                  onlineRef.current?.finish(race.lastCross, laps);
                 }
               }
-              if (!race.active && (!versus.active || versus.finished)) sayLap(time, isBest);
+              if (!race.active && (!versus.active || versus.over)) sayLap(time, isBest);
               if (!race.active) onlineRef.current?.practiceLap(time);
             }
             startLap();
@@ -2145,7 +2153,8 @@ export default function TrackDriveSim({
             d.best = Math.min(d.best ?? Infinity, time);
             d.lapStart = simTime;
             d.cross = simTime - versus.goAt;
-            d.finished = d.laps >= computerRace!.laps;
+            d.finished = finishesRace(d.laps, d.cross, computerRace!.laps, versus.flag);
+            if (d.finished && versus.flag < 0) versus.flag = d.cross;
             recorder.lap(simTime, i + 1, d.laps, d.cross, time, d.best);
           }
         }
@@ -2211,9 +2220,9 @@ export default function TrackDriveSim({
     };
     /** You and the computer's cars, in race order. */
     const versusCars = () => {
-      const you = { id: "1", car: 1, name: "You", you: true, laps, cross: versus.cross, best: versus.finished ? versus.best : bestLap, finished: versus.finished };
+      const you = { id: "1", car: 1, name: "You", you: true, laps, cross: versus.cross, best: versus.finished || versus.over ? versus.best : bestLap, finished: versus.finished };
       const cars = [
-        { ...you, at: versus.finished ? 1e6 - versus.cross : progress(car, laps, lapStart !== null) },
+        { ...you, at: racePlace(laps, versus.cross, versus.finished || versus.over, progress(car, laps, lapStart !== null)) },
         ...opponents.map((d, i) => ({
           id: String(i + 2),
           car: i + 2,
@@ -2223,24 +2232,33 @@ export default function TrackDriveSim({
           cross: d.cross,
           best: d.best,
           finished: d.finished,
-          at: d.finished ? 1e6 - d.cross : progress(d.car, d.laps, d.lapStart !== null, d.index),
+          at: racePlace(d.laps, d.cross, d.finished, progress(d.car, d.laps, d.lapStart !== null, d.index)),
         })),
       ];
       return cars.sort((a, b) => b.at - a.at);
     };
+    /** Cars still to finish, and the seconds they have. */
+    const stillRacing = () => opponents.filter((d) => !d.finished).length + (versus.finished ? 0 : 1);
+    const versusLeft = () => versus.flag + END_WINDOW - (simTime - versus.goAt);
+    /** It's over when the last car has finished, or its time is up. */
+    const checkVersus = () => {
+      if (versus.go && !versus.over && versus.flag >= 0 && (stillRacing() === 0 || versusLeft() <= 0)) finishVersus();
+    };
     const finishVersus = () => {
-      versus.finished = true;
-      versus.best = bestLap;
+      if (!versus.finished) versus.best = bestLap;
+      versus.endedAt = simTime - versus.goAt;
       const rows = versusCars().map((c) => ({ ...c, time: c.finished ? c.cross : 0 }));
+      versus.over = true;
       versus.order = rows.filter((r) => r.laps > 0).map((r) => r.car);
       setRacingComputer(false);
-      setRaceResult({ rows, best: bestLap, lapTimes: [...versus.lapTimes] });
+      setRaceResult({ rows, best: versus.best, lapTimes: [...versus.lapTimes] });
       lapLog.finish(rows.map((r) => ({ name: r.name, laps: r.laps, time: r.time, best: r.best ?? 0, you: r.you })));
       beginLaps();
     };
     const endVersus = () => {
       versus.active = false;
       versus.finished = false;
+      versus.over = false;
       opponents = [];
       for (const { model, tag } of computerCars.splice(0)) {
         scene.remove(model.root);
@@ -2444,6 +2462,8 @@ export default function TrackDriveSim({
         go: false,
         ahead: spots.poses.map((_, slot) => spots.ahead(slot)),
         finished: false,
+        over: false,
+        flag: -1,
         cross: -1,
         lapTimes: [],
         order: [],
@@ -2506,8 +2526,9 @@ export default function TrackDriveSim({
           out.time = clockText((versus.countTo - at) / 1000);
           out.note = at < versus.countTo ? "to the start" : "Stand by";
         } else {
-          out.time = elapsedText(versus.finished ? versus.cross : simTime - versus.goAt);
-          if (versus.finished) out.note = "Finished";
+          out.time = elapsedText(versus.over ? versus.endedAt : simTime - versus.goAt);
+          if (versus.over) out.note = "Finished";
+          else if (versus.flag >= 0) out.note = endNote(versus.finished, stillRacing(), versusLeft());
         }
         out.places = versusCars();
         return out;
@@ -2532,7 +2553,9 @@ export default function TrackDriveSim({
         } else {
           const clock = race.watching ? (at - race.startAt) / 1000 : Math.max(0, raceClock());
           out.time = elapsedText(clock);
-          if (race.finished && !race.watching) out.note = "Finished";
+          const left = online.endLeft();
+          if (left >= 0) out.note = race.watching ? `${online.stillRacing()} to come · ${clockText(left)}` : endNote(race.finished, online.stillRacing(), left);
+          else if (race.finished && !race.watching) out.note = "Finished";
           else if (race.rolling && !race.watching && at < race.releaseAt) out.note = "Wait to be called";
           else if (race.minutes > 0) out.note = leftText(race.minutes * 60 - clock);
         }
@@ -2593,8 +2616,8 @@ export default function TrackDriveSim({
           minutes: 0,
           order: [],
           standings: [],
-          finished: opponents.flatMap((d, i) => (d.finished ? [i + 2] : [])),
-          over: versus.finished ? { id, order: versus.order } : null,
+          finished: [...(versus.finished ? [1] : []), ...opponents.flatMap((d, i) => (d.finished ? [i + 2] : []))],
+          over: versus.over ? { id, order: versus.order } : null,
         };
       } else if (practice.active) {
         const since = (at - practice.startAt) / 1000;
@@ -2630,9 +2653,8 @@ export default function TrackDriveSim({
       for (const r of onlineRef.current!.getSnapshot().standings) {
         const i = recording.cars.findIndex((c) => c.id === r.id);
         if (i < 0 || recording.cars[i].you) continue;
-        const done = r.finished && r.time !== null && recording.over > 0;
-        const laps = done ? recording.over : r.laps;
-        const cross = done ? r.time! : r.cross;
+        const { laps } = r;
+        const cross = r.finished && r.time !== null && recording.over > 0 ? r.time : r.cross;
         if (laps <= recording.laps[i]) continue;
         const time = laps === recording.laps[i] + 1 && recording.laps[i] > 0 ? cross - recording.cross[i] : -1;
         recording.laps[i] = laps;
@@ -2647,7 +2669,7 @@ export default function TrackDriveSim({
         ? race.active
           ? `race ${race.startAt}`
           : ""
-        : versus.active && !versus.finished
+        : versus.active && !versus.over
           ? `versus ${versus.no}`
           : practice.active && !practice.finished
             ? `timed ${practiceNo}`
@@ -2667,7 +2689,7 @@ export default function TrackDriveSim({
               const p = room!.players.find((one) => one.id === id);
               return p ? [{ id, car: online.carNumber(id), name: p.name, livery: p.livery, you: id === online.selfId }] : [];
             })
-          : versus.active && !versus.finished
+          : versus.active && !versus.over
             ? [me, ...opponents.map((d, i) => ({ id: String(i + 2), car: i + 2, name: d.name, livery: d.livery, you: false }))]
             : [me];
         recording.laps = recording.cars.map(() => 0);
@@ -2889,7 +2911,7 @@ export default function TrackDriveSim({
       if (versus.active) {
         const cars = versusCars();
         return {
-          timer: versus.finished ? versus.cross : versus.go ? simTime - versus.goAt : Math.max(0, Math.ceil((versus.countTo - at) / 1000)),
+          timer: versus.over ? versus.endedAt : versus.go ? simTime - versus.goAt : Math.max(0, Math.ceil((versus.countTo - at) / 1000)),
           number: 0,
           round: 0,
           laps: Math.max(...cars.map((c) => c.laps)),
@@ -3034,11 +3056,16 @@ export default function TrackDriveSim({
         }
       }
       const runFrom = race.rolling ? race.ownStart : race.startAt;
+      // The winner's home: the race ends at our next crossing (or did, before word of it came).
+      if (race.active && online && race.minutes === 0 && !race.finished && online.flagAt >= 0 && race.lastCross > online.flagAt) {
+        race.finished = true;
+        online.finish(race.lastCross, laps);
+      }
       if (race.active && race.minutes > 0 && !race.timeUp && runFrom >= 0 && wallNow - runFrom >= race.minutes * 60000) {
         race.timeUp = true;
       }
       voice.setVolume(settingsRef.current.volume);
-      if ((!paused || versus.finished) && !player.rec) announce(wallNow);
+      if ((!paused || versus.over) && !player.rec) announce(wallNow);
       const watching = (race.active && race.watching) || sidelined;
       if (watching && online) {
         // Our (hidden, parked) car sits on the leader, so the cameras follow them.
@@ -3075,7 +3102,10 @@ export default function TrackDriveSim({
         stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current, track.bumps);
         if (updateTipped(car, PHYSICS_DT)) marshal();
         for (const other of remoteStates) collideCars(car, other, false);
-        if (versus.active && versus.go) stepOpponents(accumulator < 2 * PHYSICS_DT);
+        if (versus.active && versus.go) {
+          stepOpponents(accumulator < 2 * PHYSICS_DT);
+          checkVersus();
+        }
         simTime += PHYSICS_DT;
         updateLaps();
         if (lapStart !== null) {
@@ -3190,7 +3220,7 @@ export default function TrackDriveSim({
               ? (() => {
                   if (!versus.go) return wallNow < versus.countTo ? `Race starts in ${clockText((versus.countTo - wallNow) / 1000)}` : "Race · stand by";
                   const position = versusCars().findIndex((c) => c.you) + 1;
-                  return `${versus.finished ? "Finished " : ""}P${position} of ${opponents.length + 1}${versus.finished ? "" : `   Lap ${laps + 1}/${computerRace!.laps}`}`;
+                  return `${versus.finished ? "Finished " : ""}P${position} of ${opponents.length + 1}${versus.finished ? "" : versus.flag >= 0 ? "   Finish this lap" : `   Lap ${laps + 1}/${computerRace!.laps}`}`;
                 })()
               : race.active && online
               ? (() => {
@@ -3205,6 +3235,8 @@ export default function TrackDriveSim({
                   }
                   return race.finished
                     ? `Finished P${position} of ${standings.length}`
+                    : online.flagAt >= 0
+                    ? `P${position} of ${standings.length}   Finish this lap`
                     : `P${position} of ${standings.length}   Lap ${Math.min(laps + 1, race.laps)}/${race.laps}`;
                 })()
               : online && online.nextDue() && online.nextLeft() !== null
@@ -3572,7 +3604,7 @@ export default function TrackDriveSim({
             <div className={styles.modalHeader}>
               <h2>
                 🏁{" "}
-                {raceResult.rows[0].you ? "You won!" : `You finished P${raceResult.rows.findIndex((r) => r.you) + 1} of ${raceResult.rows.length}`}
+                {raceResult.rows[0].you ? "You won!" : `${raceResult.rows.find((r) => r.you)!.finished ? "You finished" : "Out of time:"} P${raceResult.rows.findIndex((r) => r.you) + 1} of ${raceResult.rows.length}`}
               </h2>
             </div>
             <p className={styles.modalText}>
@@ -3595,7 +3627,7 @@ export default function TrackDriveSim({
                     <td>{i + 1}</td>
                     <td>{r.car}</td>
                     <td>{r.name}</td>
-                    <td>{r.finished ? formatResult({ id: "", laps: r.laps, time: r.time }) : `${r.laps} lap${r.laps === 1 ? "" : "s"} (racing)`}</td>
+                    <td>{r.finished ? formatResult({ id: "", laps: r.laps, time: r.time }) : `${r.laps} lap${r.laps === 1 ? "" : "s"}, not finished`}</td>
                     <td>{formatTime(r.best)}</td>
                   </tr>
                 ))}

@@ -185,9 +185,7 @@ export default function OnlinePanel({
                       <span>
                         {snapshot.minutes > 0
                           ? formatResult({ id: row.id, laps: row.laps, time: row.time ?? 0 })
-                          : row.finished
-                            ? formatRaceTime(row.time)
-                            : `DNF (${row.laps} laps)`}
+                          : `${row.laps} lap${row.laps === 1 ? "" : "s"}${row.finished ? `  ${formatRaceTime(row.time)}` : ", not finished"}`}
                       </span>
                     </li>
                   ))}
