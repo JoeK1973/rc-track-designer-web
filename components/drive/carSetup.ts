@@ -45,15 +45,13 @@ export type AxleSettings = {
   antiGeometry: number;
 };
 
-/** The cars that each have their own setup: the 4WD touring car and the front-wheel drive frontie. */
-export type CarKind = "tc" | "fwd";
-export const CAR_KINDS: CarKind[] = ["tc", "fwd"];
-export const CAR_NAMES: Record<CarKind, string> = { tc: "Touring car", fwd: "Frontie" };
+/** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie" };
 
 export type CarSetup = {
   name: string;
-  /** Which car it's for. Setups saved before each car had its own don't say. */
-  car?: CarKind;
+  /** Which class it's for. Setups saved before each class had its own don't say. */
+  car?: SpeedClass;
   front: AxleSettings;
   rear: AxleSettings;
   caster: number;
@@ -589,7 +587,8 @@ export const HANDLING_HELP: Array<{ problem: string; fixes: string[] }> = [
 /* Storage                                                             */
 /* ------------------------------------------------------------------ */
 
-const CURRENT_KEYS: Record<CarKind, string> = { tc: "rc-sim-setup-current", fwd: "rc-sim-setup-current-frontie" };
+/** Each class's; before that there was one for all, under the plain key. */
+const CURRENT_KEY = "rc-sim-setup-current";
 const SAVED_KEY = "rc-sim-setups-saved";
 
 /** Fills in anything missing (e.g. from an older saved setup) with defaults. */
@@ -602,46 +601,53 @@ export function normaliseSetup(value: unknown): CarSetup {
   return merged as CarSetup;
 }
 
-/** A setup as that car can have it (keep the same as the game's car_setup.gd). */
-export function forCar(value: unknown, car: CarKind): CarSetup {
-  const s: CarSetup = { ...normaliseSetup(value), car };
-  if (car === "fwd") {
+/** A setup as that class can have it (keep the same as the game's car_setup.gd). */
+export function forClass(value: unknown, cls: SpeedClass): CarSetup {
+  const s: CarSetup = { ...normaliseSetup(value), car: cls };
+  if (cls === "frontie") {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
   return s;
 }
 
-/** Whether a saved setup can be for that car (older ones, that don't say, can be for either). */
-export const suits = (saved: CarSetup, car: CarKind) => (saved.car ?? car) === car;
+/**
+ * Whether a saved setup can be for that class. Those from before each class had
+ * its own don't say, so they can be for any (with a spool, not the frontie).
+ */
+export const suits = (saved: CarSetup, cls: SpeedClass) =>
+  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : cls !== "frontie" || saved.frontAxle !== "spool";
 
 /**
- * The name a car's setup is saved under: with the car's added if that name is
- * the other car's (or may be), so neither replaces the other's. Accounts and
- * older versions tell setups apart by name.
+ * The name a class's setup is saved under: with the class added if that name is
+ * another class's, so none replaces another's. Accounts and older versions tell
+ * setups apart by name.
  */
-export function nameFor(list: CarSetup[], wanted: string, car: CarKind) {
-  const taken = list.some((s) => s.name === wanted && (s.car ?? "tc") !== car);
-  return taken ? `${wanted.slice(0, 45).trim()} (${CAR_NAMES[car]})` : wanted;
+export function nameFor(list: CarSetup[], wanted: string, cls: SpeedClass) {
+  const wide = `${wanted.slice(0, 45).trim()} (${SETUP_CLASSES[cls]})`;
+  let name = wanted;
+  for (let n = 1; list.some((s) => s.name === name && !suits(s, cls)); n += 1) name = n === 1 ? wide : `${wide} ${n}`;
+  return name;
 }
 
-export type CarSetups = Record<CarKind, CarSetup>;
+export type CarSetups = Record<SpeedClass, CarSetup>;
 
 export function loadCurrentSetups(): CarSetups {
-  const load = (car: CarKind) => {
+  const load = (cls: SpeedClass) => {
     try {
-      const raw = typeof window === "undefined" ? null : window.localStorage.getItem(CURRENT_KEYS[car]);
-      return forCar(raw ? JSON.parse(raw) : null, car);
+      const store = window.localStorage;
+      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (cls === "frontie" ? null : store.getItem(CURRENT_KEY));
+      return forClass(raw ? JSON.parse(raw) : null, cls);
     } catch {
-      return forCar(null, car);
+      return forClass(null, cls);
     }
   };
-  return { tc: load("tc"), fwd: load("fwd") };
+  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
   try {
-    window.localStorage.setItem(CURRENT_KEYS[setup.car ?? "tc"], JSON.stringify(setup));
+    window.localStorage.setItem(`${CURRENT_KEY}-${setup.car ?? "club"}`, JSON.stringify(setup));
   } catch {
     /* storage unavailable */
   }
@@ -801,11 +807,6 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
   return { ...derive(setup, false), fwd: derive(setup, true) };
 }
 
-/** Each car with its own setup. */
-export function deriveSetups(setups: CarSetups): DerivedSetup {
-  return { ...derive(setups.tc, false), fwd: derive(setups.fwd, true) };
-}
-
 function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
   const s = setup;
   const d = DEFAULT_SETUP;
@@ -961,3 +962,5 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
 }
 
 export const DEFAULT_DERIVED = deriveSetup(DEFAULT_SETUP);
+
+import type { SpeedClass } from "./carPhysics";

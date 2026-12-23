@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import styles from "./TrackDriveSim.module.css";
 import {
@@ -49,7 +49,7 @@ import {
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
-import { deriveSetups, loadCurrentSetups, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
+import { deriveSetup, loadCurrentSetups, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -648,10 +648,12 @@ function SimOnTrack({
   /** Frames rendered while in VR, so we can tell if the headset is receiving the sim. */
   const xrFramesRef = useRef(0);
   const vrDiagnosticsRef = useRef({ contextLost: false });
-  // Each car's own setup, and the one in use.
+  // Each class's own setup, and the one in use.
   const [carSetups, setCarSetups] = useState<CarSetups>(() => loadCurrentSetups());
-  const carSetup = carSetups[isFwd(speedClass) ? "fwd" : "tc"];
-  const derivedRef = useRef(deriveSetups(carSetups));
+  const carSetup = carSetups[speedClass] ?? carSetups.club;
+  const derivedNow = useMemo(() => deriveSetup(carSetup), [carSetup]);
+  const derivedRef = useRef(derivedNow);
+  derivedRef.current = derivedNow;
   const setupNameRef = useRef("");
   setupNameRef.current = carSetup.name;
   const toastRef = useRef<(message: string) => void>(() => undefined);
@@ -903,9 +905,7 @@ function SimOnTrack({
   }, [joinRoom, user, online]);
 
   const updateSetup = (next: CarSetup) => {
-    const both = { ...carSetups, [next.car ?? "tc"]: next };
-    setCarSetups(both);
-    derivedRef.current = deriveSetups(both);
+    setCarSetups((all) => ({ ...all, [next.car ?? speedClass]: next }));
     saveCurrentSetup(next);
   };
 
@@ -3795,7 +3795,7 @@ function SimOnTrack({
       )}
 
       {setupOpen && (
-        <SetupSheet setups={carSetups} car={isFwd(speedClass) ? "fwd" : "tc"} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
+        <SetupSheet key={speedClass} setup={carSetup} speedClass={speedClass} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
       )}
 
       {lapTimesOpen && <LapTimes onClose={() => setLapTimesOpen(false)} />}

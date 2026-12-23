@@ -17,7 +17,7 @@ import { normaliseRoomCode } from "@/lib/online/room";
 import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
 import type { SpeedClass } from "@/components/drive/carPhysics";
 import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
-import { loadCurrentSetups, saveCurrentSetup, type CarSetups } from "@/components/drive/carSetup";
+import { SETUP_CLASSES, loadCurrentSetups, saveCurrentSetup, type CarSetups } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
 import SetupSheet from "@/components/drive/SetupSheet";
 import Replays from "./Replays";
@@ -227,6 +227,8 @@ function Options({ onBack }: { onBack: () => void }) {
   const [prefs, setPrefs] = useState(() => loadSimPrefs());
   const [livery, setLivery] = useState(() => (typeof window === "undefined" ? "blaze" : window.localStorage.getItem(LIVERY_KEY) ?? "blaze"));
   const [setups, setSetups] = useState<CarSetups | null>(null);
+  // The setup sheet is for the class last picked to drive.
+  const setupClass = prefs.speedClass && prefs.speedClass in SETUP_CLASSES ? (prefs.speedClass as SpeedClass) : "club";
   const [bindings, setBindings] = useState<BindingMap | null>(null);
   const [waiting, setWaiting] = useState<{ action: KeyAction; slot: number } | null>(null);
   const [keyNote, setKeyNote] = useState("");
@@ -465,7 +467,7 @@ function Options({ onBack }: { onBack: () => void }) {
       <p className={styles.section}>Car setup and controllers</p>
       <div className={styles.row}>
         <button type="button" className={styles.button} onClick={() => setSetups(loadCurrentSetups())}>
-          🔧 Setup sheet…
+          🔧 Setup sheet ({SETUP_CLASSES[setupClass]})…
         </button>
         <button type="button" className={styles.button} onClick={() => setBindings(loadBindings())}>
           🎮 Controllers…
@@ -473,13 +475,14 @@ function Options({ onBack }: { onBack: () => void }) {
       </div>
       <p className={styles.hint}>
         Gamepads work without setup (Start pauses); RC transmitter dongles, wheels and joysticks need a one-off setup in Controllers.
+        Each class has its own car setup: the sheet is for the one you last drove.
       </p>
       {setups && (
         <SetupSheet
-          setups={setups}
-          car="tc"
+          setup={setups[setupClass]}
+          speedClass={setupClass}
           onChange={(next) => {
-            setSetups({ ...setups, [next.car ?? "tc"]: next });
+            setSetups({ ...setups, [setupClass]: next });
             saveCurrentSetup(next);
           }}
           onClose={() => setSetups(null)}
