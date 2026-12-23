@@ -347,6 +347,18 @@
   align-items: center;
 }
 
+.sheetCars {
+  display: flex;
+  gap: 4px;
+}
+
+.sheetCarOn,
+.sheetCarOn:hover {
+  color: #14100a;
+  background: #f28019;
+  border-color: #f28019;
+}
+
 .sheetName {
   display: flex;
   align-items: center;

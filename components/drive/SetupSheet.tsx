@@ -6,19 +6,28 @@ import { auth } from "@/lib/firebase";
 import { deleteSetup, saveSetup, syncSetups } from "@/lib/setupSync";
 import styles from "./TrackDriveSim.module.css";
 import {
+  CAR_KINDS,
+  CAR_NAMES,
   DEFAULT_SETUP,
   HANDLING_HELP,
   SETUP_SECTIONS,
   cloneSetup,
+  forCar,
   loadSavedSetups,
-  normaliseSetup,
+  nameFor,
+  suits,
   type AxleSettings,
+  type CarKind,
   type CarSetup,
+  type CarSetups,
   type FieldDef,
 } from "./carSetup";
 
 type Props = {
-  setup: CarSetup;
+  /** Each car's own setup, and the car to show first. */
+  setups: CarSetups;
+  car: CarKind;
+  /** A changed setup (its `car` says whose). */
   onChange: (setup: CarSetup) => void;
   onClose: () => void;
 };
@@ -59,8 +68,17 @@ function effectText(field: FieldDef, axle: Axle | null, direction: "up" | "down"
   return direction === "up" ? field.help.up : field.help.down;
 }
 
-export default function SetupSheet({ setup, onChange, onClose }: Props) {
-  const [saved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
+/** Advice for that car: none about the rear diff or spool a frontie hasn't got. */
+const fixesFor = (fixes: string[], car: CarKind) =>
+  car === "tc" ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
+
+export default function SetupSheet({ setups, car: first, onChange: changed, onClose }: Props) {
+  const [car, setCar] = useState<CarKind>(first);
+  const setup = setups[car];
+  const onChange = (next: CarSetup) => changed(forCar(next, car));
+  const has = (field: FieldDef) => car === "tc" || !field.fourWheel;
+  const [everySaved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
+  const saved = everySaved.filter((item) => suits(item, car));
   const [selection, setSelection] = useState<Selection | null>(null);
   const [lastChange, setLastChange] = useState<LastChange | null>(null);
   const [showHelp, setShowHelp] = useState(false);
@@ -126,8 +144,9 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
   };
 
   const saveCurrent = () => {
-    const name = setup.name.trim() || "My setup";
+    const name = nameFor(everySaved, setup.name.trim() || "My setup", car);
     const entry = { ...cloneSetup(setup), name };
+    if (name !== setup.name) onChange(entry);
     flash(`Saved "${name}"`);
     stored(saveSetup(uid, entry), `Saved "${name}" in this browser only: couldn't reach your account`);
   };
@@ -158,7 +177,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
 
   const importFile = async (file: File) => {
     try {
-      const parsed = normaliseSetup(JSON.parse(await file.text()));
+      const parsed = forCar(JSON.parse(await file.text()), car);
       onChange(parsed);
       setLastChange(null);
       flash(`Imported "${parsed.name}"`);
@@ -169,13 +188,13 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
 
   const renderInput = (field: FieldDef, axle: Axle | null) => {
     const value = readValue(setup, field, axle);
-    const changed = value !== readValue(DEFAULT_SETUP, field, axle);
+    const differs = value !== readValue(DEFAULT_SETUP, field, axle);
     const label = `${field.label}${axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
     if (field.options) {
       return (
         <select
-          className={`${styles.sheetInput} ${changed ? styles.sheetChanged : ""}`}
+          className={`${styles.sheetInput} ${differs ? styles.sheetChanged : ""}`}
           value={String(value)}
           aria-label={label}
           onFocus={focus}
@@ -199,7 +218,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
         </button>
         <input
           type="number"
-          className={`${styles.sheetInput} ${changed ? styles.sheetChanged : ""}`}
+          className={`${styles.sheetInput} ${differs ? styles.sheetChanged : ""}`}
           value={Number(value)}
           min={field.min}
           max={field.max}
@@ -233,6 +252,24 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
         </div>
 
         <div className={styles.sheetToolbar}>
+          <div className={styles.sheetCars} role="group" aria-label="Car">
+            {CAR_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={kind === car}
+                className={`${styles.button} ${kind === car ? styles.sheetCarOn : ""}`}
+                onClick={() => {
+                  if (kind === car) return;
+                  setCar(kind);
+                  setSelection(null);
+                  setLastChange(null);
+                }}
+              >
+                {CAR_NAMES[kind]}
+              </button>
+            ))}
+          </div>
           <label className={styles.sheetName}>
             Name
             <input
@@ -307,7 +344,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
               <div key={item.problem}>
                 <strong>{item.problem}</strong>
                 <ol>
-                  {item.fixes.map((fix) => (
+                  {fixesFor(item.fixes, car).map((fix) => (
                     <li key={fix}>{fix}</li>
                   ))}
                 </ol>
@@ -328,7 +365,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
                     <span>Rear</span>
                   </div>
                 )}
-                {section.fields.map((field) => (
+                {section.fields.filter(has).map((field) => (
                   <div
                     key={field.key}
                     className={`${styles.sheetRow} ${info?.field.key === field.key ? styles.sheetRowActive : ""}`}
@@ -395,7 +432,7 @@ export default function SetupSheet({ setup, onChange, onClose }: Props) {
                     </p>
                   </>
                 )}
-                {info.field.help.note && <p className={styles.sheetNote}>{info.field.help.note}</p>}
+                {info.field.help.note && !(car === "fwd" && info.field.key === "frontDiffOil") && <p className={styles.sheetNote}>{info.field.help.note}</p>}
               </div>
             ) : (
               <p className={styles.sheetNote}>

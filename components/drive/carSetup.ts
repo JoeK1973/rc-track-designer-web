@@ -45,8 +45,15 @@ export type AxleSettings = {
   antiGeometry: number;
 };
 
+/** The cars that each have their own setup: the 4WD touring car and the front-wheel drive frontie. */
+export type CarKind = "tc" | "fwd";
+export const CAR_KINDS: CarKind[] = ["tc", "fwd"];
+export const CAR_NAMES: Record<CarKind, string> = { tc: "Touring car", fwd: "Frontie" };
+
 export type CarSetup = {
   name: string;
+  /** Which car it's for. Setups saved before each car had its own don't say. */
+  car?: CarKind;
   front: AxleSettings;
   rear: AxleSettings;
   caster: number;
@@ -131,6 +138,8 @@ export type FieldDef = {
   label: string;
   unit?: string;
   axle: boolean;
+  /** Only on the 4WD car: the frontie has no rear diff, and its rules don't allow a spool. */
+  fourWheel?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -373,6 +382,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         key: "frontAxle",
         label: "Front axle",
         axle: false,
+        fourWheel: true,
         options: [
           { value: "gearDiff", label: "Gear diff" },
           { value: "spool", label: "Solid axle (spool)" },
@@ -402,6 +412,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         label: "Rear diff oil",
         unit: "cSt",
         axle: false,
+        fourWheel: true,
         options: [500, 1000, 1500, 2000, 3000, 5000, 7000, 10000, 20000].map((v) => ({
           value: v,
           label: v.toLocaleString("en-GB"),
@@ -578,7 +589,7 @@ export const HANDLING_HELP: Array<{ problem: string; fixes: string[] }> = [
 /* Storage                                                             */
 /* ------------------------------------------------------------------ */
 
-const CURRENT_KEY = "rc-sim-setup-current";
+const CURRENT_KEYS: Record<CarKind, string> = { tc: "rc-sim-setup-current", fwd: "rc-sim-setup-current-frontie" };
 const SAVED_KEY = "rc-sim-setups-saved";
 
 /** Fills in anything missing (e.g. from an older saved setup) with defaults. */
@@ -591,19 +602,46 @@ export function normaliseSetup(value: unknown): CarSetup {
   return merged as CarSetup;
 }
 
-export function loadCurrentSetup(): CarSetup {
-  if (typeof window === "undefined") return cloneSetup(DEFAULT_SETUP);
-  try {
-    const raw = window.localStorage.getItem(CURRENT_KEY);
-    return raw ? normaliseSetup(JSON.parse(raw)) : cloneSetup(DEFAULT_SETUP);
-  } catch {
-    return cloneSetup(DEFAULT_SETUP);
+/** A setup as that car can have it (keep the same as the game's car_setup.gd). */
+export function forCar(value: unknown, car: CarKind): CarSetup {
+  const s: CarSetup = { ...normaliseSetup(value), car };
+  if (car === "fwd") {
+    s.frontAxle = "gearDiff";
+    s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
+  return s;
+}
+
+/** Whether a saved setup can be for that car (older ones, that don't say, can be for either). */
+export const suits = (saved: CarSetup, car: CarKind) => (saved.car ?? car) === car;
+
+/**
+ * The name a car's setup is saved under: with the car's added if that name is
+ * the other car's (or may be), so neither replaces the other's. Accounts and
+ * older versions tell setups apart by name.
+ */
+export function nameFor(list: CarSetup[], wanted: string, car: CarKind) {
+  const taken = list.some((s) => s.name === wanted && (s.car ?? "tc") !== car);
+  return taken ? `${wanted.slice(0, 45).trim()} (${CAR_NAMES[car]})` : wanted;
+}
+
+export type CarSetups = Record<CarKind, CarSetup>;
+
+export function loadCurrentSetups(): CarSetups {
+  const load = (car: CarKind) => {
+    try {
+      const raw = typeof window === "undefined" ? null : window.localStorage.getItem(CURRENT_KEYS[car]);
+      return forCar(raw ? JSON.parse(raw) : null, car);
+    } catch {
+      return forCar(null, car);
+    }
+  };
+  return { tc: load("tc"), fwd: load("fwd") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
   try {
-    window.localStorage.setItem(CURRENT_KEY, JSON.stringify(setup));
+    window.localStorage.setItem(CURRENT_KEYS[setup.car ?? "tc"], JSON.stringify(setup));
   } catch {
     /* storage unavailable */
   }
@@ -763,6 +801,11 @@ export function deriveSetup(setup: CarSetup): DerivedSetup {
   return { ...derive(setup, false), fwd: derive(setup, true) };
 }
 
+/** Each car with its own setup. */
+export function deriveSetups(setups: CarSetups): DerivedSetup {
+  return { ...derive(setups.tc, false), fwd: derive(setups.fwd, true) };
+}
+
 function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
   const s = setup;
   const d = DEFAULT_SETUP;
@@ -851,9 +894,9 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
   response -= 0.02 * dAntiSquat;
 
   // Diffs.
-  const frontLock = s.frontAxle === "spool" ? 1 : diffLock(s.frontDiffOil);
+  const frontLock = s.frontAxle === "spool" && !fwd ? 1 : diffLock(s.frontDiffOil);
   const defaultFrontLock = d.frontAxle === "spool" ? 1 : diffLock(d.frontDiffOil);
-  const rearLock = diffLock(s.rearDiffOil);
+  const rearLock = diffLock(fwd ? d.rearDiffOil : s.rearDiffOil); // (the frontie hasn't got one)
   const dLockF = frontLock - defaultFrontLock;
   const dLockR = rearLock - diffLock(d.rearDiffOil);
   fOn.push(0.1 * dLockF);

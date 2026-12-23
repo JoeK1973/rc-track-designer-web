@@ -5,7 +5,7 @@
 // mistakes. The Godot game's scripts/ai_driver.gd is the same: change both
 // together (tools/aiRaceCheck.mjs races them without a browser).
 
-import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, createCarState, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
+import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, createCarState, isFwd, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
 import type { DerivedSetup } from "./carSetup";
 import type { Pose } from "./startSpots";
 import type { RacingLine } from "./racingLine";
@@ -269,7 +269,7 @@ export function createOpponents(
   random: () => number = Math.random
 ): AiDriver[] {
   // Most of the motor's no-load speed, as a car really reaches on a straight.
-  const top = SPEED_CLASSES[speedClass].maxSpeed * derived.maxSpeedFactor * 0.92;
+  const top = SPEED_CLASSES[speedClass].maxSpeed * ((isFwd(speedClass) && derived.fwd) || derived).maxSpeedFactor * 0.92;
   const abilities = poses.map((_, i) => (i + random()) / poses.length);
   for (let i = abilities.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
