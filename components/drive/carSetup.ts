@@ -506,10 +506,10 @@ export const SETUP_SECTIONS: SectionDef[] = [
         onlyClass: "mtc",
         options: [
           { value: "21.5T", label: "21.5T" },
-          { value: "17.5T", label: "17.5T (40°)" },
+          { value: "17.5T", label: "17.5T (45°)" },
         ],
         help: {
-          up: "17.5T: a little more power and top speed, with its timing fixed at 40°.",
+          up: "17.5T: a little more power and top speed, with its timing fixed at 45°.",
           down: "21.5T: pulls well from low speed, and you set its timing yourself.",
           note: "Both race in the same class. Suit the final drive ratio to the motor and the track.",
         },
@@ -523,7 +523,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         onlyMotor: "21.5T",
         min: 0,
         max: 60,
-        step: 5,
+        step: 1,
         help: {
           up: "More timing: more revs and top speed, less pull out of slow corners.",
           down: "Less timing: more pull from low speed, lower top speed.",
@@ -657,7 +657,7 @@ export function normaliseSetup(value: unknown): CarSetup {
  */
 const MOTORS: Record<Motor, { revs: number; pull: number; fixed: boolean }> = {
   "21.5T": { revs: 1, pull: 1, fixed: false },
-  "17.5T": { revs: 1.14, pull: 0.95, fixed: true },
+  "17.5T": { revs: 1.14, pull: 0.93, fixed: true },
 };
 
 /** Timing gives revs for pull, and past about 55° costs more than it gives. */

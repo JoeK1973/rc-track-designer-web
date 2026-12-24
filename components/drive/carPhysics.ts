@@ -42,9 +42,9 @@ export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxS
   modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
   // The front-wheel drive "frontie": a 17.5 turn motor on taller gearing (4.1:1).
   frontie: { label: "Frontie (17.5T)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 1.35, drive: 10.5, steer: 1, front: 1, fwd: true, car: "fwd" },
-  // The MTC: a small front-wheel drive car, with a 21.5 turn motor (3.3:1);
+  // The MTC: a small front-wheel drive car, with a 21.5 turn motor (3.1:1);
   // the setup sheet has a 17.5 turn one too (MOTORS in carSetup.ts).
-  mtc: { label: "MTC (21.5T/17.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.42, drive: 9.5, steer: 1, front: 1, fwd: true, car: "mtc" },
+  mtc: { label: "MTC (21.5T/17.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.5, drive: 10, steer: 1, front: 1, fwd: true, car: "mtc" },
 };
 
 /** Which car this class races. */
