@@ -10,7 +10,7 @@ import { CAR, type CarId } from "./carPhysics";
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
 /** Its second shell's: the livery says which shell the car wears (Liveries.body_for in the game). */
 export type ShellTwoLiveryId = "b_splash" | "b_blaze" | "b_venom" | "b_scarlet" | "b_sunburst" | "b_silver";
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId;
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines";
 
 type Livery = {
   label: string;
@@ -56,6 +56,7 @@ export const LIVERIES: Record<LiveryId, Livery> = {
   b_scarlet: mtcOnly("Shell 2: Scarlet", "#d91f26"),
   b_sunburst: mtcOnly("Shell 2: Sunburst", "#ffc412"),
   b_silver: { ...mtcOnly("Shell 2: Silver", "#aeb4bb"), metallic: true },
+  penlines: { ...mtcOnly("Pen lines", "#f3f4f5"), only: "fwd" },
 };
 
 /** A livery as a car can wear it: blue if it's another car's. */

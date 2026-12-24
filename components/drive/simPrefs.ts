@@ -18,6 +18,8 @@ export const LIVERY_CHOICES: Array<[string, string]> = [
   ["scarlet", "Scarlet"],
   ["sunburst", "Sunburst"],
 ];
+/** And the frontie's own. */
+export const FRONTIE_LIVERY_CHOICES: Array<[string, string]> = [["penlines", "Pen lines"]];
 /** And the MTC's own. */
 export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
   ["orange", "Orange"],
