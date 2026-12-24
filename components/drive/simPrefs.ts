@@ -35,6 +35,12 @@ export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
   ["glacier", "Glacier"],
   ["sunset", "Sunset"],
   ["midas", "Midas"],
+  ["b_splash", "Shell 2: Splash"],
+  ["b_blaze", "Shell 2: Blue blaze"],
+  ["b_venom", "Shell 2: Venom green"],
+  ["b_scarlet", "Shell 2: Scarlet"],
+  ["b_sunburst", "Shell 2: Sunburst"],
+  ["b_silver", "Shell 2: Silver"],
 ];
 
 /** Single player: drive as you like, against the clock, or against the computer. */

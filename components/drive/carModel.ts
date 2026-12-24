@@ -8,7 +8,9 @@ import { CAR, type CarId } from "./carPhysics";
 
 /** The MTC's own colours and paint jobs, after the five every car has. */
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId;
+/** Its second shell's: the livery says which shell the car wears (Liveries.body_for in the game). */
+export type ShellTwoLiveryId = "b_splash" | "b_blaze" | "b_venom" | "b_scarlet" | "b_sunburst" | "b_silver";
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId;
 
 type Livery = {
   label: string;
@@ -48,10 +50,19 @@ export const LIVERIES: Record<LiveryId, Livery> = {
   glacier: mtcOnly("Glacier", "#00a79a"),
   sunset: mtcOnly("Sunset", "#ff3f7a"),
   midas: mtcOnly("Midas", "#d39a26"),
+  b_splash: mtcOnly("Shell 2: Splash", "#007f7a"),
+  b_blaze: mtcOnly("Shell 2: Blue blaze", "#1f56d1"),
+  b_venom: mtcOnly("Shell 2: Venom green", "#2bbd3e"),
+  b_scarlet: mtcOnly("Shell 2: Scarlet", "#d91f26"),
+  b_sunburst: mtcOnly("Shell 2: Sunburst", "#ffc412"),
+  b_silver: { ...mtcOnly("Shell 2: Silver", "#aeb4bb"), metallic: true },
 };
 
 /** A livery as a car can wear it: blue if it's another car's. */
 export const liveryFor = (id: LiveryId, car: CarId): LiveryId => (LIVERIES[id] && (LIVERIES[id].only ?? car) === car ? id : "blaze");
+/** A car's body: its own, or the MTC's second shell in a livery painted for that. */
+export type BodyId = CarId | "mtc_b";
+export const bodyFor = (id: LiveryId, car: CarId): BodyId => (car === "mtc" && liveryFor(id, car).startsWith("b_") ? "mtc_b" : car);
 /** The ones a car can wear. */
 export const liveriesFor = (car: CarId) => (Object.keys(LIVERIES) as LiveryId[]).filter((id) => liveryFor(id, car) === id);
 
@@ -735,7 +746,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const setLivery = (id: LiveryId) => {
     currentLivery = id;
     applyTouringLivery();
-    applyShellLivery();
+    if (bodyFor(id, car) === worn) applyShellLivery();
+    else wearShell(); // painted for the MTC's other shell
     const livery = LIVERIES[liveryFor(id, "tc")];
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
@@ -759,17 +771,19 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     /** Its own wheels, one for each place, if the touring car's don't fit it. */
     own: THREE.Object3D[];
   };
-  const SHELLS = { fwd: "frontie", mtc: "mtc" } as const;
-  const shells: Partial<Record<CarId, Shell>> = {};
+  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b" } as const;
+  /** A livery's picture: the second MTC shell is laid out like the frontie, so it shares the frontie's. */
+  const pictureOf = (which: keyof typeof SHELLS, id: LiveryId) => (which !== "mtc_b" ? `${SHELLS[which]}_${id}` : id === "b_splash" ? "mtc_b_splash" : `frontie_${id.slice(2)}`);
+  const shells: Partial<Record<BodyId, Shell>> = {};
   let car: CarId = "tc";
   let otherWheels: Array<{ position: THREE.Vector3; base: number; scale: THREE.Vector3 }> = [];
   let hidden: THREE.Object3D[] = [];
   const applyShellLivery = () => {
-    const which = car;
+    const which = bodyFor(currentLivery, car);
     const shell = shells[which];
     if (which === "tc" || !shell?.material) return;
     const material = shell.material;
-    const id = liveryFor(currentLivery, which);
+    const id = liveryFor(currentLivery, car);
     material.metalness = LIVERIES[id].metallic ? 0.55 : 0.05;
     const ready = shell.maps.get(id);
     if (ready) {
@@ -777,7 +791,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       material.needsUpdate = true;
       return;
     }
-    new THREE.TextureLoader().load(`/models/livery/${SHELLS[which]}_${id}.jpg`, (texture) => {
+    new THREE.TextureLoader().load(`/models/livery/${pictureOf(which, id)}.jpg`, (texture) => {
       if (disposed) {
         texture.dispose();
         return;
@@ -807,7 +821,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   /** Shows whichever body is wanted now (again after each body loads). */
   const showBody = () => {
     restoreBody();
-    const shell = shells[car];
+    const shell = shells[bodyFor(currentLivery, car)];
     if (!shell?.model) return;
     const pivots = spinners.map((s) => s.parent as THREE.Object3D);
     otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
@@ -845,7 +859,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
           if (!mesh.isMesh) return;
           keep(mesh.geometry);
           const source = keep(mesh.material as THREE.MeshStandardMaterial);
-          mesh.castShadow = source.name !== "Glass";
+          mesh.castShadow = source.name !== "Glass" && source.name !== "ClearWing";
           if (!source.name.endsWith("Livery")) return;
           shell.material = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
           if (source.map) {
@@ -881,12 +895,18 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       () => undefined // keep the touring car if it can't load
     );
   };
+  /** The body wanted now, loaded if it hasn't been, in its livery. */
+  let worn: BodyId = "tc";
+  const wearShell = () => {
+    worn = bodyFor(currentLivery, car);
+    if (worn !== "tc" && !shells[worn]) loadShell(worn);
+    applyShellLivery();
+    showBody();
+  };
   const setCar = (id: CarId) => {
     if (id === car) return;
     car = id;
-    if (id !== "tc" && !shells[id]) loadShell(id);
-    applyShellLivery();
-    showBody();
+    wearShell();
   };
   setLivery(liveryId);
 
