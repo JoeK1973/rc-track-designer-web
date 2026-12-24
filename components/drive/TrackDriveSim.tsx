@@ -36,7 +36,7 @@ import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
   SPEED_CLASSES,
-  isFwd,
+  carOf,
   collideCars,
   createCarState,
   setOrientation,
@@ -49,7 +49,7 @@ import {
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
-import { deriveSetup, loadCurrentSetups, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
+import { deriveSetup, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -1111,7 +1111,7 @@ function SimOnTrack({
         return;
       }
       const cls = SPEED_CLASSES[settingsRef.current.speedClass];
-      const own = (isFwd(settingsRef.current.speedClass) && derivedRef.current.fwd) || derivedRef.current;
+      const own = partOf(derivedRef.current, carOf(settingsRef.current.speedClass));
       const top = cls.maxSpeed * own.maxSpeedFactor;
       const drive = cls.drive * own.driveFactor;
       const style = lineState.style;
@@ -2174,14 +2174,14 @@ function SimOnTrack({
         let remote = remotes.get(other.id);
         if (!remote) {
           const model = buildCarModel(renderer, other.livery);
-          model.setFwd(other.fwd);
+          model.setCar(other.car);
           const tag = makeNameTag(other.name);
           model.root.add(tag.sprite);
           scene.add(model.root);
           remote = { model, livery: other.livery, tag, lastSeen: wallNow, wheels: [0, 0] };
           remotes.set(other.id, remote);
         }
-        remote.model.setFwd(other.fwd);
+        remote.model.setCar(other.car);
         if (remote.livery !== other.livery) {
           remote.model.setLivery(other.livery);
           remote.livery = other.livery;
@@ -2509,7 +2509,7 @@ function SimOnTrack({
         d.previousSide = lineSide(d.car.x, d.car.y);
         if (!computerCars[i]) {
           const model = buildCarModel(renderer, d.livery);
-          model.setFwd(isFwd(settingsRef.current.speedClass));
+          model.setCar(carOf(settingsRef.current.speedClass));
           const tag = makeNameTag(d.name);
           model.root.add(tag.sprite);
           scene.add(model.root);
@@ -2853,7 +2853,7 @@ function SimOnTrack({
         watchAt = 0;
         for (const c of rec.cars) {
           const model = buildCarModel(renderer, c.livery in LIVERIES ? (c.livery as LiveryId) : "blaze");
-          model.setFwd(isFwd(rec.speedClass));
+          model.setCar(carOf(rec.speedClass));
           scene.add(model.root);
           player.cars.push(model);
           if (rec.cars.length > 1) {
@@ -3163,9 +3163,9 @@ function SimOnTrack({
       const input = holding ? { throttle: 0, brake: 1, steer: rawInput.steer } : rawInput;
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
-      carModel.setFwd(isFwd(speedClassNow));
-      ghostState.model?.setFwd(isFwd(speedClassNow));
-      if (online) online.fwd = isFwd(speedClassNow);
+      carModel.setCar(carOf(speedClassNow));
+      ghostState.model?.setCar(carOf(speedClassNow));
+      if (online) online.car = carOf(speedClassNow);
 
       car.impact = 0;
       if (!watching && !paused) accumulator += dt;

@@ -6,11 +6,13 @@ import { auth } from "@/lib/firebase";
 import { deleteSetup, saveSetup, syncSetups } from "@/lib/setupSync";
 import styles from "./TrackDriveSim.module.css";
 import {
+  CARS,
   DEFAULT_SETUP,
   HANDLING_HELP,
   SETUP_SECTIONS,
   cloneSetup,
   forClass,
+  frontDrive,
   loadSavedSetups,
   nameFor,
   suits,
@@ -18,7 +20,7 @@ import {
   type CarSetup,
   type FieldDef,
 } from "./carSetup";
-import { SPEED_CLASSES, type SpeedClass } from "./carPhysics";
+import { SPEED_CLASSES, carOf, type SpeedClass } from "./carPhysics";
 
 type Props = {
   /** The setup of the class selected: the sheet is only ever for that one. */
@@ -64,13 +66,13 @@ function effectText(field: FieldDef, axle: Axle | null, direction: "up" | "down"
   return direction === "up" ? field.help.up : field.help.down;
 }
 
-/** Advice for that class's car: none about the rear diff or spool a frontie hasn't got. */
+/** Advice for that class's car: none about the rear diff or spool a front-wheel drive car hasn't got. */
 const fixesFor = (fixes: string[], cls: SpeedClass) =>
-  cls !== "frontie" ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
+  !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
 
 export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
-  const has = (field: FieldDef) => speedClass !== "frontie" || !field.fourWheel;
+  const has = (field: FieldDef) => !frontDrive(speedClass) || !field.fourWheel;
   const [everySaved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
   const saved = everySaved.filter((item) => suits(item, speedClass));
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -205,6 +207,8 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
         </select>
       );
     }
+    // (kept as the touring car's: the MTC is this much narrower)
+    const less = field.key === "trackWidth" ? CARS[carOf(speedClass)].narrower : 0;
     return (
       <div className={styles.stepper}>
         <button type="button" aria-label={`Decrease ${label}`} onClick={() => stepValue(field, axle, -1)} onFocus={focus}>
@@ -213,14 +217,14 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
         <input
           type="number"
           className={`${styles.sheetInput} ${differs ? styles.sheetChanged : ""}`}
-          value={Number(value)}
-          min={field.min}
-          max={field.max}
+          value={Number(value) - less}
+          min={field.min === undefined ? undefined : field.min - less}
+          max={field.max === undefined ? undefined : field.max - less}
           step={field.step}
           aria-label={label}
           onFocus={focus}
           onChange={(event) => {
-            const n = Number(event.target.value);
+            const n = Number(event.target.value) + less;
             if (event.target.value !== "" && Number.isFinite(n)) {
               update(field, axle, Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, n)));
             }
@@ -410,7 +414,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
                     </p>
                   </>
                 )}
-                {info.field.help.note && !(speedClass === "frontie" && info.field.key === "frontDiffOil") && <p className={styles.sheetNote}>{info.field.help.note}</p>}
+                {info.field.help.note && !(frontDrive(speedClass) && info.field.key === "frontDiffOil") && <p className={styles.sheetNote}>{info.field.help.note}</p>}
               </div>
             ) : (
               <p className={styles.sheetNote}>

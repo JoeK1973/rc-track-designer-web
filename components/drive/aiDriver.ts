@@ -5,8 +5,8 @@
 // mistakes. The Godot game's scripts/ai_driver.gd is the same: change both
 // together (tools/aiRaceCheck.mjs races them without a browser).
 
-import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, createCarState, isFwd, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
-import type { DerivedSetup } from "./carSetup";
+import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, carOf, createCarState, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
+import { CARS, partOf, type DerivedSetup } from "./carSetup";
 import type { Pose } from "./startSpots";
 import type { RacingLine } from "./racingLine";
 import type { BuiltTrack } from "./trackGeometry";
@@ -35,7 +35,6 @@ const NAMES = ["Max", "Lena", "Ravi", "Sofia", "Tom"];
 const LIVERIES: LiveryId[] = ["venom", "scarlet", "sunburst", "silver", "venom"];
 
 const G = 9.81;
-const WHEELBASE = 0.257;
 /**
  * Steering: how much of the line's bend to steer for up front, then per metre
  * off the line and per radian of travel across it (at a standstill; gentler as
@@ -44,6 +43,9 @@ const WHEELBASE = 0.257;
 const STEER_FEED = 0.5;
 const STEER_OFF = 8;
 const STEER_COURSE = 3.5;
+// However far off the line, come back at no more than this angle to it (rad): any
+// more and a car that turns tightly goes round and round instead of rejoining.
+const STEER_REJOIN = 1.0;
 /** Cornering (g) past which the car starts to run wide or spin. */
 const LIMIT_G = 1.92;
 /** m from the line: further than this for a while and the driver is marshalled. */
@@ -93,6 +95,7 @@ export class AiDriver {
   private readonly mistakeSize: number;
   /** The fastest an ordinary corner gets (speed factor). */
   private readonly paceCap: number;
+  private readonly wheelbase: number;
   private nextCorner = 0;
   private cornerPace = 1;
   private wander = 0; // m: the slow drift off the line
@@ -110,13 +113,16 @@ export class AiDriver {
     ability: number,
     topSpeed: number,
     pose: Pose,
-    private readonly random: () => number
+    private readonly random: () => number,
+    size = CARS.tc
   ) {
     this.car = createCarState(pose.x, pose.y, pose.heading);
     const at = ([weakest, best]: Pair) => weakest + (best - weakest) * ability;
-    const grip = at(level.grip);
+    const levelGrip = at(level.grip);
+    const grip = levelGrip * size.grip;
+    this.wheelbase = size.length;
     const brake = at(level.brake);
-    this.paceCap = Math.sqrt(LIMIT_G / grip);
+    this.paceCap = Math.sqrt(LIMIT_G / levelGrip);
     this.lineNoise = at(level.lineNoise);
     this.paceNoise = at(level.paceNoise);
     this.mistake = at(level.mistake);
@@ -218,8 +224,9 @@ export class AiDriver {
     const off = (car.y - at(index).y) * Math.cos(here) - (car.x - at(index).x) * Math.sin(here) - (this.wander + this.miss);
     const course = Math.hypot(car.vx, car.vy) > 0.5 ? Math.atan2(car.vy, car.vx) : car.heading;
     const across = Math.atan2(Math.sin(course - ahead), Math.cos(course - ahead));
-    const steer =
-      (STEER_FEED * Math.atan(WHEELBASE * k)) / CAR.maxSteer - (STEER_OFF / (1 + au * 0.25)) * off - (STEER_COURSE / (1 + au * 0.15)) * across;
+    const courseGain = STEER_COURSE / (1 + au * 0.15);
+    const back = clamp((STEER_OFF / (1 + au * 0.25)) * off, -courseGain * STEER_REJOIN, courseGain * STEER_REJOIN);
+    const steer = (STEER_FEED * Math.atan(this.wheelbase * k)) / CAR.maxSteer - back - courseGain * across;
     // Speed: what the line allows a little ahead (time to react), at this corner's pace.
     let target = this.speeds[(index + Math.floor(Math.max(2, au * 0.8))) % n] * this.cornerPace;
     if (this.hesitate > 0) {
@@ -269,11 +276,11 @@ export function createOpponents(
   random: () => number = Math.random
 ): AiDriver[] {
   // Most of the motor's no-load speed, as a car really reaches on a straight.
-  const top = SPEED_CLASSES[speedClass].maxSpeed * ((isFwd(speedClass) && derived.fwd) || derived).maxSpeedFactor * 0.92;
+  const top = SPEED_CLASSES[speedClass].maxSpeed * partOf(derived, carOf(speedClass)).maxSpeedFactor * 0.92;
   const abilities = poses.map((_, i) => (i + random()) / poses.length);
   for (let i = abilities.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
     [abilities[i], abilities[j]] = [abilities[j], abilities[i]];
   }
-  return poses.map((pose, i) => new AiDriver(NAMES[i], LIVERIES[i], line, LEVELS[skill], abilities[i], top, pose, random));
+  return poses.map((pose, i) => new AiDriver(NAMES[i], LIVERIES[i], line, LEVELS[skill], abilities[i], top, pose, random, CARS[carOf(speedClass)]));
 }

@@ -17,9 +17,11 @@
 // positive leaning right, pitch positive nose up.
 
 import type { CircleCollider, SegmentCollider } from "./trackGeometry";
-import { DEFAULT_DERIVED, type DerivedSetup } from "./carSetup";
+import { DEFAULT_DERIVED, partOf, type DerivedSetup } from "./carSetup";
 
-export type SpeedClass = "beginner" | "club" | "modified" | "frontie";
+export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc";
+/** The cars: the touring car, the front-wheel drive "frontie" and the small front-wheel drive MTC. */
+export type CarId = "tc" | "fwd" | "mtc";
 
 /**
  * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
@@ -34,16 +36,18 @@ const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
  * (beginner cars run a gentler dual rate and a safer, understeery setup,
  * plus a 90% ESC throttle limit on top speed).
  */
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean }> = {
+export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean; car?: CarId }> = {
   beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 0.9, drive: 10, steer: 0.88, front: 0.92 },
   club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16, steer: 1, front: 1 },
   modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
   // The front-wheel drive "frontie": a 17.5 turn motor on taller gearing (4.1:1).
-  frontie: { label: "Frontie (17.5T)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 1.35, drive: 10.5, steer: 1, front: 1, fwd: true },
+  frontie: { label: "Frontie (17.5T)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 1.35, drive: 10.5, steer: 1, front: 1, fwd: true, car: "fwd" },
+  // The MTC: a small front-wheel drive car, with a 21.5 turn motor (3.3:1).
+  mtc: { label: "MTC (21.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.42, drive: 9.5, steer: 1, front: 1, fwd: true, car: "mtc" },
 };
 
-/** Is this class the front-wheel drive car (its own shell, wheels and weight)? */
-export const isFwd = (speedClass: string) => speedClass in SPEED_CLASSES && SPEED_CLASSES[speedClass as SpeedClass].fwd === true;
+/** Which car this class races. */
+export const carOf = (speedClass: string): CarId => (speedClass in SPEED_CLASSES && SPEED_CLASSES[speedClass as SpeedClass].car) || "tc";
 
 export const CAR = {
   /** Ready to race, with battery. */
@@ -142,6 +146,16 @@ const SHELL_POINTS = [
   [-0.19, -0.08, 0.115], [-0.19, 0.08, 0.115], // wing
 ];
 
+/** kg, and moments of inertia (kg m²): yaw, roll, pitch. */
+export type CarBody = { mass: number; inertia: number; rollInertia: number; pitchInertia: number };
+const TOURING: CarBody = { mass: CAR.mass, inertia: CAR.inertia, rollInertia: CAR.rollInertia, pitchInertia: CAR.pitchInertia };
+/** The same as CarFeel's standard ones in the game. */
+const BODIES: Record<CarId, CarBody> = {
+  tc: TOURING,
+  fwd: TOURING,
+  mtc: { mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
+};
+
 export type CarState = {
   x: number;
   y: number;
@@ -177,6 +191,8 @@ export type CarState = {
   tipped: number;
   /** Collision spheres in the body frame: x, y, z (down), radius. */
   sph: number[];
+  /** Its weight and inertia. */
+  body: CarBody;
   steer: number;
   /** Forward speed in the car's frame (m/s). */
   forwardSpeed: number;
@@ -210,12 +226,12 @@ export function createCarState(x: number, y: number, heading: number): CarState 
   const c: CarState = {
     x, y, z: 0.0218, heading, vx: 0, vy: 0, vz: 0, yawRate: 0, wx: 0, wy: 0,
     qw: 1, qx: 0, qy: 0, qz: 0, roll: 0, pitch: 0, upright: 1, wheelsDown: 4,
-    travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [],
+    travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [], body: BODIES.tc,
     steer: 0, forwardSpeed: 0, wheelSpin: 0, impact: 0, slip: 0, throttle: 0,
     ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0,
   };
   setOrientation(c, heading, 0, 0);
-  c.sph = spheres(0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
+  c.sph = spheres(null, 0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
   return c;
 }
 
@@ -227,7 +243,7 @@ export function placeCar(car: CarState, s: DerivedSetup) {
   car.wx = 0;
   car.wy = 0;
   setOrientation(car, car.heading, 0, 0);
-  car.sph = spheres(s.shift, s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
+  car.sph = spheres(s, s.shift + s.ahead, s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
   car.placed = true;
 }
 
@@ -289,18 +305,23 @@ export function viewPose(car: CarState) {
   };
 }
 
-function spheres(shift: number, a: number, b: number, tf: number, tr: number, h: number, ride: number, rideF: number, rideR: number) {
+/** s: the car (null: a standard touring car, until it is placed). */
+function spheres(s: DerivedSetup | null, at: number, a: number, b: number, tf: number, tr: number, h: number, ride: number, rideF: number, rideR: number) {
   const out: number[] = [];
+  const long = s?.long ?? 1;
+  const wide = s?.wide ?? 1;
+  const wheel = s?.wheel ?? CAR.wheelRadius;
+  const tyre = s?.tyre ?? CAR.tyreWidth;
   // The shell: two rows of three along the car, and the front bumper.
-  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx + shift, sy, h - 0.055, 0.045);
-  out.push(0.17 + shift, 0, h - 0.025, 0.035);
+  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx * long + at, sy * wide, h - 0.055, 0.045);
+  out.push(0.17 * long + at, 0, h - 0.025, 0.035);
   // The wheels, touching the outside of each tyre.
-  const hubF = h - ride - CAR.wheelRadius + rideF;
-  const hubR = h - ride - CAR.wheelRadius + rideR;
-  const yf = tf / 2 + CAR.tyreWidth / 2 - CAR.wheelRadius;
-  const yr = tr / 2 + CAR.tyreWidth / 2 - CAR.wheelRadius;
-  out.push(a, -yf, hubF, CAR.wheelRadius, a, yf, hubF, CAR.wheelRadius);
-  out.push(-b, -yr, hubR, CAR.wheelRadius, -b, yr, hubR, CAR.wheelRadius);
+  const hubF = h - ride - wheel + rideF;
+  const hubR = h - ride - wheel + rideR;
+  const yf = tf / 2 + tyre / 2 - wheel;
+  const yr = tr / 2 + tyre / 2 - wheel;
+  out.push(a, -yf, hubF, wheel, a, yf, hubF, wheel);
+  out.push(-b, -yr, hubR, wheel, -b, yr, hubR, wheel);
   return out;
 }
 
@@ -332,8 +353,8 @@ type AxleGrip = {
 const muAt = (mu0: number, fz: number, nominal: number) => mu0 * Math.max(0.55, 1 - CAR.loadSensitivity * (fz / nominal - 1));
 
 /** Grip of one axle with a given total load and lateral load transfer. */
-function axleGrip(load: number, transfer: number, mu0: number, cornerPerWheel: number, camberFactor: number): AxleGrip {
-  const nominal = (CAR.mass * G) / 4;
+function axleGrip(load: number, transfer: number, mu0: number, cornerPerWheel: number, camberFactor: number, mass: number): AxleGrip {
+  const nominal = (mass * G) / 4;
   let outer = load / 2 + Math.abs(transfer);
   let inner = load / 2 - Math.abs(transfer);
   if (inner < 0) {
@@ -392,28 +413,28 @@ function rot(c: CarState): number[] {
 }
 
 /** Inverse inertia (world frame) times a world vector. */
-function invInertia(R: number[], x: number, y: number, z: number): [number, number, number] {
-  const bx = (R[0] * x + R[3] * y + R[6] * z) / CAR.rollInertia;
-  const by = (R[1] * x + R[4] * y + R[7] * z) / CAR.pitchInertia;
-  const bz = (R[2] * x + R[5] * y + R[8] * z) / CAR.inertia;
+function invInertia(body: CarBody, R: number[], x: number, y: number, z: number): [number, number, number] {
+  const bx = (R[0] * x + R[3] * y + R[6] * z) / body.rollInertia;
+  const by = (R[1] * x + R[4] * y + R[7] * z) / body.pitchInertia;
+  const bz = (R[2] * x + R[5] * y + R[8] * z) / body.inertia;
   return [R[0] * bx + R[1] * by + R[2] * bz, R[3] * bx + R[4] * by + R[5] * bz, R[6] * bx + R[7] * by + R[8] * bz];
 }
 
 /** How much the contact point's velocity along n changes per unit impulse along n at arm a. */
-function invMassAlong(R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number) {
+function invMassAlong(body: CarBody, R: number[], ax: number, ay: number, az: number, nx: number, ny: number, nz: number) {
   const cx = ay * nz - az * ny;
   const cy = az * nx - ax * nz;
   const cz = ax * ny - ay * nx;
-  const i = invInertia(R, cx, cy, cz);
-  return 1 / CAR.mass + (cx * i[0] + cy * i[1] + cz * i[2]);
+  const i = invInertia(body, R, cx, cy, cz);
+  return 1 / body.mass + (cx * i[0] + cy * i[1] + cz * i[2]);
 }
 
 /** Applies impulse J (world, Z down) at arm a. */
 function applyImpulse(car: CarState, R: number[], ax: number, ay: number, az: number, jx: number, jy: number, jz: number) {
-  car.vx += jx / CAR.mass;
-  car.vy += jy / CAR.mass;
-  car.vz -= jz / CAR.mass;
-  const i = invInertia(R, ay * jz - az * jy, az * jx - ax * jz, ax * jy - ay * jx);
+  car.vx += jx / car.body.mass;
+  car.vy += jy / car.body.mass;
+  car.vz -= jz / car.body.mass;
+  const i = invInertia(car.body, R, ay * jz - az * jy, az * jx - ax * jz, ax * jy - ay * jx);
   car.wx += i[0];
   car.wy += i[1];
   car.yawRate += i[2];
@@ -499,9 +520,11 @@ export function stepCar(
 ) {
   const cls = SPEED_CLASSES[speedClass];
   const fwd = cls.fwd === true;
-  const s = fwd ? setup.fwd ?? setup : setup;
+  const s = partOf(setup, cls.car);
+  const body = BODIES[cls.car ?? "tc"];
+  car.body = body;
   if (!car.placed) placeCar(car, s);
-  const m = CAR.mass;
+  const m = body.mass;
   const R = rot(car);
   const dZ = R[8];
   const fx = Math.cos(car.heading);
@@ -536,7 +559,7 @@ export function stepCar(
     const bx = isFront ? s.a : -s.b;
     const t = isFront ? s.tf : s.tr;
     const by = i % 2 === 0 ? -t / 2 : t / 2;
-    const bz = s.h - ride - CAR.wheelRadius + (isFront ? s.rideF : s.rideR) + (isFront ? s.droopF : s.droopR);
+    const bz = s.h - ride - s.wheel + (isFront ? s.rideF : s.rideR) + (isFront ? s.droopF : s.droopR);
     const ax = R[0] * bx + R[1] * by + R[2] * bz;
     const ay = R[3] * bx + R[4] * by + R[5] * bz;
     const az = R[6] * bx + R[7] * by + R[8] * bz;
@@ -545,7 +568,7 @@ export function stepCar(
       // A corner marker under the tyre lifts it (and pushes the wheel up as
       // the car runs onto it).
       const ground = bumps.length === 0 ? [0, 0] : groundAt(bumps, car.x + ax, car.y + ay, car.vx - car.yawRate * ay, car.vy + car.yawRate * ax);
-      comp[i] = (CAR.wheelRadius + az - car.z + ground[0]) / dZ;
+      comp[i] = (s.wheel + az - car.z + ground[0]) / dZ;
       rate[i] = (-car.vz + car.wx * ay - car.wy * ax + ground[1]) / dZ;
     } else {
       comp[i] = -1;
@@ -600,7 +623,7 @@ export function stepCar(
   // Steering ---------------------------------------------------------------------
   // A speed-sensitive limit (like a transmitter's dual rate) keeps full lock
   // near the front tyres' peak slip, plus a servo-like slew rate.
-  const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1);
+  const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1, m);
   const peakSlip = (Math.tan(Math.PI / (2 * SHAPE)) * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
   const maxSteer = CAR.maxSteer * s.steerRate;
   let steerLimit = Math.min(maxSteer, peakSlip * 1.1 + (L * s.mu * G) / Math.max(1, u * u));
@@ -623,8 +646,8 @@ export function stepCar(
   const camberF = camberGrip(s.camberF + rollDeg * 0.7 - casterGain);
   const camberR = camberGrip(s.camberR + rollDeg * 0.7);
 
-  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0) * cls.front);
-  const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, onPower, offPower, brake * s.rearBrakeGrip));
+  const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0) * cls.front, m);
+  const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, onPower, offPower, brake * s.rearBrakeGrip), m);
 
   // Longitudinal forces ------------------------------------------------------------
   const maxSpeed = cls.maxSpeed * s.maxSpeedFactor;
@@ -726,9 +749,10 @@ export function stepCar(
 
   // Chassis, shell and tyre sidewalls on the carpet ---------------------------
   const plate = s.h - ride;
-  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px + s.shift, py, plate, 1, SHELL_FRICTION, bumps);
-  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0] + s.shift, p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
-  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0] + s.shift, p[1], s.h - p[2], 1, SHELL_FRICTION, bumps);
+  const at = s.shift + s.ahead; // the middle of the body
+  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px * s.long + at, py * s.wide, plate, 1, SHELL_FRICTION, bumps);
+  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2], 1, SHELL_FRICTION, bumps);
+  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2], 1, SHELL_FRICTION, bumps);
   if (blend < 1) {
     // The lowest point of each tyre's outer face.
     const len = Math.sqrt(R[6] * R[6] + R[8] * R[8]);
@@ -737,9 +761,9 @@ export function stepCar(
     for (let i = 0; i < 4; i += 1) {
       const isFront = i < 2;
       const t = isFront ? s.tf : s.tr;
-      const by = (t / 2 + CAR.tyreWidth / 2) * (i % 2 === 0 ? -1 : 1);
-      const hub = s.h - ride - CAR.wheelRadius + (isFront ? s.rideF : s.rideR);
-      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + CAR.wheelRadius * dx, by, hub + CAR.wheelRadius * dz, 1 - blend, TYRE_SIDE_FRICTION, bumps);
+      const by = (t / 2 + s.tyre / 2) * (i % 2 === 0 ? -1 : 1);
+      const hub = s.h - ride - s.wheel + (isFront ? s.rideF : s.rideR);
+      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + s.wheel * dx, by, hub + s.wheel * dz, 1 - blend, TYRE_SIDE_FRICTION, bumps);
     }
   }
 
@@ -757,12 +781,12 @@ export function stepCar(
   const tbx = R[0] * acc.tx + R[3] * acc.ty + R[6] * acc.tz;
   const tby = R[1] * acc.tx + R[4] * acc.ty + R[7] * acc.tz;
   const tbz = R[2] * acc.tx + R[5] * acc.ty + R[8] * acc.tz;
-  const lx = CAR.rollInertia * p;
-  const ly = CAR.pitchInertia * q;
-  const lz = CAR.inertia * r;
-  p += ((tbx - (q * lz - r * ly)) / CAR.rollInertia) * dt;
-  q += ((tby - (r * lx - p * lz)) / CAR.pitchInertia) * dt;
-  r += ((tbz - (p * ly - q * lx)) / CAR.inertia) * dt;
+  const lx = body.rollInertia * p;
+  const ly = body.pitchInertia * q;
+  const lz = body.inertia * r;
+  p += ((tbx - (q * lz - r * ly)) / body.rollInertia) * dt;
+  q += ((tby - (r * lx - p * lz)) / body.pitchInertia) * dt;
+  r += ((tbz - (p * ly - q * lx)) / body.inertia) * dt;
   car.wx = R[0] * p + R[1] * q + R[2] * r;
   car.wy = R[3] * p + R[4] * q + R[5] * r;
   car.yawRate = R[6] * p + R[7] * q + R[8] * r;
@@ -783,7 +807,7 @@ export function stepCar(
   resolveCollisions(car, segments, circles);
 
   car.forwardSpeed = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
-  car.wheelSpin += (car.forwardSpeed / CAR.wheelRadius) * dt;
+  car.wheelSpin += (car.forwardSpeed / s.wheel) * dt;
 }
 
 function integrateOrientation(car: CarState, dt: number) {
@@ -937,7 +961,7 @@ function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: 
   const hard = (vn / GIVE_SPEED) * (vn / GIVE_SPEED);
   const e = wall ? WALL_BOUNCE : HARD_BOUNCE + (LIGHT_BOUNCE - HARD_BOUNCE) / (1 + hard);
   const mu = wall ? WALL_FRICTION : scrape;
-  const j = (-(1 + e) * vn) / invMassAlong(R, ax, ay, az, nx, ny, nz);
+  const j = (-(1 + e) * vn) / invMassAlong(car.body, R, ax, ay, az, nx, ny, nz);
   let jx = j * nx;
   let jy = j * ny;
   let jz = j * nz;
@@ -950,7 +974,7 @@ function barrierImpulse(car: CarState, R: number[], ax: number, ay: number, az: 
     const tx = tvx / vt;
     const ty = tvy / vt;
     const tz = tvz / vt;
-    const jt = Math.min(vt / invMassAlong(R, ax, ay, az, tx, ty, tz), mu * j);
+    const jt = Math.min(vt / invMassAlong(car.body, R, ax, ay, az, tx, ty, tz), mu * j);
     jx -= jt * tx;
     jy -= jt * ty;
     jz -= jt * tz;
@@ -1070,7 +1094,7 @@ export function collideCars(a: CarState, b: CarState, moveB = true): void {
   const rvz = -a.vz + a.wx * ray - a.wy * rax - (-b.vz + b.wx * rby - b.wy * rbx);
   const vn = rvx * nx + rvy * ny + rvz * nz;
   if (vn >= 0) return;
-  const kn = invMassAlong(Ra, rax, ray, raz, nx, ny, nz) + invMassAlong(Rb, rbx, rby, rbz, nx, ny, nz);
+  const kn = invMassAlong(a.body, Ra, rax, ray, raz, nx, ny, nz) + invMassAlong(b.body, Rb, rbx, rby, rbz, nx, ny, nz);
   const j = (-(1 + CAR_RESTITUTION) * vn) / kn;
   let ix = j * nx;
   let iy = j * ny;
@@ -1084,7 +1108,7 @@ export function collideCars(a: CarState, b: CarState, moveB = true): void {
     const ux = tvx / vt;
     const uy = tvy / vt;
     const uz = tvz / vt;
-    const kt = invMassAlong(Ra, rax, ray, raz, ux, uy, uz) + invMassAlong(Rb, rbx, rby, rbz, ux, uy, uz);
+    const kt = invMassAlong(a.body, Ra, rax, ray, raz, ux, uy, uz) + invMassAlong(b.body, Rb, rbx, rby, rbz, ux, uy, uz);
     const jt = Math.min(vt / kt, CAR_FRICTION * j);
     ix -= jt * ux;
     iy -= jt * uy;

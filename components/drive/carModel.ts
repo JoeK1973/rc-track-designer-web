@@ -4,7 +4,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { CAR } from "./carPhysics";
+import { CAR, type CarId } from "./carPhysics";
 
 export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst";
 
@@ -616,7 +616,7 @@ export type CarModel = {
   setTravel: (travel: number[]) => void;
   setLivery: (id: LiveryId) => void;
   /** The front-wheel drive hatchback rather than the touring car. */
-  setFwd: (on: boolean) => void;
+  setCar: (id: CarId) => void;
   dispose: () => void;
 };
 
@@ -708,7 +708,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const setLivery = (id: LiveryId) => {
     currentLivery = id;
     applyTouringLivery();
-    applyFrontieLivery();
+    applyShellLivery();
     const livery = LIVERIES[id] ?? LIVERIES.blaze;
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
@@ -720,29 +720,37 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       if (material !== touringMaterial) material.roughness = livery.metallic ? 0.38 : 0.32;
     }
   };
-  // The front-wheel drive "frontie" hatchback (public/models/frontie_car.glb,
-  // made by the game's tools/frontie/), loaded the first time it's wanted.
-  // While it shows, the other bodies hide and the wheels move to its axles.
-  let fwd = false;
-  let frontie: THREE.Object3D | null = null;
-  let frontieLoading = false;
-  let frontieMaterial: THREE.MeshPhysicalMaterial | null = null;
-  const frontieMaps = new Map<LiveryId, THREE.Texture>();
-  const frontieWheels: THREE.Vector3[] = [];
+  // The other cars: the front-wheel drive "frontie" hatchback and the small MTC
+  // (public/models/, made by the game's tools/frontie/ and tools/mtc/), each
+  // loaded the first time it's wanted. While one shows, the other bodies hide
+  // and the wheels move to its axles.
+  type Shell = {
+    model: THREE.Object3D | null;
+    material: THREE.MeshPhysicalMaterial | null;
+    maps: Map<LiveryId, THREE.Texture>;
+    wheels: THREE.Vector3[];
+    /** Its own wheels, one for each place, if the touring car's don't fit it. */
+    own: THREE.Object3D[];
+  };
+  const SHELLS = { fwd: "frontie", mtc: "mtc" } as const;
+  const shells: Partial<Record<CarId, Shell>> = {};
+  let car: CarId = "tc";
   let otherWheels: Array<{ position: THREE.Vector3; base: number; scale: THREE.Vector3 }> = [];
   let hidden: THREE.Object3D[] = [];
-  const applyFrontieLivery = () => {
-    const material = frontieMaterial;
-    if (!material) return;
+  const applyShellLivery = () => {
+    const which = car;
+    const shell = shells[which];
+    if (which === "tc" || !shell?.material) return;
+    const material = shell.material;
     const id: LiveryId = LIVERIES[currentLivery] ? currentLivery : "blaze";
     material.metalness = LIVERIES[id].metallic ? 0.55 : 0.05;
-    const ready = frontieMaps.get(id);
+    const ready = shell.maps.get(id);
     if (ready) {
       material.map = ready;
       material.needsUpdate = true;
       return;
     }
-    new THREE.TextureLoader().load(`/models/livery/frontie_${id}.jpg`, (texture) => {
+    new THREE.TextureLoader().load(`/models/livery/${SHELLS[which]}_${id}.jpg`, (texture) => {
       if (disposed) {
         texture.dispose();
         return;
@@ -750,13 +758,16 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      frontieMaps.set(id, keep(texture));
-      if (currentLivery === id) applyFrontieLivery();
+      shell.maps.set(id, keep(texture));
+      if (currentLivery === id) applyShellLivery();
     });
   };
   /** Puts the touring car (or its stand-in) back as it was. */
   const restoreBody = () => {
-    if (frontie) frontie.visible = false;
+    for (const shell of Object.values(shells)) {
+      if (shell.model) shell.model.visible = false;
+      shell.own.forEach((wheel) => (wheel.visible = false));
+    }
     hidden.forEach((child) => (child.visible = true));
     hidden = [];
     otherWheels.forEach((w, i) => {
@@ -769,61 +780,85 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   /** Shows whichever body is wanted now (again after each body loads). */
   const showBody = () => {
     restoreBody();
-    if (!fwd || !frontie) return;
+    const shell = shells[car];
+    if (!shell?.model) return;
     const pivots = spinners.map((s) => s.parent as THREE.Object3D);
     otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
     pivots.forEach((p, i) => {
-      p.position.copy(frontieWheels[i]);
-      pivotBase[i] = frontieWheels[i].y;
+      p.position.copy(shell.wheels[i]);
+      pivotBase[i] = shell.wheels[i].y;
       wheelGroups[i].scale.set(1, 1, Math.sign(wheelGroups[i].scale.z));
+      if (shell.own.length === 0) return;
+      for (const child of wheelGroups[i].children) {
+        if (child === shell.own[i]) child.visible = true;
+        else if (child.visible) {
+          child.visible = false;
+          hidden.push(child);
+        }
+      }
     });
+    const others = Object.values(shells).map((other) => other.model);
     // (the name tag, a sprite, and the shadow stay)
     for (const child of root.children) {
-      if (child === frontie || child === shadow || child instanceof THREE.Sprite || pivots.includes(child) || !child.visible) continue;
+      if (others.includes(child) || child === shadow || child instanceof THREE.Sprite || pivots.includes(child) || !child.visible) continue;
       child.visible = false;
       hidden.push(child);
     }
-    frontie.visible = true;
+    shell.model.visible = true;
   };
-  const setFwd = (on: boolean) => {
-    if (on === fwd) return;
-    fwd = on;
-    if (on && !frontie && !frontieLoading) {
-      frontieLoading = true;
-      new GLTFLoader().load(
-        "/models/frontie_car.glb",
-        (gltf) => {
-          const model = gltf.scene;
-          model.traverse((child) => {
-            const mesh = child as THREE.Mesh;
-            if (!mesh.isMesh) return;
-            keep(mesh.geometry);
-            const source = keep(mesh.material as THREE.MeshStandardMaterial);
-            mesh.castShadow = true;
-            if (source.name === "Underside") return;
-            frontieMaterial = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
-            if (source.map) {
-              source.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-              frontieMaps.set("blaze", keep(source.map));
-            }
-            mesh.material = frontieMaterial;
+  const loadShell = (which: keyof typeof SHELLS) => {
+    const shell: Shell = { model: null, material: null, maps: new Map(), wheels: [], own: [] };
+    shells[which] = shell;
+    new GLTFLoader().load(
+      `/models/${SHELLS[which]}_car.glb`,
+      (gltf) => {
+        const model = gltf.scene;
+        model.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          keep(mesh.geometry);
+          const source = keep(mesh.material as THREE.MeshStandardMaterial);
+          mesh.castShadow = source.name !== "Glass";
+          if (!source.name.endsWith("Livery")) return;
+          shell.material = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
+          if (source.map) {
+            source.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            shell.maps.set("blaze", keep(source.map));
+          }
+          mesh.material = shell.material;
+        });
+        if (disposed) {
+          disposables.forEach((item) => item.dispose());
+          return;
+        }
+        for (const name of ["WheelFR", "WheelFL", "WheelRR", "WheelRL"]) {
+          shell.wheels.push(model.getObjectByName(name)?.position.clone() ?? new THREE.Vector3());
+        }
+        const wheel = model.getObjectByName("Wheel");
+        if (wheel) {
+          wheel.removeFromParent();
+          shell.own = wheelGroups.map((group) => {
+            const one = wheel.clone();
+            one.visible = false;
+            group.add(one);
+            return one;
           });
-          if (disposed) {
-            disposables.forEach((item) => item.dispose());
-            return;
-          }
-          for (const name of ["WheelFR", "WheelFL", "WheelRR", "WheelRL"]) {
-            frontieWheels.push(model.getObjectByName(name)?.position.clone() ?? new THREE.Vector3());
-          }
-          frontie = model;
-          root.add(model);
-          applyFrontieLivery();
-          showBody();
-        },
-        undefined,
-        () => undefined // keep the touring car if it can't load
-      );
-    }
+        }
+        model.visible = false;
+        shell.model = model;
+        root.add(model);
+        applyShellLivery();
+        showBody();
+      },
+      undefined,
+      () => undefined // keep the touring car if it can't load
+    );
+  };
+  const setCar = (id: CarId) => {
+    if (id === car) return;
+    car = id;
+    if (id !== "tc" && !shells[id]) loadShell(id);
+    applyShellLivery();
     showBody();
   };
   setLivery(liveryId);
@@ -1039,7 +1074,9 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
 
       modelWheel.position.set(0, 0, 0);
       for (const group of wheelGroups) {
-        for (const child of [...group.children]) group.remove(child);
+        // (the other cars' own wheels stay)
+        const others = Object.values(shells).flatMap((shell) => shell.own);
+        for (const child of [...group.children]) if (!others.includes(child)) group.remove(child);
         group.add(modelWheel.clone());
       }
       showBody();
@@ -1130,7 +1167,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       });
     },
     setLivery,
-    setFwd,
+    setCar,
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());

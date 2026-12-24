@@ -25,13 +25,17 @@ import * as RE from "@/lib/online/raceEvent";
 import * as RB from "@/lib/online/raceBoard";
 import type { Announcement } from "@/lib/online/announcer";
 import { LIVERIES, type LiveryId } from "./carModel";
+import type { CarId } from "./carPhysics";
+
+/** The packet's car byte: older versions know only the frontie, and draw the rest as touring cars. */
+const CAR_IDS: CarId[] = ["tc", "fwd", "mtc"];
 
 export type Player = {
   id: string;
   name: string;
   livery: LiveryId;
-  /** Driving the front-wheel drive car (its own shell). */
-  fwd?: boolean;
+  /** Which car they drive (its own shell and wheels). */
+  car?: CarId;
   index: number;
   /** Ready for the next race (not a boolean: their version can't say). */
   ready?: boolean | null;
@@ -292,7 +296,7 @@ export class OnlineRace {
   }
 
   /** Driving the front-wheel drive car (sent with each packet, so others see its shell). */
-  fwd = false;
+  car: CarId = "tc";
 
   setLivery(livery: LiveryId) {
     this.self.livery = livery;
@@ -494,7 +498,7 @@ export class OnlineRace {
     const player = this.players.get(fromId);
     const livery = LIVERY_IDS[header[1]];
     if (player && livery && player.livery !== livery) player.livery = livery;
-    if (player) player.fwd = header[2] === 1;
+    if (player) player.car = CAR_IDS[header[2]] ?? "tc";
     const list = this.samples.get(fromId) ?? [];
     list.push(sample);
     while (list.length > 12) list.shift();
@@ -1052,7 +1056,7 @@ export class OnlineRace {
       const header = new Uint8Array(buffer, 0, 4);
       header[0] = this.connection.indexFor(this.self.id) ?? 0;
       header[1] = Math.max(0, LIVERY_IDS.indexOf(this.self.livery));
-      header[2] = this.fwd ? 1 : 0;
+      header[2] = Math.max(0, CAR_IDS.indexOf(this.car));
       new Float32Array(buffer, 4, PACKET_FLOATS).set([
         pose.x,
         pose.y,
@@ -1470,8 +1474,8 @@ export class OnlineRace {
   // --- remote cars -----------------------------------------------------------------
 
   /** Each other player's car, as it should be drawn now. */
-  remoteCars(now: number): Array<{ id: string; name: string; livery: LiveryId; fwd: boolean; pose: CarPose }> {
-    const out: Array<{ id: string; name: string; livery: LiveryId; fwd: boolean; pose: CarPose }> = [];
+  remoteCars(now: number): Array<{ id: string; name: string; livery: LiveryId; car: CarId; pose: CarPose }> {
+    const out: Array<{ id: string; name: string; livery: LiveryId; car: CarId; pose: CarPose }> = [];
     const renderAt = now - INTERPOLATION_DELAY_MS;
     const racing = this.snapshot.phase === "countdown" || this.snapshot.phase === "racing";
     for (const [id, list] of this.samples) {
@@ -1506,7 +1510,7 @@ export class OnlineRace {
         const ahead = Math.min(0.25, Math.max(0, (renderAt - last.at) / 1000));
         pose = { ...last, x: last.x + last.vx * ahead, y: last.y + last.vy * ahead, heading: last.heading + last.yawRate * ahead };
       }
-      out.push({ id, name: player.name, livery: player.livery, fwd: player.fwd === true, pose });
+      out.push({ id, name: player.name, livery: player.livery, car: player.car ?? "tc", pose });
     }
     return out;
   }

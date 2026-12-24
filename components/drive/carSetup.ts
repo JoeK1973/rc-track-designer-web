@@ -46,7 +46,9 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC" };
+/** Is this class's car one with no rear diff, and no spool? */
+export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
 
 export type CarSetup = {
   name: string;
@@ -136,7 +138,7 @@ export type FieldDef = {
   label: string;
   unit?: string;
   axle: boolean;
-  /** Only on the 4WD car: the frontie has no rear diff, and its rules don't allow a spool. */
+  /** Only on the 4WD car: the front-wheel drive ones have no rear diff, and their rules don't allow a spool. */
   fourWheel?: boolean;
   min?: number;
   max?: number;
@@ -604,7 +606,7 @@ export function normaliseSetup(value: unknown): CarSetup {
 /** A setup as that class can have it (keep the same as the game's car_setup.gd). */
 export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   const s: CarSetup = { ...normaliseSetup(value), car: cls };
-  if (cls === "frontie") {
+  if (frontDrive(cls)) {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
@@ -613,10 +615,10 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
 
 /**
  * Whether a saved setup can be for that class. Those from before each class had
- * its own don't say, so they can be for any (with a spool, not the frontie).
+ * its own don't say, so they can be for any (with a spool, not the front-wheel drive ones).
  */
 export const suits = (saved: CarSetup, cls: SpeedClass) =>
-  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : cls !== "frontie" || saved.frontAxle !== "spool";
+  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !frontDrive(cls) || saved.frontAxle !== "spool";
 
 /**
  * The name a class's setup is saved under: with the class added if that name is
@@ -636,13 +638,13 @@ export function loadCurrentSetups(): CarSetups {
   const load = (cls: SpeedClass) => {
     try {
       const store = window.localStorage;
-      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (cls === "frontie" ? null : store.getItem(CURRENT_KEY));
+      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (frontDrive(cls) ? null : store.getItem(CURRENT_KEY));
       return forClass(raw ? JSON.parse(raw) : null, cls);
     } catch {
       return forClass(null, cls);
     }
   };
-  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie") };
+  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
@@ -726,8 +728,15 @@ export type DerivedSetup = {
   /** Extra rear grip change while braking (front diff effect). */
   rearBrakeGrip: number;
   yawDamping: number;
-  /** The same setup on the front-wheel drive car (missing on that one itself). */
+  /** The same setup on the two front-wheel drive cars (missing on those themselves): see partOf. */
   fwd?: DerivedSetup;
+  mtc?: DerivedSetup;
+  /** Its wheels (m), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
+  wheel: number;
+  tyre: number;
+  long: number;
+  wide: number;
+  ahead: number;
   /** How far the body sits ahead of where the 4WD car's does, from the centre of mass (m). */
   shift: number;
   /** Rolling drag from rear toe scrub (N per m/s). */
@@ -764,17 +773,36 @@ const droopOf = (axle: AxleSettings) => Math.max(0.2, 12 - axle.rideHeight - axl
 const damping = (axle: AxleSettings) =>
   (axle.shockOil / 450) * Math.pow(4 / axle.pistonHoles, 1.5) * SHOCK_POSITION_RATE[axle.shockPosition];
 
-function physical(setup: CarSetup, fwd: boolean) {
-  const L = NOMINAL_LENGTH + (setup.front.axleShim + setup.rear.axleShim) / 1000;
+/**
+ * How the cars differ. length: wheelbase (m); nose: extra weight on the front
+ * (%); narrower: than the setup sheet's touring car (mm); wheel and tyre: the
+ * wheels' radius and width (m); long, wide and ahead: see DerivedSetup; grip,
+ * bite and yaw: its tyres and how it settles, against the touring car's.
+ * Keep the same as CARS in the game's car_setup.gd.
+ */
+export const CARS: Record<CarId, { length: number; nose: number; narrower: number; wheel: number; tyre: number; long: number; wide: number; ahead: number; grip: number; bite: number; yaw: number }> = {
+  tc: { length: NOMINAL_LENGTH, nose: 0, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
+  // The front-wheel drive cars carry the motor and gearbox in the nose.
+  fwd: { length: NOMINAL_LENGTH, nose: 11, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
+  mtc: { length: 0.225, nose: 11, narrower: 25, wheel: 0.0273, tyre: 0.0242, long: 0.88, wide: 0.91, ahead: 0.0215, grip: 0.94, bite: 0.92, yaw: 0.75 },
+};
+
+/** The setup as one of the cars drives it. */
+export const partOf = (setup: DerivedSetup, car: CarId = "tc"): DerivedSetup => (car === "tc" ? setup : setup[car] ?? setup);
+
+function physical(setup: CarSetup, car: CarId) {
+  const size = CARS[car];
+  const { wheel, tyre, long, wide, ahead } = size;
+  const L = size.length + (setup.front.axleShim + setup.rear.axleShim) / 1000;
   // The CG stays put in the chassis; ballast sets where it is.
-  const frontWeight = setup.frontWeight + (fwd ? FWD_FRONT_WEIGHT : 0);
-  const shift = fwd ? (-NOMINAL_LENGTH * FWD_FRONT_WEIGHT) / 100 : 0;
-  const a = NOMINAL_LENGTH * (1 - frontWeight / 100) + setup.front.axleShim / 1000;
+  const frontWeight = setup.frontWeight + size.nose;
+  const shift = car === "tc" ? 0 : (-size.length * size.nose) / 100;
+  const a = size.length * (1 - frontWeight / 100) + setup.front.axleShim / 1000;
   const b = L - a;
   const rideAvg = (setup.front.rideHeight + setup.rear.rideHeight) / 2;
   const h = 0.0165 + rideAvg / 1000;
-  const tf = setup.front.trackWidth / 1000 - TYRE_WIDTH;
-  const tr = setup.rear.trackWidth / 1000 - TYRE_WIDTH;
+  const tf = (setup.front.trackWidth - size.narrower) / 1000 - tyre;
+  const tr = (setup.rear.trackWidth - size.narrower) / 1000 - tyre;
   const rc = (axle: AxleSettings, base: number) => base + (axle.rollCentre - 1) * 0.0025 + (axle.rideHeight - 5) / 1000;
   const hrf = rc(setup.front, 0.004);
   const hrr = rc(setup.rear, 0.006);
@@ -793,24 +821,21 @@ function physical(setup: CarSetup, fwd: boolean) {
   // rear droop and front bottoming.
   const pitchUpMax = Math.min(droopF / 1000 / a, Math.max(0.5, setup.rear.rideHeight - 1.5) / 1000 / b);
   const pitchDownMax = Math.min(droopR / 1000 / b, Math.max(0.5, setup.front.rideHeight - 1.5) / 1000 / a);
-  return { shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
+  return { wheel, tyre, long, wide, ahead, shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
 }
 
-/**
- * The front-wheel drive car carries its motor and gearbox in the nose: this
- * much more of its weight (%) is on the front wheels.
- */
-const FWD_FRONT_WEIGHT = 11;
 const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
-  return { ...derive(setup, false), fwd: derive(setup, true) };
+  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc") };
 }
 
-function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
+function derive(setup: CarSetup, car: CarId): DerivedSetup {
+  const fwd = car !== "tc";
+  const size = CARS[car];
   const s = setup;
   const d = DEFAULT_SETUP;
-  const phys = physical(s, fwd);
+  const phys = physical(s, car);
 
   // --- Handling modifiers (fractions, relative to the default setup) ---------
   const fMid: number[] = [];
@@ -897,7 +922,7 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
   // Diffs.
   const frontLock = s.frontAxle === "spool" && !fwd ? 1 : diffLock(s.frontDiffOil);
   const defaultFrontLock = d.frontAxle === "spool" ? 1 : diffLock(d.frontDiffOil);
-  const rearLock = diffLock(fwd ? d.rearDiffOil : s.rearDiffOil); // (the frontie hasn't got one)
+  const rearLock = diffLock(fwd ? d.rearDiffOil : s.rearDiffOil); // (front-wheel drive cars haven't got one)
   const dLockF = frontLock - defaultFrontLock;
   const dLockR = rearLock - diffLock(d.rearDiffOil);
   fOn.push(0.1 * dLockF);
@@ -912,7 +937,7 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
 
   // Club carpet grip: a touring car corners at about 2.1 g (with club
   // punch, an expert's 8.7 s on Frome Track 4 needs about that).
-  const mu = 2.5 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip];
+  const mu = 2.5 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip] * size.grip;
   const speedFactor = d.fdr / s.fdr;
 
   return {
@@ -922,8 +947,8 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
     camberF: s.front.camber,
     camberR: s.rear.camber,
     caster: s.caster,
-    cornerF: 112 * Math.min(1.4, Math.max(0.65, 1 + response)),
-    cornerR: 100,
+    cornerF: 112 * Math.min(1.4, Math.max(0.65, 1 + response)) * size.bite,
+    cornerR: 100 * size.bite,
     frontLock,
     rearLock,
     maxSpeedFactor: speedFactor,
@@ -946,7 +971,7 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
       ? { mid: clampGrip(FWD_GRIP.rear + sum(rMid)), on: FWD_GRIP.rearOn + sum(rOn), off: FWD_GRIP.rearOff + sum(rOff) }
       : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
     rearBrakeGrip,
-    yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)),
+    yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
     toeDrag: 0.035 * Math.max(0, s.rear.toe),
     kWheelF: wheelRate(s.front),
     kWheelR: wheelRate(s.rear),
@@ -963,4 +988,4 @@ function derive(setup: CarSetup, fwd: boolean): DerivedSetup {
 
 export const DEFAULT_DERIVED = deriveSetup(DEFAULT_SETUP);
 
-import type { SpeedClass } from "./carPhysics";
+import type { CarId, SpeedClass } from "./carPhysics";
