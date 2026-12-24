@@ -83,6 +83,7 @@ import {
   type RaceSetup,
 } from "./simPrefs";
 import { createVrAntialias } from "./vrAntialias";
+import { inHeadsetBrowser, joinStill, steadyFrameRate } from "./headset";
 import PauseMenu from "./PauseMenu";
 import OnlinePanel from "./OnlinePanel";
 import TrackPicker, { toRoomTrack } from "@/components/sim/TrackPicker";
@@ -955,8 +956,17 @@ function SimOnTrack({
     renderer.setPixelRatio(quality === "sharp" ? Math.min(Math.max(screen * 1.5, 2), 3) : Math.min(screen, quality === "fast" ? 1 : 2));
     const vrPicture = { aa: vrAa(simPrefs), scale: vrScale(simPrefs) };
     const vrAntialias = createVrAntialias(renderer);
+    /** Frames a second in the headset, shown under the speed if wanted. */
+    const rate = { on: simPrefs.vrRate === true, frames: 0, since: 0, shown: 0 };
     renderer.setSize(viewport.clientWidth, viewport.clientHeight);
-    renderer.shadowMap.enabled = true;
+    // A headset on its own goes without moving shadows: they take a third of the
+    // drawing. The baked ones on the floor, and the soft one under each car, stay.
+    const headset = inHeadsetBrowser();
+    renderer.shadowMap.enabled = !headset;
+    if (headset) {
+      const sharpest = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      renderer.capabilities.getMaxAnisotropy = () => sharpest;
+    }
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -980,7 +990,7 @@ function SimOnTrack({
     const span = Math.max(trackLength, trackWidth);
     overhead.position.set(trackLength / 2 + span * 0.12, 12, trackWidth / 2 + span * 0.18);
     overhead.target.position.set(trackLength / 2, 0, trackWidth / 2);
-    overhead.castShadow = true;
+    overhead.castShadow = !headset;
     // Standalone headsets and phones get a lighter shadow map.
     const lowPower = quality === "fast" || /OculusBrowser|Quest|Pico|Android|iPhone|iPad/i.test(navigator.userAgent);
     overhead.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
@@ -1051,8 +1061,10 @@ function SimOnTrack({
     };
     bakeGround();
     let simClosed = false;
+    const joinedShapes: THREE.BufferGeometry[] = [];
     void environment.propsReady.then((loaded) => {
       if (loaded && !simClosed) bakeGround();
+      if (headset && !simClosed) joinStill(environment.hall, [environment.roof, ...environment.ground], (shape) => joinedShapes.push(shape));
     });
 
     // Reflections and ambient light from the hall itself.
@@ -1481,6 +1493,14 @@ function SimOnTrack({
         change: (dir) => {
           vrPicture.aa = cycle(VR_AA_CHOICES.map(([n]) => n), vrPicture.aa, dir);
           saveSimPrefs({ vrAa: vrPicture.aa });
+        },
+      },
+      {
+        label: "Show frame rate",
+        value: () => (rate.on ? "On" : "Off"),
+        change: () => {
+          rate.on = !rate.on;
+          saveSimPrefs({ vrRate: rate.on });
         },
       },
       {
@@ -3053,7 +3073,15 @@ function SimOnTrack({
           overhead.shadow.map = null;
         }
       }
-      if (renderer.xr.isPresenting) xrFramesRef.current += 1;
+      if (renderer.xr.isPresenting) {
+        xrFramesRef.current += 1;
+        rate.frames += 1;
+        if (now - rate.since >= 1) {
+          rate.shown = Math.round(rate.frames / (now - rate.since));
+          rate.frames = 0;
+          rate.since = now;
+        }
+      }
 
       const wallNow = performance.now();
       const online = onlineRef.current;
@@ -3285,7 +3313,7 @@ function SimOnTrack({
               `Camera: ${watchPlaces[watchAt]}`,
             ]);
           } else vrHud.draw([
-            `${(Math.abs(car.forwardSpeed) * 3.6).toFixed(0)} km/h`,
+            `${(Math.abs(car.forwardSpeed) * 3.6).toFixed(0)} km/h${rate.on ? `   ${rate.shown} fps` : ""}`,
             track.startLine
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
               : "No start line – draw one in the designer",
@@ -3376,6 +3404,7 @@ function SimOnTrack({
       audio?.dispose();
       audioRef.current = null;
       environment.dispose();
+      joinedShapes.forEach((shape) => shape.dispose());
       envTarget.dispose();
       carModel.dispose();
       for (const id of [...remotes.keys()]) disposeRemote(id);
@@ -3421,6 +3450,7 @@ function SimOnTrack({
       });
       renderer.xr.setFramebufferScaleFactor(vrScale(loadSimPrefs()));
       await setSessionWithBaseLayer(renderer, session);
+      if (inHeadsetBrowser()) void steadyFrameRate(session);
       settingsRef.current.inVr = true;
       setInVr(true);
       // If the headset never asks for a frame (within 15 s, as runtimes can be slow

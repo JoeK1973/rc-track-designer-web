@@ -183,6 +183,8 @@ export type SimPrefs = {
   /** Samples a pixel in the headset, its resolution (1 is the headset's own choice), and how finely the page is drawn. */
   vrAa?: number;
   vrScale?: number;
+  /** The headset shows its frames a second. */
+  vrRate?: boolean;
   picture?: string;
 };
 

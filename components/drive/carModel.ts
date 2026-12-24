@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR, type CarId } from "./carPhysics";
+import { carFile, inHeadsetBrowser, joinColoured } from "./headset";
 
 /** The MTC's own colours and paint jobs, after the five every car has. */
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
@@ -666,6 +667,9 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     return item;
   };
   const root = new THREE.Group();
+  // Lacquer is a second shine worked out for every dot: too much for a headset on its own.
+  const light = inHeadsetBrowser();
+  const lacquer = light ? 0 : 1;
 
   // Body shell.
   const liveryCanvas = document.createElement("canvas");
@@ -680,7 +684,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       map: liveryTexture,
       roughness: 0.32,
       metalness: 0.05,
-      clearcoat: 1,
+      clearcoat: lacquer,
       clearcoatRoughness: 0.05,
       side: THREE.DoubleSide,
     })
@@ -702,7 +706,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       map: atlasTexture,
       roughness: 0.32,
       metalness: 0.05,
-      clearcoat: 1,
+      clearcoat: lacquer,
       clearcoatRoughness: 0.05,
       vertexColors: true,
       side: THREE.DoubleSide,
@@ -852,7 +856,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     const shell: Shell = { model: null, material: null, maps: new Map(), wheels: [], own: [] };
     shells[which] = shell;
     new GLTFLoader().load(
-      `/models/${SHELLS[which]}_car.glb`,
+      carFile(`${SHELLS[which]}_car`),
       (gltf) => {
         const model = gltf.scene;
         model.traverse((child) => {
@@ -862,7 +866,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
           const source = keep(mesh.material as THREE.MeshStandardMaterial);
           mesh.castShadow = source.name !== "Glass" && source.name !== "ClearWing";
           if (!source.name.endsWith("Livery")) return;
-          shell.material = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
+          shell.material = keep(new THREE.MeshPhysicalMaterial({ map: source.map, roughness: 0.32, metalness: 0.05, clearcoat: lacquer, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
           if (source.map) {
             source.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
             shell.maps.set("blaze", keep(source.map));
@@ -879,6 +883,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         const wheel = model.getObjectByName("Wheel");
         if (wheel) {
           wheel.removeFromParent();
+          if (light) joinColoured(wheel, keep);
           shell.own = wheelGroups.map((group) => {
             const one = wheel.clone();
             one.visible = false;
@@ -886,6 +891,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
             return one;
           });
         }
+        if (light) joinColoured(model, keep, shell.material);
         model.visible = false;
         shell.model = model;
         root.add(model);
@@ -951,7 +957,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       transparent: true,
       opacity: 0.32,
       roughness: 0.05,
-      clearcoat: 1,
+      clearcoat: lacquer,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
@@ -977,7 +983,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   keep(parts.nut);
   keep(parts.dot);
   const tyreMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 }));
-  const rimMaterial = keep(new THREE.MeshPhysicalMaterial({ color: 0xf6f6f4, roughness: 0.35, clearcoat: 0.6 }));
+  const rimMaterial = keep(new THREE.MeshPhysicalMaterial({ color: 0xf6f6f4, roughness: 0.35, clearcoat: 0.6 * lacquer }));
   const nutMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x2b6fe0, roughness: 0.3, metalness: 0.8 }));
   const dotMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xff3d8b, roughness: 0.5 }));
 
@@ -1044,7 +1050,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // Blender-built car supplies the wheels and stands in if it's missing.
   let builtParts: THREE.Object3D[] = [];
   let convertedBody: THREE.Object3D | null = null;
-  new GLTFLoader().load(
+  // (a headset does without: it only shows until the touring car has loaded)
+  if (!light) new GLTFLoader().load(
     "/models/car_body.glb",
     (gltf) => {
       const model = gltf.scene.getObjectByName("Body");
@@ -1071,7 +1078,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     () => undefined
   );
   new GLTFLoader().load(
-    "/models/car.glb",
+    carFile("car"),
     (gltf) => {
       if (disposed) {
         gltf.scene.traverse((child) => {
@@ -1121,6 +1128,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       root.add(modelBody, modelWing, modelChassis);
 
       modelWheel.position.set(0, 0, 0);
+      if (light) joinColoured(modelWheel, keep);
       for (const group of wheelGroups) {
         // (the other cars' own wheels stay)
         const others = Object.values(shells).flatMap((shell) => shell.own);
@@ -1137,7 +1145,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // stay the model above). Pivots: WheelFR/FL/RR/RL in the order of
   // `spinners` (front right, front left, rear right, rear left).
   new GLTFLoader().load(
-    "/models/touring_car.glb",
+    carFile("touring_car"),
     (gltf) => {
       const model = gltf.scene;
       const touringBody = model.getObjectByName("Body") as THREE.Mesh | undefined;
@@ -1158,7 +1166,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
           // Painted Lexan: the model's metalness map reads as chrome.
           roughness: source.roughness,
           metalness: LIVERIES[currentLivery]?.metallic ? 0.55 : 0.05,
-          clearcoat: 1,
+          clearcoat: lacquer,
           clearcoatRoughness: 0.06,
         })
       );
