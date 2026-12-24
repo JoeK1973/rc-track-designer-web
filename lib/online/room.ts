@@ -29,6 +29,7 @@ import { db } from "@/lib/firestore";
 import type { HallMargins } from "@/lib/hallMargins";
 import type { HallBoards } from "@/lib/hallBoards";
 import { piecesFromRoom } from "@/lib/arcPiece";
+import { needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import type { PitTable } from "@/lib/pitTables";
 import type { ViewPoint } from "@/lib/viewPoints";
 
@@ -50,6 +51,8 @@ export type RoomTrack = {
   /** The designer's finals grid, pole first (older rooms: absent). */
   gridPositions?: Array<{ x: number; y: number; rotation: number }>;
   pieces: Array<{ type: string; length: number; x: number; y: number; rotation: number }>;
+  /** Only in rooms on the game's outdoor tracks, which we can't join (outdoorRoom.ts). */
+  outdoor?: unknown;
 };
 
 export type RoomInfo = { code: string; hostUid: string; hostName: string; track: RoomTrack };
@@ -290,6 +293,8 @@ export class RoomConnection {
         "You're signed in as this room's host. Each driver needs their own account: sign in with a different one to join."
       );
     }
+    const outdoors = outdoorName(room.track);
+    if (outdoors) throw new Error(needsTheGame(outdoors, this.code));
     const hostId = room.hostUid;
     const pc = new RTCPeerConnection({ iceServers: (await iceServers()).servers });
     const link: Link = { peerId: hostId, pc, state: null, ctl: null, offerSdp: "" };

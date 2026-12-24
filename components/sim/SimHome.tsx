@@ -173,7 +173,7 @@ function Multiplayer({
       </div>
       <p className={styles.hint}>
         Race friends in a private room, on the website or in the RC Track Designer game (desktop and VR). The host picks the track;
-        everyone else joins with the room code or invite link. In a room the host can also run a race event: heats, qualifying
+        everyone else joins with the room code or invite link. (Rooms on outdoor tracks are only for the game.) In a room the host can also run a race event: heats, qualifying
         and finals.
       </p>
       {!user ? (

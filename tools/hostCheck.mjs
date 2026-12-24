@@ -6,6 +6,8 @@ import { register } from "node:module";
 register("./eventCrossLoader.mjs", import.meta.url);
 const { OnlineRace } = await import("../components/drive/onlineRace.ts");
 
+const { outdoorName } = await import("../lib/online/outdoorRoom.ts");
+
 let failures = 0;
 const check = (what, ok, detail = "") => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${what}${ok ? "" : "   " + JSON.stringify(detail)}`);
@@ -220,6 +222,21 @@ h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false 
 check("an older version can't follow", h.cantChangeTrack().includes("Olga"), h.cantChangeTrack());
 h.connection.drop("g3");
 check("so not with them here", h.cantChangeTrack() === "", h.cantChangeTrack());
+
+// Rooms on outdoor tracks, which only the game has.
+const outdoors = { name: "Colchester: Friday night", outdoor: { track: "cmcc", version: "x", layout: { name: "Friday night", barriers: [] } }, pieces: null };
+check("an indoor room isn't an outdoor one", outdoorName({ name: "Test", pieces: [] }) === null && outdoorName(null) === null && outdoorName({ name: "Test", outdoor: null, pieces: [] }) === null);
+check("an outdoor one says where it is", outdoorName(outdoors) === "Colchester: Friday night", outdoorName(outdoors));
+const before = store.saved;
+store.saved = outdoors;
+g1.handleControl("h", { t: "track", n: 99 });
+await settle();
+check("a room that's gone outdoors isn't followed", g1.getSnapshot().message.includes("Colchester: Friday night") && g1.track.name === "Fourth" && !moved.g1.includes("Colchester: Friday night"), g1.getSnapshot().message);
+store.saved = before;
+g2.handleControl("h", { t: "removed", why: "Outdoors: get the game." });
+g2.handleClose("h");
+check("taken out, with the reason", g2.getSnapshot().message === "Outdoors: get the game.", g2.getSnapshot().message);
+g2.handleOpen("h");
 
 h.startPractice();
 h.createEvent();

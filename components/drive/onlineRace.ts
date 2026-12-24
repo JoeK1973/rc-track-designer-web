@@ -11,7 +11,7 @@
 //
 // A race waits for its drivers: each says when they're ready ({ t: "ready" }),
 // everyone sees who is (in the roster), and the host can leave out whoever
-// isn't, or take them out of the room ({ t: "removed" }). Drivers on versions
+// isn't, or take them out of the room ({ t: "removed" }; `why` when there's a reason). Drivers on versions
 // from before that (no "ready" in their hello) aren't waited for.
 //
 // Outside a race event the host can also run a timed practice ({ t:
@@ -20,6 +20,7 @@
 // message and just carry on driving.
 
 import { END_WINDOW } from "@/lib/raceEnd";
+import { needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
 import * as RE from "@/lib/online/raceEvent";
 import * as RB from "@/lib/online/raceBoard";
@@ -184,7 +185,7 @@ export class OnlineRace {
   private nextHeld = -1;
   /** The next race is held up by drivers who aren't ready (guests: the host says so). */
   private waiting = false;
-  private removed = false;
+  private removed = "";
   /** Host: the last practice's drivers (fastest first), the last race's (in finishing order), and the grid of the race being run. */
   private practiceOrder: string[] = [];
   private resultOrder: string[] = [];
@@ -309,7 +310,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, web: true });
       this.ping();
     }
     void peerId;
@@ -317,7 +318,7 @@ export class OnlineRace {
 
   handleClose(peerId: string) {
     if (this.connection.role === "guest") {
-      this.emit({ connected: false, message: this.removed ? "The host took you out of the room." : "The host has left the room." });
+      this.emit({ connected: false, message: this.removed || "The host has left the room." });
       return;
     }
     this.players.delete(peerId);
@@ -407,7 +408,7 @@ export class OnlineRace {
         if (host && this.players.has(fromId)) this.recordPractice(fromId, Number(message.time));
         break;
       case "removed":
-        if (!host) this.removed = true;
+        if (!host) this.removed = typeof message.why === "string" && message.why ? message.why.slice(0, 300) : "The host took you out of the room.";
         break;
       case "ping":
         if (host) this.connection.sendControl({ t: "pong", t0: message.t0, host: performance.now() }, fromId);
@@ -569,6 +570,13 @@ export class OnlineRace {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const room = await this.connection.reload().catch(() => null);
       if (this.fetching !== n || !this.snapshot.connected) return; // (changed again meanwhile, or we've left)
+      const outdoors = outdoorName(room?.track);
+      if (outdoors) {
+        // (a host doesn't move there with us in the room: this is for joining as it moves)
+        this.fetching = 0;
+        this.emit({ message: needsTheGame(outdoors, this.connection.code) });
+        return;
+      }
       if (room) {
         this.fetching = 0;
         this.trackNo = n;
