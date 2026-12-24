@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
+import { GAME_URL, needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
@@ -43,7 +44,9 @@ export default function RaceRoom({ room }: { room: string }) {
     };
   }, [user, code]);
 
-  if (info && code) {
+  const outdoors = info ? outdoorName(info.track) : null;
+
+  if (info && code && !outdoors) {
     return (
       <TrackDriveSim
         pieces={info.track.pieces as DrivePiece[]}
@@ -79,6 +82,20 @@ export default function RaceRoom({ room }: { room: string }) {
             Sign in
           </Link>{" "}
           <Link href={`/register?next=${encodeURIComponent(`/race?room=${code}`)}`}>Create an account</Link>
+        </p>
+      </>
+    );
+  else if (outdoors)
+    body = (
+      <>
+        <p className="auth-intro">{needsTheGame(outdoors, code)}</p>
+        <p>
+          <a className="primary-button" href={GAME_URL} target="_blank" rel="noreferrer">
+            Get the game
+          </a>{" "}
+          <Link className="secondary-button" href="/sim">
+            Main menu
+          </Link>
         </p>
       </>
     );
