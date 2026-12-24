@@ -86,7 +86,7 @@ export default function SimHome() {
       <div className={styles.panel}>
         {page === "home" && (
           <div className={styles.home}>
-            <h1 className={styles.title}>RC Track Sim</h1>
+            <h1 className={styles.title}>RC Track Designer</h1>
             <p className={styles.subtitle}>1/10 electric touring car racing</p>
             <button type="button" className={styles.big} onClick={() => (setHostMode(false), setPage("single"))}>
               Single player
@@ -172,7 +172,7 @@ function Multiplayer({
         </button>
       </div>
       <p className={styles.hint}>
-        Race friends in a private room, on the website or in the RC Track Sim game (desktop and VR). The host picks the track;
+        Race friends in a private room, on the website or in the RC Track Designer game (desktop and VR). The host picks the track;
         everyone else joins with the room code or invite link. In a room the host can also run a race event: heats, qualifying
         and finals.
       </p>
