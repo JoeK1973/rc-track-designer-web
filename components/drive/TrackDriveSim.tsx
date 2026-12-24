@@ -25,7 +25,7 @@ const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
 /** How far ahead of the middle of the rostrum a driver's eyes are in VR: 5 cm behind the front rail. */
 const VR_EYE_AHEAD = 0.56;
 const EYE_MAX = 2.0;
-import { buildCarModel, LIVERIES, type LiveryId } from "./carModel";
+import { buildCarModel, LIVERIES, liveriesFor, liveryFor, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose, marshalToLine } from "./laneLine";
 import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
 import { Ghost, layoutKey } from "./ghost";
@@ -1451,9 +1451,10 @@ function SimOnTrack({
       },
       {
         label: "Livery",
-        value: () => LIVERIES[settingsRef.current.livery].label,
+        value: () => LIVERIES[liveryFor(settingsRef.current.livery, carOf(settingsRef.current.speedClass))].label,
         change: (dir) => {
-          const next = cycle(Object.keys(LIVERIES) as LiveryId[], settingsRef.current.livery, dir);
+          const which = carOf(settingsRef.current.speedClass);
+          const next = cycle(liveriesFor(which), liveryFor(settingsRef.current.livery, which), dir);
           settingsRef.current.livery = next;
           setLivery(next);
         },
@@ -3548,11 +3549,11 @@ function SimOnTrack({
           </select>
           <select
             className={styles.select}
-            value={livery}
+            value={liveryFor(livery, carOf(speedClass))}
             onChange={(event) => setLivery(event.target.value as LiveryId)}
             aria-label="Car livery"
           >
-            {(Object.keys(LIVERIES) as LiveryId[]).map((key) => (
+            {liveriesFor(carOf(speedClass)).map((key) => (
               <option key={key} value={key}>
                 🎨 {LIVERIES[key].label}
               </option>

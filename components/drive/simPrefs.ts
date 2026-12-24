@@ -18,6 +18,24 @@ export const LIVERY_CHOICES: Array<[string, string]> = [
   ["scarlet", "Scarlet"],
   ["sunburst", "Sunburst"],
 ];
+/** And the MTC's own. */
+export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
+  ["orange", "Orange"],
+  ["lime", "Lime"],
+  ["teal", "Teal"],
+  ["sky", "Sky blue"],
+  ["purple", "Purple"],
+  ["pink", "Pink"],
+  ["white", "White"],
+  ["riptide", "Riptide"],
+  ["magma", "Magma"],
+  ["venom_pro", "Venom"],
+  ["nebula", "Nebula"],
+  ["tiki", "Tiki"],
+  ["glacier", "Glacier"],
+  ["sunset", "Sunset"],
+  ["midas", "Midas"],
+];
 
 /** Single player: drive as you like, against the clock, or against the computer. */
 export type DriveMode = "open" | "timed" | "race";

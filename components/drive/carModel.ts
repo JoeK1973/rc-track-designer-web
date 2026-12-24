@@ -6,7 +6,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR, type CarId } from "./carPhysics";
 
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst";
+/** The MTC's own colours and paint jobs, after the five every car has. */
+export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId;
 
 type Livery = {
   label: string;
@@ -18,15 +20,40 @@ type Livery = {
   roof: string;
   number: string;
   metallic?: boolean;
+  /** The only car it fits (all of them if missing). */
+  only?: CarId;
 };
 
+const mtcOnly = (label: string, base: string): Livery => ({ label, base, accent: "#111417", sweep: "#f4f6f8", roof: "#f4f6f8", number: "8", only: "mtc" });
+
+/** Their order goes over the network: only ever add to the end, the same as LIVERY_IDS in the game's online_race.gd. */
 export const LIVERIES: Record<LiveryId, Livery> = {
   blaze: { label: "Blue blaze", base: "#1f56d1", accent: "#ff7417", sweep: "#f4f6f8", roof: "#16337f", number: "12" },
   venom: { label: "Green venom", base: "#2bd13e", accent: "#111417", sweep: "#c7ff3d", roof: "#0d1a10", number: "7" },
   silver: { label: "Silver arrow", base: "#c3c8ce", accent: "#d4202a", sweep: "#2a2f36", roof: "#2a2f36", number: "3", metallic: true },
   scarlet: { label: "Scarlet", base: "#d91f26", accent: "#ffffff", sweep: "#151515", roof: "#151515", number: "21" },
   sunburst: { label: "Sunburst", base: "#ffcc12", accent: "#141414", sweep: "#ff4f12", roof: "#141414", number: "44" },
+  orange: mtcOnly("Orange", "#ff6a00"),
+  lime: mtcOnly("Lime", "#9be000"),
+  teal: mtcOnly("Teal", "#00a596"),
+  sky: mtcOnly("Sky blue", "#12a5ea"),
+  purple: mtcOnly("Purple", "#6a22c9"),
+  pink: mtcOnly("Pink", "#ff2f92"),
+  white: mtcOnly("White", "#f1f3f5"),
+  riptide: mtcOnly("Riptide", "#0a2c9c"),
+  magma: mtcOnly("Magma", "#e02a10"),
+  venom_pro: mtcOnly("Venom", "#e2f500"),
+  nebula: mtcOnly("Nebula", "#ff45b4"),
+  tiki: mtcOnly("Tiki", "#ff7f11"),
+  glacier: mtcOnly("Glacier", "#00a79a"),
+  sunset: mtcOnly("Sunset", "#ff3f7a"),
+  midas: mtcOnly("Midas", "#d39a26"),
 };
+
+/** A livery as a car can wear it: blue if it's another car's. */
+export const liveryFor = (id: LiveryId, car: CarId): LiveryId => (LIVERIES[id] && (LIVERIES[id].only ?? car) === car ? id : "blaze");
+/** The ones a car can wear. */
+export const liveriesFor = (car: CarId) => (Object.keys(LIVERIES) as LiveryId[]).filter((id) => liveryFor(id, car) === id);
 
 /* ------------------------------------------------------------------ */
 /* Body shape                                                          */
@@ -680,8 +707,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   let disposed = false;
   const applyTouringLivery = () => {
     if (!touringMaterial || !touringBlaze) return;
-    const id = currentLivery;
-    if (id === "blaze" || !LIVERIES[id]) {
+    const id = liveryFor(currentLivery, "tc");
+    if (id === "blaze") {
       touringMaterial.map = touringBlaze;
       touringMaterial.needsUpdate = true;
       return;
@@ -709,7 +736,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     currentLivery = id;
     applyTouringLivery();
     applyShellLivery();
-    const livery = LIVERIES[id] ?? LIVERIES.blaze;
+    const livery = LIVERIES[liveryFor(id, "tc")];
     paintLivery(liveryCanvas, livery);
     liveryTexture.needsUpdate = true;
     paintBodyAtlas(atlasCanvas, livery);
@@ -742,7 +769,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     const shell = shells[which];
     if (which === "tc" || !shell?.material) return;
     const material = shell.material;
-    const id: LiveryId = LIVERIES[currentLivery] ? currentLivery : "blaze";
+    const id = liveryFor(currentLivery, which);
     material.metalness = LIVERIES[id].metallic ? 0.55 : 0.05;
     const ready = shell.maps.get(id);
     if (ready) {
