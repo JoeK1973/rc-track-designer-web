@@ -17,6 +17,9 @@ export type TyreCompound = "soft" | "medium" | "hard";
 export type TrackGrip = "low" | "medium" | "high";
 export type FrontAxleType = "gearDiff" | "spool";
 
+/** The MTC's motors (see MOTORS). */
+export type Motor = "21.5T" | "17.5T";
+
 export type AxleSettings = {
   /** Chassis height at rest, mm. */
   rideHeight: number;
@@ -66,6 +69,9 @@ export type CarSetup = {
   trackGrip: TrackGrip;
   /** Final drive ratio. */
   fdr: number;
+  /** The MTC's motor, and its timing in degrees (the 17.5T's is fixed). Other classes keep the baseline's. */
+  motor: Motor;
+  motorTiming: number;
   /** ESC punch, 1 (soft) … 10 (aggressive). */
   punch: number;
   /** ESC brake strength, %. */
@@ -116,6 +122,8 @@ export const DEFAULT_SETUP: CarSetup = {
   tyre: "medium",
   trackGrip: "medium",
   fdr: 5.5,
+  motor: "21.5T",
+  motorTiming: 40,
   punch: 6,
   brakeStrength: 85,
   dragBrake: 18,
@@ -140,6 +148,9 @@ export type FieldDef = {
   axle: boolean;
   /** Only on the 4WD car: the front-wheel drive ones have no rear diff, and their rules don't allow a spool. */
   fourWheel?: boolean;
+  /** Only in this class, and only with this motor. */
+  onlyClass?: SpeedClass;
+  onlyMotor?: Motor;
   min?: number;
   max?: number;
   step?: number;
@@ -147,6 +158,10 @@ export type FieldDef = {
   /** Effect of increasing / decreasing the value (front, rear or both). */
   help: { up: string; down: string; upRear?: string; downRear?: string; note?: string };
 };
+
+/** Whether a class's sheet has this setting, as it's set now (keep the same as the game's setup_sheet.gd). */
+export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
+  !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
 export type SectionDef = { title: string; fields: FieldDef[] };
 
@@ -485,6 +500,37 @@ export const SETUP_SECTIONS: SectionDef[] = [
     title: "Electronics",
     fields: [
       {
+        key: "motor",
+        label: "Motor",
+        axle: false,
+        onlyClass: "mtc",
+        options: [
+          { value: "21.5T", label: "21.5T" },
+          { value: "17.5T", label: "17.5T (40°)" },
+        ],
+        help: {
+          up: "17.5T: a little more power and top speed, with its timing fixed at 40°.",
+          down: "21.5T: pulls well from low speed, and you set its timing yourself.",
+          note: "Both race in the same class. Suit the final drive ratio to the motor and the track.",
+        },
+      },
+      {
+        key: "motorTiming",
+        label: "Motor timing",
+        unit: "°",
+        axle: false,
+        onlyClass: "mtc",
+        onlyMotor: "21.5T",
+        min: 0,
+        max: 60,
+        step: 5,
+        help: {
+          up: "More timing: more revs and top speed, less pull out of slow corners.",
+          down: "Less timing: more pull from low speed, lower top speed.",
+          note: "Most power is at about 55°. With more timing, try a slightly higher final drive ratio.",
+        },
+      },
+      {
         key: "fdr",
         label: "Final drive ratio",
         axle: false,
@@ -603,6 +649,24 @@ export function normaliseSetup(value: unknown): CarSetup {
   return merged as CarSetup;
 }
 
+/**
+ * The MTC's motors: revs and pull against the 21.5T at 40° (which the class's
+ * numbers in carPhysics.ts are for). The 21.5T at its best timing is meant to
+ * be very nearly as quick as the 17.5T, never quicker, as they share a class.
+ * Keep the same as MOTORS in the game's car_setup.gd.
+ */
+const MOTORS: Record<Motor, { revs: number; pull: number; fixed: boolean }> = {
+  "21.5T": { revs: 1, pull: 1, fixed: false },
+  "17.5T": { revs: 1.14, pull: 0.95, fixed: true },
+};
+
+/** Timing gives revs for pull, and past about 55° costs more than it gives. */
+function motorOf(setup: CarSetup) {
+  const motor = MOTORS[setup.motor] ?? MOTORS["21.5T"];
+  const more = motor.fixed ? 0 : (setup.motorTiming - DEFAULT_SETUP.motorTiming) / 10;
+  return { revs: motor.revs * (1 + 0.08 * more), pull: motor.pull * (1 - 0.02 * more - 0.015 * Math.max(0, more) ** 2) };
+}
+
 /** A setup as that class can have it (keep the same as the game's car_setup.gd). */
 export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   const s: CarSetup = { ...normaliseSetup(value), car: cls };
@@ -610,6 +674,9 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
+  if (cls !== "mtc" || !(s.motor in MOTORS)) s.motor = DEFAULT_SETUP.motor;
+  const timing = Number(s.motorTiming);
+  s.motorTiming = cls === "mtc" && !MOTORS[s.motor].fixed && Number.isFinite(timing) ? Math.min(60, Math.max(0, timing)) : DEFAULT_SETUP.motorTiming;
   return s;
 }
 
@@ -939,6 +1006,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
   // punch, an expert's 8.7 s on Frome Track 4 needs about that).
   const mu = 2.5 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip] * size.grip;
   const speedFactor = d.fdr / s.fdr;
+  const motor = car === "mtc" ? motorOf(s) : { revs: 1, pull: 1 };
 
   return {
     ...phys,
@@ -951,8 +1019,8 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     cornerR: 100 * size.bite,
     frontLock,
     rearLock,
-    maxSpeedFactor: speedFactor,
-    driveFactor: 1 / speedFactor,
+    maxSpeedFactor: speedFactor * motor.revs,
+    driveFactor: motor.pull / speedFactor,
     punchRate: 2 + s.punch * 1.6,
     brakeDecel: 12 * (s.brakeStrength / 100),
     dragDecel: 12 * (s.dragBrake / 100),

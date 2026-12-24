@@ -13,6 +13,7 @@ import {
   cloneSetup,
   forClass,
   frontDrive,
+  hasField,
   loadSavedSetups,
   nameFor,
   suits,
@@ -72,7 +73,7 @@ const fixesFor = (fixes: string[], cls: SpeedClass) =>
 
 export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
-  const has = (field: FieldDef) => !frontDrive(speedClass) || !field.fourWheel;
+  const has = (field: FieldDef) => hasField(field, setup, speedClass);
   const [everySaved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
   const saved = everySaved.filter((item) => suits(item, speedClass));
   const [selection, setSelection] = useState<Selection | null>(null);

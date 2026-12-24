@@ -654,6 +654,9 @@ function SimOnTrack({
   const derivedNow = useMemo(() => deriveSetup(carSetup), [carSetup]);
   const derivedRef = useRef(derivedNow);
   derivedRef.current = derivedNow;
+  // (the MTC's says which motor it has)
+  const motorRef = useRef(carSetup.motor);
+  motorRef.current = carSetup.motor;
   const setupNameRef = useRef("");
   setupNameRef.current = carSetup.name;
   const toastRef = useRef<(message: string) => void>(() => undefined);
@@ -2591,7 +2594,7 @@ function SimOnTrack({
         best: formatTime(bestLap),
         valid: lapValid,
         speedKmh: Math.abs(car.forwardSpeed) * 3.6,
-        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label,
+        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current),
         places: [],
       };
       if (!online && versus.active) {
