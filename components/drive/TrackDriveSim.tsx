@@ -1970,6 +1970,7 @@ function SimOnTrack({
     };
     const vrOffset = new THREE.Vector3();
 
+    let rateEye = 0;
     const updateCamera = (dt: number) => {
       updateStand(dt);
       const mode: CameraMode = player.rec ? "rostrum" : settingsRef.current.cameraMode;
@@ -1981,6 +1982,7 @@ function SimOnTrack({
 
       if (renderer.xr.isPresenting) {
         vrHud.mesh.visible = true;
+        vrHud.mesh.scale.setScalar(1);
         // The headset drives the camera; we move the rig (the player's feet).
         if (mode === "chase" || mode === "onboard") {
           const scale = mode === "chase" ? 0.12 : 0.065;
@@ -2027,8 +2029,15 @@ function SimOnTrack({
           );
           rig.position.addScaledVector(alongRostrum, stand.now);
           rig.rotation.set(0, turn, 0);
-          // On the rostrum the timing board does the job of the readout.
-          vrHud.mesh.visible = !!player.rec;
+          // On the rostrum the timing board does the job of the readout, but only the readout has the frame rate.
+          vrHud.mesh.visible = !!player.rec || rate.on;
+          if (rate.on && !player.rec) {
+            // Above the track, small, and still unless you sit down or stand up.
+            if (Math.abs(realEye - rateEye) > 0.15) rateEye = realEye;
+            vrHud.mesh.position.set(vrHome.x, rateEye + 0.12, vrHome.z - 1);
+            vrHud.mesh.rotation.x = 0.12;
+            vrHud.mesh.scale.setScalar(0.7);
+          }
         }
         return;
       }
