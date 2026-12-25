@@ -155,8 +155,10 @@ export const PICTURE_CHOICES: Array<[Picture, string]> = [
   ["sharp", "Sharp"],
 ];
 export type Picture = "fast" | "normal" | "sharp";
-/** The saved choices, with anything missing or odd filled in. */
-export const vrAa = (prefs: SimPrefs) => VR_AA_CHOICES.find(([n]) => n === prefs.vrAa)?.[0] ?? 4;
+/** The saved choices, with anything missing or odd filled in.
+ * (A headset on its own always has the browser's own 4×: any other needs a second
+ * picture and a copy, which costs it far more, and gets nothing from soft edges.) */
+export const vrAa = (prefs: SimPrefs) => (inHeadsetBrowser() ? undefined : VR_AA_CHOICES.find(([n]) => n === prefs.vrAa))?.[0] ?? 4;
 /** (a headset on its own: Joe's pick on a Quest 2, with soft edges) */
 export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? (inHeadsetBrowser() ? 1.25 : 1);
 export const vrEdges = (prefs: SimPrefs) => EDGE_CHOICES.find(([n]) => n === prefs.vrEdges)?.[0] ?? EDGE_USUAL;
@@ -202,6 +204,8 @@ export type SimPrefs = {
   vrRate?: boolean;
   /** How coarsely a headset's own browser draws the edges of the view: see EDGE_CHOICES. */
   vrEdges?: number;
+  /** There, a smaller picture while frames are late (on unless it's false). */
+  vrSmooth?: boolean;
   picture?: string;
 };
 

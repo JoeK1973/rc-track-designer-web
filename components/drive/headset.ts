@@ -320,3 +320,97 @@ export function joinColoured(object: THREE.Object3D, keep: <T extends { dispose:
   for (const part of parts) part.mesh.removeFromParent();
   object.add(mesh);
 }
+
+/** The time each frame is shown, in whole refreshes of the headset's screen.
+ * The head's movement is smoothed by the headset itself but a car's isn't, so
+ * a timestamp that's a few milliseconds out shows as a car that jumps. */
+export function screenClock() {
+  let shown = -1;
+  return (time: number, rate: number | undefined) => {
+    if (!rate) return time;
+    const period = 1 / rate;
+    const passed = Math.max(1, Math.round((time - shown) / period));
+    if (shown < 0 || passed > 6) shown = time;
+    else {
+      shown += passed * period;
+      shown += (time - shown) * 0.05; // (never drifts away from the real time)
+    }
+    return shown;
+  };
+}
+
+/** Keeps up with the headset's screen: when frames are late because of the
+ * drawing, each eye's picture is made a little smaller, and bigger again once
+ * there's room. */
+export function pictureKeeper() {
+  const SMALLEST = 0.7;
+  let scale = 1;
+  let given = 1;
+  let most = 1;
+  let mostUntil = 0;
+  let raisedAt = -Infinity;
+  let last = -1;
+  let since = 0;
+  let frames = 0;
+  let late = 0;
+  let work = 0;
+  let clean = 0;
+  const keeper = {
+    /** This frame's work for the processor, in ms (an average, for the panel). */
+    workMs: 0,
+    /** Each frame in VR: the time (s), what the last frame's work took (ms), and the screen's rate. */
+    frame(now: number, workMs: number, rate: number | undefined, on: boolean, renderer: THREE.WebGLRenderer) {
+      const period = 1 / (rate || 72);
+      const gap = now - last;
+      last = now;
+      if (gap > 0.5 || gap < 0) {
+        // Just started, or the headset was off.
+        since = now;
+        frames = late = work = clean = 0;
+      } else {
+        frames += 1;
+        work += workMs;
+        if (gap > period * 1.5) late += 1;
+      }
+      if (now - since >= 1 && frames > 0) {
+        keeper.workMs = work / frames;
+        if (now > mostUntil) most = 1;
+        if (late >= 4) {
+          clean = 0;
+          // (a smaller picture is no help when it's the processor that's late)
+          if (keeper.workMs < period * 1000 * 0.75) {
+            if (now - raisedAt < 4) {
+              most = Math.max(SMALLEST, scale - 0.05);
+              mostUntil = now + 60;
+            }
+            scale = Math.max(SMALLEST, scale - (late > 12 ? 0.1 : 0.05));
+          }
+        } else if (late <= 1) {
+          clean += 1;
+          if (clean >= 5 && scale < most) {
+            scale = Math.min(most, scale + 0.05);
+            raisedAt = now;
+            clean = 0;
+          }
+        }
+        since = now;
+        frames = late = work = 0;
+      }
+      const wanted = on ? scale : 1;
+      if (wanted === given) return;
+      const space = renderer.xr.getReferenceSpace();
+      const views = space ? renderer.xr.getFrame()?.getViewerPose(space)?.views : undefined;
+      if (!views?.length || !views[0].requestViewportScale) return;
+      for (const view of views) view.requestViewportScale(wanted); // (from the next frame)
+      given = wanted;
+    },
+    /** A new time in VR starts with the full picture. */
+    reset() {
+      scale = given = most = 1;
+      mostUntil = 0;
+      raisedAt = -Infinity;
+      last = -1;
+    },
+  };
+  return keeper;
+}

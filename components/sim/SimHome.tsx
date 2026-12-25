@@ -16,7 +16,7 @@ import { auth } from "@/lib/firebase";
 import { normaliseRoomCode } from "@/lib/online/room";
 import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
 import type { SpeedClass } from "@/components/drive/carPhysics";
-import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, FRONTIE_LIVERY_CHOICES, MTC_LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
+import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, FRONTIE_LIVERY_CHOICES, MTC_LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, inHeadsetBrowser, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
 import { SETUP_CLASSES, loadCurrentSetups, saveCurrentSetup, type CarSetups } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
 import SetupSheet from "@/components/drive/SetupSheet";
@@ -313,14 +313,16 @@ function Options({ onBack }: { onBack: () => void }) {
         ))}
       </div>
       <p className={styles.hint}>On the page: Sharp has the smoothest edges and works the graphics card hardest; Fast is for slower computers.</p>
-      <div className={styles.row}>
-        <span className={styles.label}>VR anti-aliasing</span>
-        {VR_AA_CHOICES.map(([samples, label]) => (
-          <button key={samples} type="button" className={`${styles.button} ${vrAa(prefs) === samples ? styles.on : ""}`} onClick={() => update({ vrAa: samples })}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {!inHeadsetBrowser() && (
+        <div className={styles.row}>
+          <span className={styles.label}>VR anti-aliasing</span>
+          {VR_AA_CHOICES.map(([samples, label]) => (
+            <button key={samples} type="button" className={`${styles.button} ${vrAa(prefs) === samples ? styles.on : ""}`} onClick={() => update({ vrAa: samples })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className={styles.row}>
         <span className={styles.label}>VR resolution</span>
         {VR_SCALES.map((scale) => (
@@ -330,8 +332,9 @@ function Options({ onBack }: { onBack: () => void }) {
         ))}
       </div>
       <p className={styles.hint}>
-        Both make edges steadier and smoother in a headset. Try 8× first; raise the resolution if distant cars still shimmer, and lower them if the picture judders. They&apos;re in the VR menu
-        too.
+        {inHeadsetBrowser()
+          ? "Raise it if distant cars shimmer, and lower it if the cars don't move smoothly. It's in the VR menu too."
+          : "Both make edges steadier and smoother in a headset. Try 8× first; raise the resolution if distant cars still shimmer, and lower them if the picture judders. They're in the VR menu too."}
       </p>
       <p className={styles.section}>Sound</p>
       <div className={styles.row}>

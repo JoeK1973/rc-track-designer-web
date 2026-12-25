@@ -86,7 +86,7 @@ import {
   type RaceSetup,
 } from "./simPrefs";
 import { createVrAntialias } from "./vrAntialias";
-import { addFarShapes, chooseShapes, joinStill, plainHall, steadyFrameRate } from "./headset";
+import { addFarShapes, chooseShapes, joinStill, pictureKeeper, plainHall, screenClock, steadyFrameRate } from "./headset";
 import PauseMenu from "./PauseMenu";
 import OnlinePanel from "./OnlinePanel";
 import TrackPicker, { toRoomTrack } from "@/components/sim/TrackPicker";
@@ -965,6 +965,10 @@ function SimOnTrack({
     // A headset on its own goes without moving shadows: they take a third of the
     // drawing. The baked ones on the floor, and the soft one under each car, stay.
     const headset = inHeadsetBrowser();
+    const screenTime = screenClock();
+    const keeper = pictureKeeper();
+    let keepSmooth = simPrefs.vrSmooth !== false;
+    let frameWork = 0;
     renderer.shadowMap.enabled = !headset;
     if (headset) {
       const sharpest = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -1502,14 +1506,23 @@ function SimOnTrack({
           setVolume(settingsRef.current.volume);
         },
       },
-      {
-        label: "Anti-aliasing",
-        value: () => VR_AA_CHOICES.find(([n]) => n === vrPicture.aa)![1],
-        change: (dir) => {
-          vrPicture.aa = cycle(VR_AA_CHOICES.map(([n]) => n), vrPicture.aa, dir);
-          saveSimPrefs({ vrAa: vrPicture.aa });
-        },
-      },
+      headset
+        ? {
+            label: "Keep it smooth",
+            value: () => (keepSmooth ? "On" : "Off"),
+            change: () => {
+              keepSmooth = !keepSmooth;
+              saveSimPrefs({ vrSmooth: keepSmooth });
+            },
+          }
+        : {
+            label: "Anti-aliasing",
+            value: () => VR_AA_CHOICES.find(([n]) => n === vrPicture.aa)![1],
+            change: (dir) => {
+              vrPicture.aa = cycle(VR_AA_CHOICES.map(([n]) => n), vrPicture.aa, dir);
+              saveSimPrefs({ vrAa: vrPicture.aa });
+            },
+          },
       {
         label: "Show frame rate",
         value: () => (rate.on ? "On" : "Off"),
@@ -3092,9 +3105,16 @@ function SimOnTrack({
       const native = XRWebGLLayer.getNativeFramebufferScaleFactor?.(session);
       return `${Math.round(layer.framebufferWidth / 2)} × ${layer.framebufferHeight} an eye${native ? `  screen ${Math.round(native * 100)}%` : ""}${session.frameRate ? `  aim ${Math.round(session.frameRate)}` : ""}`;
     };
+    /** The part of its width really being drawn, in % (the headset may not do as `keeper` asks). */
+    const pictureDrawn = () => {
+      const layer = renderer.xr.getSession()?.renderState.baseLayer;
+      const eye = renderer.xr.getCamera().cameras[0]?.viewport;
+      return layer && eye ? Math.round((eye.z / (layer.framebufferWidth / 2)) * 100) : 100;
+    };
     let reportedError = false;
     const frame = (time: number) => {
-      const now = time / 1000;
+      const xrRate = headset && renderer.xr.isPresenting ? renderer.xr.getSession()?.frameRate : undefined;
+      const now = headset && renderer.xr.isPresenting ? screenTime(time / 1000, xrRate) : time / 1000;
       // (the 30 seconds count from when the sim is first seen)
       if (lastTime === null && practice.active) practice.startAt = performance.now() + PRACTICE_HOLD_MS;
       if (lastTime === null && versus.active) {
@@ -3107,6 +3127,7 @@ function SimOnTrack({
 
       if (renderer.xr.isPresenting !== wasPresenting) {
         wasPresenting = renderer.xr.isPresenting;
+        keeper.reset();
         if (wasPresenting) watchVrHome();
         else vrAntialias.free();
         cameraState.initialised = false;
@@ -3121,6 +3142,7 @@ function SimOnTrack({
       if (renderer.xr.isPresenting) {
         xrFramesRef.current += 1;
         rate.frames += 1;
+        if (headset) keeper.frame(time / 1000, frameWork, xrRate, keepSmooth, renderer);
         if (now - rate.since >= 1) {
           rate.shown = Math.round(rate.frames / (now - rate.since));
           rate.frames = 0;
@@ -3349,7 +3371,7 @@ function SimOnTrack({
 
       if (renderer.xr.isPresenting) {
         vrHudTimer += dt;
-        if (vrHudTimer > 0.25) {
+        if (vrHudTimer > (headset ? 0.5 : 0.25)) {
           vrHudTimer = 0;
           if (player.rec) {
             const h = replayHud(player.rec);
@@ -3360,7 +3382,9 @@ function SimOnTrack({
             ]);
           } else vrHud.draw([
             `${(Math.abs(car.forwardSpeed) * 3.6).toFixed(0)} km/h${rate.on ? `   ${rate.shown} fps` : ""}`,
-            track.startLine
+            rate.on && headset
+              ? `Work ${keeper.workMs.toFixed(1)} ms   Picture ${pictureDrawn()}%`
+              : track.startLine
               ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
               : "No start line – draw one in the designer",
             practice.active && !practice.finished && !race.active
@@ -3416,7 +3440,9 @@ function SimOnTrack({
     // headset and the page. Report it once and keep going.
     renderer.setAnimationLoop((time: number) => {
       try {
+        const started = performance.now();
         frame(time);
+        frameWork = performance.now() - started;
       } catch (error) {
         if (!reportedError) {
           reportedError = true;
