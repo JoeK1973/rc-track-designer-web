@@ -30,6 +30,7 @@ import { buildDistanceField, marshalPose, marshalToLine } from "./laneLine";
 import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
 import { Ghost, layoutKey } from "./ghost";
 import { createInfoBoard } from "./infoBoard";
+import { createLetters } from "./letters";
 import { createRaceTv } from "./raceTv";
 import { createRaceVoice } from "./raceVoice";
 import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
@@ -385,6 +386,34 @@ function createCarAudio(): CarAudio | null {
 /* VR in-headset HUD                                                   */
 /* ------------------------------------------------------------------ */
 
+/** The same panel for a headset on its own, without redrawing a picture (see letters.ts). */
+function createLightVrHud(): ReturnType<typeof createVrHud> {
+  const [width, height, unit] = [512, 200, 0.5 / 512];
+  const [right, top, r] = [(width / 2) * unit, (height / 2) * unit, 24 * unit];
+  const shape = new THREE.Shape();
+  shape.absarc(right - r, top - r, r, 0, Math.PI / 2);
+  shape.absarc(r - right, top - r, r, Math.PI / 2, Math.PI);
+  shape.absarc(r - right, r - top, r, Math.PI, Math.PI * 1.5);
+  shape.absarc(right - r, r - top, r, Math.PI * 1.5, Math.PI * 2);
+  const geometry = new THREE.ShapeGeometry(shape, 6);
+  const material = new THREE.MeshBasicMaterial({ color: 0x0f151b, opacity: 0.78, transparent: true, depthTest: false });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 10;
+  const letters = createLetters(width, height, unit, 180, { depthTest: false });
+  letters.mesh.renderOrder = 11;
+  mesh.add(letters.mesh);
+  return {
+    mesh,
+    draw: (lines: string[]) =>
+      letters.set(lines.map((text, i) => (i === 0 ? { text, x: 26, y: 66, size: 54, colour: "#ffffff", max: width - 52 } : { text, x: 26, y: 74 + i * 38, size: 30, colour: "#d5dde3", max: width - 52 }))),
+    dispose: () => {
+      letters.dispose();
+      material.dispose();
+      geometry.dispose();
+    },
+  };
+}
+
 function createVrHud() {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -394,7 +423,7 @@ function createVrHud() {
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false });
   const geometry = new THREE.PlaneGeometry(0.5, 0.195);
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 10;
 
   const draw = (lines: string[]) => {
@@ -1036,7 +1065,7 @@ function SimOnTrack({
     for (const key of BOARD_KEYS) {
       const spot = boardSpots[key];
       if (!spot) continue;
-      const board = key === "info" ? createInfoBoard() : createRaceTv(renderer.capabilities.getMaxAnisotropy(), headset ? 0.5 : 1);
+      const board = key === "info" ? createInfoBoard() : createRaceTv(renderer.capabilities.getMaxAnisotropy(), headset);
       const bracket = new THREE.Mesh(bracketShape, bracketSteel);
       bracket.position.z = -0.08;
       board.group.add(bracket);
@@ -1105,7 +1134,7 @@ function SimOnTrack({
     liveryRef.current = carModel.setLivery;
     scene.add(carModel.root);
 
-    const vrHud = createVrHud();
+    const vrHud = headset ? createLightVrHud() : createVrHud();
     vrHud.mesh.position.set(0, 0.95, -0.75);
     vrHud.mesh.rotation.x = -0.45;
     vrHud.mesh.visible = false;
