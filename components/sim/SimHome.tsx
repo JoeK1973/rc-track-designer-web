@@ -16,7 +16,7 @@ import { auth } from "@/lib/firebase";
 import { normaliseRoomCode } from "@/lib/online/room";
 import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
 import type { SpeedClass } from "@/components/drive/carPhysics";
-import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, FRONTIE_LIVERY_CHOICES, MTC_LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, inHeadsetBrowser, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
+import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, FRONTIE_LIVERY_CHOICES, F1_LIVERY_CHOICES, MTC_LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, inHeadsetBrowser, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
 import { SETUP_CLASSES, loadCurrentSetups, saveCurrentSetup, type CarSetups } from "@/components/drive/carSetup";
 import { loadBindings, saveBindings, type BindingMap } from "@/components/drive/controllerConfig";
 import SetupSheet from "@/components/drive/SetupSheet";
@@ -230,7 +230,7 @@ function Options({ onBack }: { onBack: () => void }) {
   // The setup sheet is for the class last picked to drive.
   const setupClass = prefs.speedClass && prefs.speedClass in SETUP_CLASSES ? (prefs.speedClass as SpeedClass) : "club";
   // So are the liveries: the MTC has more.
-  const liveries = setupClass === "mtc" ? [...LIVERY_CHOICES, ...MTC_LIVERY_CHOICES] : setupClass === "frontie" ? [...LIVERY_CHOICES, ...FRONTIE_LIVERY_CHOICES] : LIVERY_CHOICES;
+  const liveries = setupClass === "mtc" ? [...LIVERY_CHOICES, ...MTC_LIVERY_CHOICES] : setupClass === "frontie" ? [...LIVERY_CHOICES, ...FRONTIE_LIVERY_CHOICES] : setupClass === "f1" ? [...LIVERY_CHOICES, ...F1_LIVERY_CHOICES] : LIVERY_CHOICES;
   const liveryShown = liveries.some(([key]) => key === livery) ? livery : "blaze";
   const [bindings, setBindings] = useState<BindingMap | null>(null);
   const [waiting, setWaiting] = useState<{ action: KeyAction; slot: number } | null>(null);

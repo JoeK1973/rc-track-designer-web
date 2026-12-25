@@ -19,9 +19,9 @@
 import type { CircleCollider, SegmentCollider } from "./trackGeometry";
 import { DEFAULT_DERIVED, partOf, type DerivedSetup } from "./carSetup";
 
-export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc";
-/** The cars: the touring car, the front-wheel drive "frontie" and the small front-wheel drive MTC. */
-export type CarId = "tc" | "fwd" | "mtc";
+export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc" | "f1";
+/** The cars: the touring car, the front-wheel drive "frontie" the small front-wheel drive MTC and the rear-wheel drive F1 car. */
+export type CarId = "tc" | "fwd" | "mtc" | "f1";
 
 /**
  * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
@@ -36,7 +36,7 @@ const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
  * (beginner cars run a gentler dual rate and a safer, understeery setup,
  * plus a 90% ESC throttle limit on top speed).
  */
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean; car?: CarId }> = {
+export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean; rwd?: boolean; car?: CarId }> = {
   beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 0.9, drive: 10, steer: 0.88, front: 0.92 },
   club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16, steer: 1, front: 1 },
   modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
@@ -45,6 +45,8 @@ export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxS
   // The MTC: a small front-wheel drive car, with a 21.5 turn motor (3.1:1);
   // the setup sheet has a 17.5 turn one too (MOTORS in carSetup.ts).
   mtc: { label: "MTC (21.5T/17.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.5, drive: 10, steer: 1, front: 1, fwd: true, car: "mtc" },
+  // The F1 car: light, rear-wheel drive, with a 21.5 turn motor (2.9:1).
+  f1: { label: "F1 Modern (21.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.62, drive: 10, steer: 1, front: 1, rwd: true, car: "f1" },
 };
 
 /** Which car this class races. */
@@ -155,6 +157,7 @@ const BODIES: Record<CarId, CarBody> = {
   tc: TOURING,
   fwd: TOURING,
   mtc: { mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
+  f1: { mass: 1.1, inertia: 0.0095, rollInertia: 0.0032, pitchInertia: 0.0135 },
 };
 
 export type CarState = {
@@ -521,6 +524,7 @@ export function stepCar(
 ) {
   const cls = SPEED_CLASSES[speedClass];
   const fwd = cls.fwd === true;
+  const rwd = cls.rwd === true;
   const s = partOf(setup, cls.car);
   const body = BODIES[cls.car ?? "tc"];
   car.body = body;
@@ -658,27 +662,29 @@ export function stepCar(
   let rearSpin = 1;
   if (throttle > 0) {
     const headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
-    const demand = (throttle * cls.drive * s.driveFactor * m * headroom) * (fwd ? 1 : 0.5);
+    const pull = throttle * cls.drive * s.driveFactor * m * headroom;
+    const demand = pull * (fwd ? 1 : rwd ? 0 : 0.5);
+    const demandR = fwd ? 0 : pull - demand;
     // A diff sends drive to the wheel with least grip; locking lets the
     // loaded outside wheel use more of it.
     const capF = traction(front, s.frontLock);
     const capR = traction(rear, s.rearLock);
     driveFront = Math.min(demand, capF);
-    driveRear = fwd ? 0 : Math.min(demand, capR);
+    driveRear = Math.min(demandR, capR);
     // Wheelspin uses up lateral grip.
     if (demand > capF) frontSpin = 0.75;
-    if (demand > capR && !fwd) rearSpin = 0.75;
+    if (demandR > capR && !fwd) rearSpin = 0.75;
   }
   let brakeForce = 0;
   if (Math.abs(u) > 0.05) {
     if (brake > 0) brakeForce = brake * s.brakeDecel * m;
     else if (throttle === 0) brakeForce = s.dragDecel * m; // ESC drag brake
   }
-  brakeForce = Math.min(brakeForce, 0.98 * (front.peak + (fwd ? 0 : rear.peak)));
+  brakeForce = Math.min(brakeForce, 0.98 * ((rwd ? 0 : front.peak) + (fwd ? 0 : rear.peak)));
   const brakeSign = Math.sign(u);
   // Brakes on all four wheels, shared by axle load (the motor does the
-  // braking, so a front-wheel drive car's are on the front only).
-  const brakeFront = brakeForce * (fwd ? 1 : loadFront / Math.max(1e-9, loadFront + loadRear));
+  // braking, so a front-wheel drive car's are on the front only, a rear-wheel drive one's on the back).
+  const brakeFront = brakeForce * (fwd ? 1 : rwd ? 0 : loadFront / Math.max(1e-9, loadFront + loadRear));
   const brakeRear = brakeForce - brakeFront;
   const rolling = (Math.abs(u) > 0.02 ? (CAR.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
   const longFront = driveFront - brakeFront * brakeSign - rolling / 2;

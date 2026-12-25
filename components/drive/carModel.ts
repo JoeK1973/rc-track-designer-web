@@ -12,7 +12,9 @@ import { inHeadsetBrowser } from "./simPrefs";
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
 /** Its second shell's: the livery says which shell the car wears (Liveries.body_for in the game). */
 export type ShellTwoLiveryId = "b_splash" | "b_blaze" | "b_venom" | "b_scarlet" | "b_sunburst" | "b_silver";
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines";
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines" | F1LiveryId;
+/** The F1 car's own. */
+type F1LiveryId = "speckle" | "dart" | "pinstripe" | "aurora" | "retro";
 
 type Livery = {
   label: string;
@@ -59,6 +61,11 @@ export const LIVERIES: Record<LiveryId, Livery> = {
   b_sunburst: mtcOnly("Shell 2: Sunburst", "#ffc412"),
   b_silver: { ...mtcOnly("Shell 2: Silver", "#aeb4bb"), metallic: true },
   penlines: { ...mtcOnly("Pen lines", "#f3f4f5"), only: "fwd" },
+  speckle: { ...mtcOnly("Speckle", "#a9abae"), only: "f1" },
+  dart: { ...mtcOnly("Dart", "#f4f5f6"), only: "f1" },
+  pinstripe: { ...mtcOnly("Pinstripe", "#0c0c0f"), only: "f1" },
+  aurora: { ...mtcOnly("Aurora", "#2a50e0"), only: "f1" },
+  retro: { ...mtcOnly("Retro", "#f3ead6"), only: "f1" },
 };
 
 /** A livery as a car can wear it: blue if it's another car's. */
@@ -767,8 +774,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       if (material !== touringMaterial) material.roughness = livery.metallic ? 0.38 : 0.32;
     }
   };
-  // The other cars: the front-wheel drive "frontie" hatchback and the small MTC
-  // (public/models/, made by the game's tools/frontie/ and tools/mtc/), each
+  // The other cars: the front-wheel drive "frontie" hatchback, the small MTC and the
+  // F1 car (public/models/, made by the game's tools/frontie/, mtc/ and f1/), each
   // loaded the first time it's wanted. While one shows, the other bodies hide
   // and the wheels move to its axles.
   type Shell = {
@@ -779,7 +786,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     /** Its own wheels, one for each place, if the touring car's don't fit it. */
     own: THREE.Object3D[];
   };
-  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b" } as const;
+  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b", f1: "f1" } as const;
   /** A livery's picture: the second MTC shell is laid out like the frontie, so it shares the frontie's. */
   const pictureOf = (which: keyof typeof SHELLS, id: LiveryId) => (which !== "mtc_b" ? `${SHELLS[which]}_${id}` : id === "b_splash" ? "mtc_b_splash" : `frontie_${id.slice(2)}`);
   const shells: Partial<Record<BodyId, Shell>> = {};
@@ -884,11 +891,14 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
           shell.wheels.push(model.getObjectByName(name)?.position.clone() ?? new THREE.Vector3());
         }
         const wheel = model.getObjectByName("Wheel");
+        const rear = model.getObjectByName("WheelRear"); // (the F1 car's are wider)
         if (wheel) {
-          wheel.removeFromParent();
-          if (light) joinColoured(wheel, keep);
-          shell.own = wheelGroups.map((group) => {
-            const one = wheel.clone();
+          for (const each of rear ? [wheel, rear] : [wheel]) {
+            each.removeFromParent();
+            if (light) joinColoured(each, keep);
+          }
+          shell.own = wheelGroups.map((group, i) => {
+            const one = (i >= 2 && rear ? rear : wheel).clone();
             one.visible = false;
             group.add(one);
             return one;

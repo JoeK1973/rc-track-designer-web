@@ -13,6 +13,7 @@ import {
   cloneSetup,
   forClass,
   frontDrive,
+  rearDrive,
   hasField,
   loadSavedSetups,
   nameFor,
@@ -69,7 +70,7 @@ function effectText(field: FieldDef, axle: Axle | null, direction: "up" | "down"
 
 /** Advice for that class's car: none about the rear diff or spool a front-wheel drive car hasn't got. */
 const fixesFor = (fixes: string[], cls: SpeedClass) =>
-  !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
+  rearDrive(cls) ? fixes.filter((fix) => !/front diff/i.test(fix)) : !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
 
 export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));

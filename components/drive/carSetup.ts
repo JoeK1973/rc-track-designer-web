@@ -49,9 +49,11 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
+/** ... or one with nothing driving its front wheels, so no front diff (or spool)? */
+export const rearDrive = (cls: SpeedClass) => cls === "f1";
 
 export type CarSetup = {
   name: string;
@@ -148,6 +150,8 @@ export type FieldDef = {
   axle: boolean;
   /** Only on the 4WD car: the front-wheel drive ones have no rear diff, and their rules don't allow a spool. */
   fourWheel?: boolean;
+  /** Part of what drives the front wheels: the rear-wheel drive F1 car has none. */
+  frontDiff?: boolean;
   /** Only in this class, and only with this motor. */
   onlyClass?: SpeedClass;
   onlyMotor?: Motor;
@@ -161,7 +165,7 @@ export type FieldDef = {
 
 /** Whether a class's sheet has this setting, as it's set now (keep the same as the game's setup_sheet.gd). */
 export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
-  !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
+  !(field.fourWheel && frontDrive(cls)) && !(field.frontDiff && rearDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
 export type SectionDef = { title: string; fields: FieldDef[] };
 
@@ -398,6 +402,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         label: "Front axle",
         axle: false,
         fourWheel: true,
+        frontDiff: true,
         options: [
           { value: "gearDiff", label: "Gear diff" },
           { value: "spool", label: "Solid axle (spool)" },
@@ -412,6 +417,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         label: "Front diff oil",
         unit: "cSt",
         axle: false,
+        frontDiff: true,
         options: [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000].map((v) => ({
           value: v,
           label: v.toLocaleString("en-GB"),
@@ -674,6 +680,10 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
+  if (rearDrive(cls)) {
+    s.frontAxle = "gearDiff";
+    s.frontDiffOil = DEFAULT_SETUP.frontDiffOil;
+  }
   if (cls !== "mtc" || !(s.motor in MOTORS)) s.motor = DEFAULT_SETUP.motor;
   const timing = Number(s.motorTiming);
   s.motorTiming = cls === "mtc" && !MOTORS[s.motor].fixed && Number.isFinite(timing) ? Math.min(60, Math.max(0, timing)) : DEFAULT_SETUP.motorTiming;
@@ -682,10 +692,10 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
 
 /**
  * Whether a saved setup can be for that class. Those from before each class had
- * its own don't say, so they can be for any (with a spool, not the front-wheel drive ones).
+ * its own don't say, so they can be for any (with a spool, only the 4WD ones).
  */
 export const suits = (saved: CarSetup, cls: SpeedClass) =>
-  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !frontDrive(cls) || saved.frontAxle !== "spool";
+  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !(frontDrive(cls) || rearDrive(cls)) || saved.frontAxle !== "spool";
 
 /**
  * The name a class's setup is saved under: with the class added if that name is
@@ -711,7 +721,7 @@ export function loadCurrentSetups(): CarSetups {
       return forClass(null, cls);
     }
   };
-  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc") };
+  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
@@ -795,9 +805,10 @@ export type DerivedSetup = {
   /** Extra rear grip change while braking (front diff effect). */
   rearBrakeGrip: number;
   yawDamping: number;
-  /** The same setup on the two front-wheel drive cars (missing on those themselves): see partOf. */
+  /** The same setup on the other cars (missing on those themselves): see partOf. */
   fwd?: DerivedSetup;
   mtc?: DerivedSetup;
+  f1?: DerivedSetup;
   /** Its wheels (m), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
   wheel: number;
   tyre: number;
@@ -852,6 +863,8 @@ export const CARS: Record<CarId, { length: number; nose: number; narrower: numbe
   // The front-wheel drive cars carry the motor and gearbox in the nose.
   fwd: { length: NOMINAL_LENGTH, nose: 11, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
   mtc: { length: 0.225, nose: 11, narrower: 25, wheel: 0.0273, tyre: 0.0242, long: 0.88, wide: 0.91, ahead: 0.0215, grip: 0.94, bite: 0.92, yaw: 0.75 },
+  // The F1 car: long and light, more weight over its fat driven rear tyres.
+  f1: { length: 0.26, nose: -7, narrower: -2, wheel: 0.0315, tyre: 0.036, long: 1.08, wide: 1, ahead: 0.018, grip: 0.96, bite: 0.95, yaw: 1.1 },
 };
 
 /** The setup as one of the cars drives it. */
@@ -892,13 +905,19 @@ function physical(setup: CarSetup, car: CarId) {
 }
 
 const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
+// The F1 car: its fat rear tyres hold on as they push it along; the light nose
+// steers a little less on power. Its one brake is the motor, on the back wheels.
+const F1_GRIP = { front: -0.01, frontOn: -0.08, frontOff: -0.08, rear: 0.06, rearOn: 0.05, rearOff: 0.08 };
+const F1_BRAKES = 0.6;
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
-  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc") };
+  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derive(setup, "f1") };
 }
 
 function derive(setup: CarSetup, car: CarId): DerivedSetup {
-  const fwd = car !== "tc";
+  const fwd = car === "fwd" || car === "mtc";
+  const rwd = car === "f1";
+  const own = fwd ? FWD_GRIP : rwd ? F1_GRIP : null;
   const size = CARS[car];
   const s = setup;
   const d = DEFAULT_SETUP;
@@ -987,7 +1006,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
   response -= 0.02 * dAntiSquat;
 
   // Diffs.
-  const frontLock = s.frontAxle === "spool" && !fwd ? 1 : diffLock(s.frontDiffOil);
+  const frontLock = s.frontAxle === "spool" && !fwd && !rwd ? 1 : diffLock(rwd ? d.frontDiffOil : s.frontDiffOil);
   const defaultFrontLock = d.frontAxle === "spool" ? 1 : diffLock(d.frontDiffOil);
   const rearLock = diffLock(fwd ? d.rearDiffOil : s.rearDiffOil); // (front-wheel drive cars haven't got one)
   const dLockF = frontLock - defaultFrontLock;
@@ -1022,8 +1041,8 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     maxSpeedFactor: speedFactor * motor.revs,
     driveFactor: motor.pull / speedFactor,
     punchRate: 2 + s.punch * 1.6,
-    brakeDecel: 12 * (s.brakeStrength / 100),
-    dragDecel: 12 * (s.dragBrake / 100),
+    brakeDecel: 12 * (s.brakeStrength / 100) * (rwd ? F1_BRAKES : 1),
+    dragDecel: 12 * (s.dragBrake / 100) * (rwd ? F1_BRAKES : 1),
     steerRate: s.steeringRate / 100,
     // Off-power (lifting or braking) the car stays settled: at carpet grip a
     // front that bit harder here snapped the car round on a lift.
@@ -1031,12 +1050,12 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     // A front-wheel drive car's front tyres pull as well as steer, so it
     // pushes wide on power by itself; off it, the nose bites and it tucks in,
     // the rear following.
-    gripF: fwd
-      ? { mid: clampGrip(FWD_GRIP.front + sum(fMid)), on: FWD_GRIP.frontOn + sum(fOn), off: FWD_GRIP.frontOff + sum(fOff) }
+    gripF: own
+      ? { mid: clampGrip(own.front + sum(fMid)), on: own.frontOn + sum(fOn), off: own.frontOff + sum(fOff) }
       : { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
-    gripR: fwd
-      ? { mid: clampGrip(FWD_GRIP.rear + sum(rMid)), on: FWD_GRIP.rearOn + sum(rOn), off: FWD_GRIP.rearOff + sum(rOff) }
+    gripR: own
+      ? { mid: clampGrip(own.rear + sum(rMid)), on: own.rearOn + sum(rOn), off: own.rearOff + sum(rOff) }
       : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
