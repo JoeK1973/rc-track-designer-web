@@ -1,6 +1,19 @@
 // Sim preferences kept in the browser, shared by the sim (TrackDriveSim.tsx)
 // and its menu (components/sim/SimHome.tsx) without loading the 3D code.
 
+/** Is the page running in a headset's own browser? */
+export const inHeadsetBrowser = () => typeof navigator !== "undefined" && /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);
+
+/** Where the headset draws the edges of the view more coarsely to save work
+ * (three's own choice is the most it can, which looks out of focus). */
+export const EDGE_CHOICES: Array<[number, string]> = [
+  [1, "Soft"],
+  [0.66, "Medium"],
+  [0.33, "Sharp"],
+  [0, "Sharpest"],
+];
+export const EDGE_USUAL = 0.33;
+
 export const LIVERY_KEY = "rc-sim-livery";
 export const SIM_PREFS_KEY = "rc-sim-prefs";
 
@@ -144,7 +157,9 @@ export const PICTURE_CHOICES: Array<[Picture, string]> = [
 export type Picture = "fast" | "normal" | "sharp";
 /** The saved choices, with anything missing or odd filled in. */
 export const vrAa = (prefs: SimPrefs) => VR_AA_CHOICES.find(([n]) => n === prefs.vrAa)?.[0] ?? 4;
-export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? 1;
+/** (a headset's own browser starts well under what its screen can show) */
+export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? (inHeadsetBrowser() ? 1.5 : 1);
+export const vrEdges = (prefs: SimPrefs) => EDGE_CHOICES.find(([n]) => n === prefs.vrEdges)?.[0] ?? EDGE_USUAL;
 export const picture = (prefs: SimPrefs): Picture => PICTURE_CHOICES.find(([p]) => p === prefs.picture)?.[0] ?? "normal";
 export const volume = (prefs: SimPrefs) => (typeof prefs.volume === "number" ? Math.min(1, Math.max(0, prefs.volume)) : 1);
 
@@ -185,6 +200,8 @@ export type SimPrefs = {
   vrScale?: number;
   /** The headset shows its frames a second. */
   vrRate?: boolean;
+  /** How coarsely a headset's own browser draws the edges of the view: see EDGE_CHOICES. */
+  vrEdges?: number;
   picture?: string;
 };
 

@@ -78,12 +78,15 @@ import {
   saveSimPrefs,
   volume as volumeOf,
   vrAa,
+  EDGE_CHOICES,
+  inHeadsetBrowser,
+  vrEdges,
   vrScale,
   type KeyAction,
   type RaceSetup,
 } from "./simPrefs";
 import { createVrAntialias } from "./vrAntialias";
-import { inHeadsetBrowser, joinStill, steadyFrameRate } from "./headset";
+import { joinStill, plainHall, steadyFrameRate } from "./headset";
 import PauseMenu from "./PauseMenu";
 import OnlinePanel from "./OnlinePanel";
 import TrackPicker, { toRoomTrack } from "@/components/sim/TrackPicker";
@@ -954,7 +957,7 @@ function SimOnTrack({
     const quality = pictureOf(simPrefs);
     const screen = window.devicePixelRatio || 1;
     renderer.setPixelRatio(quality === "sharp" ? Math.min(Math.max(screen * 1.5, 2), 3) : Math.min(screen, quality === "fast" ? 1 : 2));
-    const vrPicture = { aa: vrAa(simPrefs), scale: vrScale(simPrefs) };
+    const vrPicture = { aa: vrAa(simPrefs), scale: vrScale(simPrefs), edges: vrEdges(simPrefs) };
     const vrAntialias = createVrAntialias(renderer);
     /** Frames a second in the headset, shown under the speed if wanted. */
     const rate = { on: simPrefs.vrRate === true, frames: 0, since: 0, shown: 0 };
@@ -964,7 +967,7 @@ function SimOnTrack({
     const headset = inHeadsetBrowser();
     renderer.shadowMap.enabled = !headset;
     if (headset) {
-      const sharpest = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const sharpest = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       renderer.capabilities.getMaxAnisotropy = () => sharpest;
     }
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1062,9 +1065,14 @@ function SimOnTrack({
     bakeGround();
     let simClosed = false;
     const joinedShapes: THREE.BufferGeometry[] = [];
-    void environment.propsReady.then((loaded) => {
+    const plainMaterials: THREE.Material[] = [];
+    void environment.propsReady.then(async (loaded) => {
       if (loaded && !simClosed) bakeGround();
-      if (headset && !simClosed) joinStill(environment.hall, [environment.roof, ...environment.ground], (shape) => joinedShapes.push(shape));
+      if (!headset) return;
+      await environment.picturesReady;
+      if (simClosed) return;
+      plainHall(environment.hall, (material) => plainMaterials.push(material));
+      joinStill(environment.hall, [environment.roof, ...environment.ground], (shape) => joinedShapes.push(shape));
     });
 
     // Reflections and ambient light from the hall itself.
@@ -1511,6 +1519,19 @@ function SimOnTrack({
           saveSimPrefs({ vrScale: vrPicture.scale });
         },
       },
+      ...(headset
+        ? [
+            {
+              label: "Edges of the view",
+              value: () => EDGE_CHOICES.find(([n]) => n === vrPicture.edges)![1],
+              change: (dir: number) => {
+                vrPicture.edges = cycle(EDGE_CHOICES.map(([n]) => n), vrPicture.edges, dir);
+                renderer.xr.setFoveation(vrPicture.edges);
+                saveSimPrefs({ vrEdges: vrPicture.edges });
+              },
+            },
+          ]
+        : []),
       {
         label: "Racing line",
         value: () => (lineState.on ? "On" : "Off"),
@@ -3047,6 +3068,14 @@ function SimOnTrack({
     let wasPresenting = false;
     const tmpWheelYaw = { value: 0 };
 
+    /** What the headset is being given, for the panel: each eye's picture, and the size that matches its screen. */
+    const pictureSize = () => {
+      const session = renderer.xr.getSession();
+      const layer = session?.renderState.baseLayer;
+      if (!session || !layer) return "";
+      const native = XRWebGLLayer.getNativeFramebufferScaleFactor?.(session);
+      return `${Math.round(layer.framebufferWidth / 2)} × ${layer.framebufferHeight} an eye${native ? `  screen ${Math.round(native * 100)}%` : ""}${session.frameRate ? `  aim ${Math.round(session.frameRate)}` : ""}`;
+    };
     let reportedError = false;
     const frame = (time: number) => {
       const now = time / 1000;
@@ -3353,6 +3382,7 @@ function SimOnTrack({
               : track.startLine
                 ? `Last ${formatTime(lastLap)}   Best ${formatTime(bestLap)}`
                 : "A: reset  B: camera",
+            ...(rate.on ? [pictureSize()] : []),
           ]);
         }
       }
@@ -3405,6 +3435,7 @@ function SimOnTrack({
       audioRef.current = null;
       environment.dispose();
       joinedShapes.forEach((shape) => shape.dispose());
+      plainMaterials.forEach((material) => material.dispose());
       envTarget.dispose();
       carModel.dispose();
       for (const id of [...remotes.keys()]) disposeRemote(id);
@@ -3450,7 +3481,10 @@ function SimOnTrack({
       });
       renderer.xr.setFramebufferScaleFactor(vrScale(loadSimPrefs()));
       await setSessionWithBaseLayer(renderer, session);
-      if (inHeadsetBrowser()) void steadyFrameRate(session);
+      if (inHeadsetBrowser()) {
+        renderer.xr.setFoveation(vrEdges(loadSimPrefs()));
+        void steadyFrameRate(session);
+      }
       settingsRef.current.inVr = true;
       setInVr(true);
       // If the headset never asks for a frame (within 15 s, as runtimes can be slow

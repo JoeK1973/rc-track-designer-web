@@ -669,6 +669,13 @@ export function buildEnvironment(
     new THREE.MeshStandardMaterial({ map: keep(makeFloorTexture(renderer)), roughness: 0.32, metalness: 0 })
   );
   const loader = new THREE.TextureLoader();
+  /** Every picture that's on its way, for `picturesReady`. */
+  const pictures: Array<Promise<unknown>> = [];
+  const picture = (path: string, colour: boolean) => {
+    const loading = loadTexture(renderer, keep, path, colour);
+    pictures.push(loading);
+    return loading;
+  };
   const photo = (file: string, colour: boolean) =>
     new Promise<THREE.Texture>((resolve, reject) =>
       loader.load(
@@ -684,11 +691,13 @@ export function buildEnvironment(
         reject
       )
     );
-  void Promise.all([
+  const floorPhotos = Promise.all([
     photo("wood_floor_diff_2k.jpg", true),
     photo("wood_floor_nor_gl_2k.jpg", false),
     photo("wood_floor_arm_2k.jpg", false),
-  ])
+  ]);
+  pictures.push(floorPhotos);
+  void floorPhotos
     .then(([diffuse, normal, arm]) => {
       floorMaterial.map = diffuse;
       floorMaterial.normalMap = normal;
@@ -937,8 +946,8 @@ export function buildEnvironment(
   carpet.receiveShadow = true;
   hall.add(carpet);
   void Promise.all([
-    loadTexture(renderer, keep, "/textures/carpet/carpet_diff.jpg", true),
-    loadTexture(renderer, keep, "/textures/carpet/carpet_nor_gl.jpg", false),
+    picture("/textures/carpet/carpet_diff.jpg", true),
+    picture("/textures/carpet/carpet_nor_gl.jpg", false),
   ])
     .then(([colour, normal]) => {
       carpetMaterial.map = colour;
@@ -950,26 +959,6 @@ export function buildEnvironment(
     })
     .catch(() => undefined);
 
-  // Taped carpet seams: the carpet comes in 2 m rolls running lengthways.
-  const tapeMaterial = keep(new THREE.MeshStandardMaterial({ color: 0x5f636a, roughness: 0.7, ...DECAL }));
-  const tapeGeometry = keep(new THREE.PlaneGeometry(0.14, 0.045));
-  const tapePositions: Array<[number, number, number]> = [];
-  for (let z = 2; z < carpetD - 0.45; z += 2) {
-    for (let x = 0.3; x < carpetW - 0.6; x += 0.55 + random() * 0.5) {
-      tapePositions.push([x, z + (random() - 0.5) * 0.01, (random() - 0.5) * 0.12]);
-    }
-  }
-  const tapes = new THREE.InstancedMesh(tapeGeometry, tapeMaterial, tapePositions.length);
-  const tmp = new THREE.Object3D();
-  tapePositions.forEach(([x, z, rot], i) => {
-    tmp.position.set(x, 0.0012, z);
-    tmp.rotation.set(-Math.PI / 2, 0, rot);
-    tmp.updateMatrix();
-    tapes.setMatrixAt(i, tmp.matrix);
-  });
-  tapes.receiveShadow = true;
-  hall.add(tapes);
-
   // The downpipe perimeter: its outside is along the track's edges, with the
   // lengths on each side stopping short of the corners, where the L-pieces
   // show. The last length on a side is cut to fit (a 19 m side has four and a
@@ -978,7 +967,7 @@ export function buildEnvironment(
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
   for (const [material, file] of [[plastic, "pipe_diff"], [wood, "pine_diff"]] as const) {
-    loadTexture(renderer, keep, `/textures/downpipe/${file}.jpg`, true)
+    picture(`/textures/downpipe/${file}.jpg`, true)
       .then((map) => {
         material.map = map;
         material.color.set(0xffffff);
@@ -1034,8 +1023,8 @@ export function buildEnvironment(
   // of oval pieces.
   const barrierMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xdcd9d0, roughness: 0.75 }));
   void Promise.all([
-    loadTexture(renderer, keep, "/textures/tape/tape_diff.jpg", true),
-    loadTexture(renderer, keep, "/textures/tape/tape_nor_gl.jpg", false),
+    picture("/textures/tape/tape_diff.jpg", true),
+    picture("/textures/tape/tape_nor_gl.jpg", false),
   ])
     .then(([colour, normal]) => {
       barrierMaterial.map = colour;
@@ -1176,7 +1165,7 @@ export function buildEnvironment(
     }
     const pvc = keep(new THREE.MeshStandardMaterial({ color: 0xf2ecd8, roughness: 0.35 }));
     const silver = keep(new THREE.MeshStandardMaterial({ color: 0xb4b6b8, roughness: 0.5 }));
-    void loadTexture(renderer, keep, "/textures/tape/tape_diff.jpg", true)
+    void picture("/textures/tape/tape_diff.jpg", true)
       .then((map) => {
         silver.map = map;
         silver.color.set(0xd6d8da);
@@ -1322,7 +1311,7 @@ export function buildEnvironment(
   const bannerWide = Math.min(span * 0.6, 3.2);
   const bannerHigh = (bannerWide * 400) / 2048;
   const bannerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4d21c, roughness: 0.6 }));
-  loadTexture(renderer, keep, "/textures/banner/frome_banner.png", true)
+  picture("/textures/banner/frome_banner.png", true)
     .then((texture) => {
       bannerMaterial.map = texture;
       bannerMaterial.color.set(0xf5f5f5);
@@ -1476,6 +1465,8 @@ export function buildEnvironment(
   });
 
   return {
+    /** Every picture has loaded (or failed) and is on its material. */
+    picturesReady: Promise.allSettled(pictures).then(() => new Promise<void>((resolve) => setTimeout(resolve, 0))),
     propsReady: Promise.all([propsReady, tablesReady]).then((ready) => ready.some(Boolean)),
     rostrum: placement,
     bounds,
@@ -1487,7 +1478,6 @@ export function buildEnvironment(
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());
-      tapes.dispose();
     },
   };
 }

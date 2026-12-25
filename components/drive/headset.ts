@@ -3,9 +3,7 @@
 // a PC, and ordinary screens, never use any of this.
 
 import * as THREE from "three";
-
-/** Is the page running in a headset's own browser? */
-export const inHeadsetBrowser = () => typeof navigator !== "undefined" && /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);
+import { inHeadsetBrowser } from "./simPrefs";
 
 /** A car model's file: with fewer triangles and smaller pictures for a headset
  * (made with gltf-transform: weld, simplify, then pictures at most 1024 wide). */
@@ -17,6 +15,64 @@ export async function steadyFrameRate(session: XRSession) {
   const rates = [...(session.supportedFrameRates ?? [])].filter((rate) => rate >= 60).sort((a, b) => a - b);
   if (!rates.length || !session.updateTargetFrameRate) return;
   await session.updateTargetFrameRate(rates[0]).catch(() => undefined);
+}
+
+/** Swaps the hall's materials for ones that take under half the work a pixel:
+ * no shine, and none of the fine bumps that can't be made out from a rostrum.
+ * Metal keeps its shine. Only once their pictures have loaded. */
+export function plainHall(hall: THREE.Object3D, keep: (material: THREE.Material) => void) {
+  const swapped = new Map<THREE.Material, THREE.Material>();
+  const plain = (material: THREE.Material) => {
+    const from = material as THREE.MeshStandardMaterial;
+    if (!from.isMeshStandardMaterial) return material;
+    if (from.metalness > 0.3) {
+      from.normalMap = null;
+      from.needsUpdate = true;
+      return material;
+    }
+    const to = new THREE.MeshLambertMaterial({
+      name: from.name,
+      color: from.color,
+      map: from.map,
+      aoMap: from.aoMap,
+      aoMapIntensity: from.aoMapIntensity,
+      alphaMap: from.alphaMap,
+      alphaTest: from.alphaTest,
+      emissive: from.emissive,
+      emissiveIntensity: from.emissiveIntensity,
+      emissiveMap: from.emissiveMap,
+      vertexColors: from.vertexColors,
+      transparent: from.transparent,
+      opacity: from.opacity,
+      side: from.side,
+      depthWrite: from.depthWrite,
+      depthTest: from.depthTest,
+      polygonOffset: from.polygonOffset,
+      polygonOffsetFactor: from.polygonOffsetFactor,
+      polygonOffsetUnits: from.polygonOffsetUnits,
+    });
+    // The walls and roof draw their own pattern, the same way in either. Then the
+    // light the shine gave back on average, or dark things (the carpet) go black.
+    to.onBeforeCompile = (shader, renderer) => {
+      from.onBeforeCompile.call(from, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        "diffuseColor.rgb = diffuseColor.rgb * 0.99 + 0.011;\n#include <normal_fragment_begin>"
+      );
+    };
+    to.customProgramCacheKey = () => `plain ${from.customProgramCacheKey()}`;
+    keep(to);
+    return to;
+  };
+  hall.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const next = (material: THREE.Material) => {
+      if (!swapped.has(material)) swapped.set(material, plain(material));
+      return swapped.get(material)!;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(next) : next(mesh.material);
+  });
 }
 
 type Part = { mesh: THREE.Mesh; matrix: THREE.Matrix4 };

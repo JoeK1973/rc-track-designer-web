@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR, type CarId } from "./carPhysics";
-import { carFile, inHeadsetBrowser, joinColoured } from "./headset";
+import { carFile, joinColoured } from "./headset";
+import { inHeadsetBrowser } from "./simPrefs";
 
 /** The MTC's own colours and paint jobs, after the five every car has. */
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
