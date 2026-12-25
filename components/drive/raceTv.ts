@@ -13,15 +13,16 @@ const GREEN = "#128a2e";
 const BLUE = "#1d3fd1";
 const FONT = "Arial, Helvetica, sans-serif";
 
-export function createRaceTv(anisotropy: number) {
+export function createRaceTv(anisotropy: number, sharpness = 1) {
   const group = new THREE.Group();
   const [width, height] = BOARD_SIZES.tv;
   const body = new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.35 });
   const casing = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.045), body);
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = W * sharpness;
+  canvas.height = H * sharpness;
   const ctx = canvas.getContext("2d")!;
+  ctx.scale(sharpness, sharpness);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;

@@ -86,7 +86,7 @@ import {
   type RaceSetup,
 } from "./simPrefs";
 import { createVrAntialias } from "./vrAntialias";
-import { joinStill, plainHall, steadyFrameRate } from "./headset";
+import { addFarShapes, chooseShapes, joinStill, plainHall, steadyFrameRate } from "./headset";
 import PauseMenu from "./PauseMenu";
 import OnlinePanel from "./OnlinePanel";
 import TrackPicker, { toRoomTrack } from "@/components/sim/TrackPicker";
@@ -988,7 +988,8 @@ function SimOnTrack({
 
     // Lighting: soft hall fill, plus an overhead key light for shadows. Most
     // of the look comes from the hall itself, captured as an environment map.
-    scene.add(new THREE.HemisphereLight(0xf4f1ea, 0xb0a89c, 1.7));
+    const fill = new THREE.HemisphereLight(0xf4f1ea, 0xb0a89c, 1.7);
+    scene.add(fill);
     const overhead = new THREE.DirectionalLight(0xfff6ea, 1.1);
     const span = Math.max(trackLength, trackWidth);
     overhead.position.set(trackLength / 2 + span * 0.12, 12, trackWidth / 2 + span * 0.18);
@@ -1031,7 +1032,7 @@ function SimOnTrack({
     for (const key of BOARD_KEYS) {
       const spot = boardSpots[key];
       if (!spot) continue;
-      const board = key === "info" ? createInfoBoard() : createRaceTv(renderer.capabilities.getMaxAnisotropy());
+      const board = key === "info" ? createInfoBoard() : createRaceTv(renderer.capabilities.getMaxAnisotropy(), headset ? 0.5 : 1);
       const bracket = new THREE.Mesh(bracketShape, bracketSteel);
       bracket.position.z = -0.08;
       board.group.add(bracket);
@@ -1066,13 +1067,19 @@ function SimOnTrack({
     let simClosed = false;
     const joinedShapes: THREE.BufferGeometry[] = [];
     const plainMaterials: THREE.Material[] = [];
+    const farItems: Array<{ dispose: () => void }> = [];
     void environment.propsReady.then(async (loaded) => {
       if (loaded && !simClosed) bakeGround();
       if (!headset) return;
       await environment.picturesReady;
       if (simClosed) return;
-      plainHall(environment.hall, (material) => plainMaterials.push(material));
+      plainHall(environment.hall, { sky: fill, sun: overhead, hall: envTarget.texture, hallIntensity: scene.environmentIntensity }, (material) => plainMaterials.push(material));
       joinStill(environment.hall, [environment.roof, ...environment.ground], (shape) => joinedShapes.push(shape));
+      // What's behind everything else goes last, so what's hidden is never coloured in.
+      environment.ground.forEach((mesh, i) => (mesh.renderOrder = 2 - i));
+      environment.backdrop.forEach((mesh) => (mesh.renderOrder = 2));
+      // The signs on the walls are never close enough for all of their triangles.
+      for (const board of boards) void addFarShapes(board.group, (item) => farItems.push(item), 0.15, 0.01);
     });
 
     // Reflections and ambient light from the hall itself.
@@ -3326,7 +3333,8 @@ function SimOnTrack({
         setUnconfiguredPad(unknownPad ? unknownPad.id : "");
         const state = player.rec ? replayBoard(player.rec) : online ? online.boardState() : soloBoard(wallNow);
         for (const board of boards) board.update(state);
-        setHud(player.rec ? replayHud(player.rec) : hudState(wallNow));
+        // (a headset on its own can't see the page while it's in VR, and redrawing it costs frames)
+        if (!headset || !renderer.xr.isPresenting) setHud(player.rec ? replayHud(player.rec) : hudState(wallNow));
         if (player.rec) showReplayView();
       }
 
@@ -3391,6 +3399,7 @@ function SimOnTrack({
       updateRacingLine();
       // Seen from the top, the roof would be in the way.
       environment.roof.visible = settingsRef.current.inVr || settingsRef.current.cameraMode !== "top" || !!player.rec;
+      if (headset) chooseShapes(camera);
       if (renderer.xr.isPresenting) vrAntialias.render(scene, camera, vrPicture.aa);
       else renderer.render(scene, camera);
     };
@@ -3436,6 +3445,7 @@ function SimOnTrack({
       environment.dispose();
       joinedShapes.forEach((shape) => shape.dispose());
       plainMaterials.forEach((material) => material.dispose());
+      farItems.forEach((item) => item.dispose());
       envTarget.dispose();
       carModel.dispose();
       for (const id of [...remotes.keys()]) disposeRemote(id);

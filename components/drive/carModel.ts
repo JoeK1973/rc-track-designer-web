@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR, type CarId } from "./carPhysics";
-import { carFile, joinColoured } from "./headset";
+import { addFarShapes, carFile, joinColoured } from "./headset";
 import { inHeadsetBrowser } from "./simPrefs";
 
 /** The MTC's own colours and paint jobs, after the five every car has. */
@@ -667,6 +667,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     disposables.push(item);
     return item;
   };
+  // (worked out a moment later, when the car may already be gone)
+  const keepFar = (item: { dispose: () => void }) => (disposed ? item.dispose() : keep(item));
   const root = new THREE.Group();
   // Lacquer is a second shine worked out for every dot: too much for a headset on its own.
   const light = inHeadsetBrowser();
@@ -898,6 +900,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         root.add(model);
         applyShellLivery();
         showBody();
+        if (light) void addFarShapes(root, keepFar);
       },
       undefined,
       () => undefined // keep the touring car if it can't load
@@ -1137,6 +1140,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
         group.add(modelWheel.clone());
       }
       showBody();
+      if (light) void addFarShapes(root, keepFar);
     },
     undefined,
     () => undefined // keep the code-built car if the model can't load
@@ -1207,6 +1211,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       });
       root.add(touringBody);
       showBody();
+      if (light) void addFarShapes(root, keepFar);
     },
     undefined,
     () => undefined // keep the older car if the model can't load

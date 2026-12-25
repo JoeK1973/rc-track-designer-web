@@ -12,7 +12,7 @@ export const EDGE_CHOICES: Array<[number, string]> = [
   [0.33, "Sharp"],
   [0, "Sharpest"],
 ];
-export const EDGE_USUAL = 0.33;
+export const EDGE_USUAL = 1;
 
 export const LIVERY_KEY = "rc-sim-livery";
 export const SIM_PREFS_KEY = "rc-sim-prefs";
@@ -157,8 +157,8 @@ export const PICTURE_CHOICES: Array<[Picture, string]> = [
 export type Picture = "fast" | "normal" | "sharp";
 /** The saved choices, with anything missing or odd filled in. */
 export const vrAa = (prefs: SimPrefs) => VR_AA_CHOICES.find(([n]) => n === prefs.vrAa)?.[0] ?? 4;
-/** (a headset's own browser starts well under what its screen can show) */
-export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? (inHeadsetBrowser() ? 1.5 : 1);
+/** (a headset on its own: Joe's pick on a Quest 2, with soft edges) */
+export const vrScale = (prefs: SimPrefs) => VR_SCALES.find((n) => n === prefs.vrScale) ?? (inHeadsetBrowser() ? 1.25 : 1);
 export const vrEdges = (prefs: SimPrefs) => EDGE_CHOICES.find(([n]) => n === prefs.vrEdges)?.[0] ?? EDGE_USUAL;
 export const picture = (prefs: SimPrefs): Picture => PICTURE_CHOICES.find(([p]) => p === prefs.picture)?.[0] ?? "normal";
 export const volume = (prefs: SimPrefs) => (typeof prefs.volume === "number" ? Math.min(1, Math.max(0, prefs.volume)) : 1);

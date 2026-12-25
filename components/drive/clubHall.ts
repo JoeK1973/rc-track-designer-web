@@ -232,20 +232,32 @@ vec3 blockwork() {
 
   vec2 w = max(pixel / size, vec2(1e-4));
   // Slightly ragged joints.
+  // (PLAIN is a headset on its own: the pattern without its finest detail)
+#ifdef PLAIN
+  float ragged = 0.0;
+#else
   float ragged = texture2D(macroNoise, p * 1.7 + vWallId * 0.3).r - 0.5;
+#endif
   vec2 halfJoint = vec2(0.0075) * (1.0 + ragged * 0.9) / size;
   float mortar = max(joint(g.x, w.x, halfJoint.x), joint(g.y, w.y, halfJoint.y));
 
   // Each block its own shade, between warm tan and dark brown. Its place in
   // the noise jumps at the joints, so the mip level comes from p instead.
   float h1 = blockHash(id);
+  float big = texture2D(macroNoise, p / 11.0 + vWallId * 0.37).r;
+#ifdef PLAIN
+  float h2 = fract(h1 * 57.31);
+  float h3 = fract(h1 * 131.7);
+  float mid = 0.5;
+  float grain = 0.5;
+#else
   float h2 = blockHash(id + 17.3);
   float h3 = blockHash(id + 41.9);
   vec2 dx = dFdx(p);
   vec2 dy = dFdy(p);
-  float big = texture2D(macroNoise, p / 11.0 + vWallId * 0.37).r;
   float mid = textureGrad(macroNoise, p / 1.3 + vec2(0.37, 0.71) + h1, dx / 1.3, dy / 1.3).r;
   float grain = textureGrad(macroNoise, p * 2.9 + h2, dx * 2.9, dy * 2.9).r;
+#endif
   vec3 base = mix(vec3(0.232, 0.160, 0.095), vec3(0.425, 0.312, 0.178),
     clamp(h1 * 0.75 + (big - 0.5) * 0.9 + 0.08, 0.0, 1.0));
   base = mix(base, vec3(0.275, 0.212, 0.112), h2 * 0.5);
@@ -265,7 +277,11 @@ vec3 blockwork() {
 
   // Grime and scuffs along the bottom; brighter where the lamps catch the top
   // of the wall beside each column.
+#ifdef PLAIN
+  float scuff = 0.5;
+#else
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
+#endif
   colour *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
   float lamp = vLight.y * vLight.y * smoothstep(2.0, ${(EAVES - 0.6).toFixed(2)}, p.y);
   colour *= mix(0.94, 1.0, smoothstep(0.0, 4.0, p.y)) + 0.7 * lamp;
@@ -273,11 +289,13 @@ vec3 blockwork() {
   // This sim's tone mapping keeps colours stronger than the game's does.
   colour = mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 0.8);
 
+#ifndef PLAIN
   // Joints are raked back a little: tilt the normal at the block edges.
   vec2 c = fract(g) - 0.5;
   vec2 toEdge = (0.5 - abs(c)) * size;
   vec2 lip = (1.0 - smoothstep(vec2(0.008), vec2(0.016), toEdge)) * smoothstep(vec2(0.003), vec2(0.008), toEdge);
   blockTilt = sign(c) * lip * 0.5 * (1.0 - smoothstep(0.05, 0.3, w.y));
+#endif
   return colour;
 }
 `;
@@ -286,6 +304,7 @@ vec3 blockwork() {
 // info.x says what it is: 0 = steel, 0.5 = rooflight, 1 = liner sheet; uv is
 // metres along the hall and up the slope on the sheets. Nothing lights a roof
 // from below in the sim, so the light bounced up off the floor is added here.
+const ROOF_GLOW = 0.34;
 const ROOF_FRAGMENT_HEAD = `
 varying float vKind;
 varying vec2 vAlong;
@@ -328,6 +347,7 @@ function patched(name: string, settings: THREE.MeshStandardMaterialParameters, n
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${patch.glow ?? ""}`);
   };
   material.customProgramCacheKey = () => `club-hall-${name}`;
+  if (name === "roof") material.userData.glow = ROOF_GLOW; // (for headset.ts, which leaves `glow` out)
   return material;
 }
 
@@ -1225,7 +1245,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
         vertex: "vKind = info.x;\nvAlong = uv;",
         fragmentHead: ROOF_FRAGMENT_HEAD,
         colour: ROOF_FRAGMENT,
-        glow: "totalEmissiveRadiance += diffuseColor.rgb * 0.34;",
+        glow: "totalEmissiveRadiance += diffuseColor.rgb * " + ROOF_GLOW.toFixed(2) + ";",
       }),
     oak: () =>
       patched("oak", { vertexColors: true, roughness: 0.45 }, noise, {
@@ -1255,6 +1275,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   /** The roof, lamps and hoops: out of the way for the top-down camera. */
   const roof = new THREE.Group();
   parent.add(roof);
+  const backdrop: THREE.Mesh[] = [];
   for (const b of batches.values()) {
     const geometry = keep(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
@@ -1270,10 +1291,11 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       made.set(b.material, material);
     }
     const mesh = new THREE.Mesh(geometry, material);
+    if (b.material === "wall" || b.material === "roof") backdrop.push(mesh);
     mesh.userData.noBake = true; // walls and roof don't shade the floor
     (b.roof ? roof : parent).add(mesh);
   }
   for (const shape of [boxShape, discShape, ballShape]) shape.dispose();
 
-  return { length, width, bays, walls, keepClear, whiteboards, roof };
+  return { length, width, bays, walls, keepClear, whiteboards, roof, backdrop };
 }

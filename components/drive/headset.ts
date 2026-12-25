@@ -17,20 +17,86 @@ export async function steadyFrameRate(session: XRSession) {
   await session.updateTargetFrameRate(rates[0]).catch(() => undefined);
 }
 
-/** Swaps the hall's materials for ones that take under half the work a pixel:
- * no shine, and none of the fine bumps that can't be made out from a rostrum.
- * Metal keeps its shine. Only once their pictures have loaded. */
-export function plainHall(hall: THREE.Object3D, keep: (material: THREE.Material) => void) {
+/** The hall's lights, for `plainHall`. */
+export type HallLight = { sky: THREE.HemisphereLight; sun: THREE.DirectionalLight; hall: THREE.Texture; hallIntensity: number };
+
+const LIT_VERTEX_HEAD = `
+uniform vec3 litSky;
+uniform vec3 litGround;
+uniform vec3 litSun;
+uniform vec3 litSunFrom;
+uniform samplerCube litHall;
+uniform float litHallIntensity;
+varying vec3 vSoft;
+varying vec3 vSun;
+#ifdef DOUBLE_SIDED
+varying vec3 vSoftBack;
+varying vec3 vSunBack;
+#endif
+vec3 softLight(vec3 n) {
+  return mix(litGround, litSky, 0.5 * n.y + 0.5) * RECIPROCAL_PI + textureLod(litHall, n, 20.0).rgb * litHallIntensity;
+}
+vec3 sunLight(vec3 n) {
+  return litSun * max(dot(n, litSunFrom), 0.0) * RECIPROCAL_PI;
+}
+`;
+const LIT_VERTEX = `
+vec3 litNormal = normal;
+#ifdef USE_INSTANCING
+mat3 litTurn = mat3(instanceMatrix);
+litNormal = litTurn * (litNormal / vec3(dot(litTurn[0], litTurn[0]), dot(litTurn[1], litTurn[1]), dot(litTurn[2], litTurn[2])));
+#endif
+mat3 litModel = mat3(modelMatrix);
+litNormal = normalize(litModel * (litNormal / vec3(dot(litModel[0], litModel[0]), dot(litModel[1], litModel[1]), dot(litModel[2], litModel[2]))));
+vSoft = softLight(litNormal);
+vSun = sunLight(litNormal);
+#ifdef DOUBLE_SIDED
+vSoftBack = softLight(-litNormal);
+vSunBack = sunLight(-litNormal);
+#endif
+`;
+const LIT_FRAGMENT_HEAD = `
+varying vec3 vSoft;
+varying vec3 vSun;
+#ifdef DOUBLE_SIDED
+varying vec3 vSoftBack;
+varying vec3 vSunBack;
+#endif
+`;
+const litFragment = (glow: number) => `
+#ifdef DOUBLE_SIDED
+vec3 litSoft = gl_FrontFacing ? vSoft : vSoftBack;
+vec3 litSunny = gl_FrontFacing ? vSun : vSunBack;
+#else
+vec3 litSoft = vSoft;
+vec3 litSunny = vSun;
+#endif
+vec3 outgoingLight = reflectedLight.indirectDiffuse * litSoft + diffuseColor.rgb * (litSunny + ${glow.toFixed(3)});
+`;
+
+/** Swaps the hall's materials for ones that take a fraction of the work a dot:
+ * no shine, no fine bumps (they can't be made out from a rostrum), and the light
+ * worked out at each corner of a shape, which on flat things comes to the same.
+ * Metal and anything that glows keep theirs. Only once their pictures have loaded. */
+export function plainHall(hall: THREE.Object3D, light: HallLight, keep: (material: THREE.Material) => void) {
   const swapped = new Map<THREE.Material, THREE.Material>();
+  const uniforms = {
+    litSky: { value: light.sky.color.clone().multiplyScalar(light.sky.intensity) },
+    litGround: { value: light.sky.groundColor.clone().multiplyScalar(light.sky.intensity) },
+    litSun: { value: light.sun.color.clone().multiplyScalar(light.sun.intensity) },
+    litSunFrom: { value: light.sun.position.clone().sub(light.sun.target.position).normalize() },
+    litHall: { value: light.hall },
+    litHallIntensity: { value: light.hallIntensity },
+  };
   const plain = (material: THREE.Material) => {
     const from = material as THREE.MeshStandardMaterial;
     if (!from.isMeshStandardMaterial) return material;
-    if (from.metalness > 0.3) {
+    if (from.metalness > 0.3 || from.emissiveMap || from.emissive.getHex() !== 0) {
       from.normalMap = null;
       from.needsUpdate = true;
       return material;
     }
-    const to = new THREE.MeshLambertMaterial({
+    const to = new THREE.MeshBasicMaterial({
       name: from.name,
       color: from.color,
       map: from.map,
@@ -38,9 +104,6 @@ export function plainHall(hall: THREE.Object3D, keep: (material: THREE.Material)
       aoMapIntensity: from.aoMapIntensity,
       alphaMap: from.alphaMap,
       alphaTest: from.alphaTest,
-      emissive: from.emissive,
-      emissiveIntensity: from.emissiveIntensity,
-      emissiveMap: from.emissiveMap,
       vertexColors: from.vertexColors,
       transparent: from.transparent,
       opacity: from.opacity,
@@ -51,16 +114,22 @@ export function plainHall(hall: THREE.Object3D, keep: (material: THREE.Material)
       polygonOffsetFactor: from.polygonOffsetFactor,
       polygonOffsetUnits: from.polygonOffsetUnits,
     });
+    to.defines = { PLAIN: "" };
+    const glow = typeof from.userData.glow === "number" ? from.userData.glow : 0;
     // The walls and roof draw their own pattern, the same way in either. Then the
     // light the shine gave back on average, or dark things (the carpet) go black.
     to.onBeforeCompile = (shader, renderer) => {
       from.onBeforeCompile.call(from, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <normal_fragment_begin>",
-        "diffuseColor.rgb = diffuseColor.rgb * 0.99 + 0.011;\n#include <normal_fragment_begin>"
-      );
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\n${LIT_VERTEX_HEAD}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${LIT_VERTEX}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${LIT_FRAGMENT_HEAD}`)
+        .replace("#include <specularmap_fragment>", "diffuseColor.rgb = diffuseColor.rgb * 0.99 + 0.011;")
+        .replace("vec3 outgoingLight = reflectedLight.indirectDiffuse;", litFragment(glow));
     };
-    to.customProgramCacheKey = () => `plain ${from.customProgramCacheKey()}`;
+    to.customProgramCacheKey = () => `plain ${glow} ${from.customProgramCacheKey()}`;
     keep(to);
     return to;
   };
@@ -73,6 +142,81 @@ export function plainHall(hall: THREE.Object3D, keep: (material: THREE.Material)
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(next) : next(mesh.material);
   });
+}
+
+/* Shapes with fewer triangles for things further off. ------------------- */
+
+/** Nearer than this (metres), everything's drawn as it was made. */
+const NEAR = 1.6;
+const farMeshes = new Map<THREE.Mesh, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>();
+/** Several cars are the same model: worked out once. */
+const farIndices = new Map<string, Promise<Uint32Array>>();
+
+/** `loose`: plain coloured things, whose hard edges needn't be kept exactly (one with a picture would smear). */
+async function fewer(geometry: THREE.BufferGeometry, share: number, error: number, loose: boolean) {
+  // @ts-expect-error (three has it, but its types leave it out)
+  const { MeshoptSimplifier } = await import("three/examples/jsm/libs/meshopt_simplifier.module.js");
+  await MeshoptSimplifier.ready;
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  const count = position.count;
+  const points = new Float32Array(count * 3);
+  const looks = new Float32Array(count * 5);
+  for (let i = 0; i < count; i += 1) {
+    points.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+    if (normal) looks.set([normal.getX(i), normal.getY(i), normal.getZ(i)], i * 5);
+    if (uv) looks.set([uv.getX(i), uv.getY(i)], i * 5 + 3);
+  }
+  const index = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: count }, (_, i) => i);
+  const target = Math.floor((index.length * share) / 3) * 3;
+  return MeshoptSimplifier.simplifyWithAttributes(index, points, 3, looks, 5, loose ? [0.05, 0.05, 0.05, 0, 0] : [0.3, 0.3, 0.3, 1, 1], null, target, error, loose ? ["Permissive", "Prune"] : [])[0] as Uint32Array;
+}
+
+/** Gives everything detailed in `object` a second shape for when it's further
+ * off. `share`: of its triangles to aim for; `error`: how far a surface may move, of its size. */
+export async function addFarShapes(object: THREE.Object3D, keep: (item: { dispose: () => void }) => unknown, share = 0.2, error = 0.02) {
+  const meshes: THREE.Mesh[] = [];
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && !farMeshes.has(mesh) && !(mesh as THREE.InstancedMesh).isInstancedMesh && (mesh.geometry.index?.count ?? 0) > 1500 && !(mesh.material as THREE.MeshStandardMaterial).emissiveMap) meshes.push(mesh); // (a scoreboard's digits muddle)
+  });
+  const shapes = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  for (const mesh of meshes) {
+    const near = mesh.geometry;
+    const position = near.getAttribute("position");
+    const loose = !(mesh.material as THREE.MeshStandardMaterial).map;
+    const key = `${share} ${loose} ${near.index!.count} ${position.count} ${position.getX(0)} ${position.getY(position.count >> 1)}`;
+    if (!farIndices.has(key)) farIndices.set(key, fewer(near, share, error, loose));
+    let index: Uint32Array;
+    try {
+      index = await farIndices.get(key)!;
+    } catch (error_) {
+      console.warn("Far shapes", error_);
+      return;
+    }
+    if (farMeshes.has(mesh) || mesh.geometry !== near) continue;
+    let far = shapes.get(near);
+    if (!far) {
+      far = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(near.attributes)) far.setAttribute(name, attribute);
+      far.setIndex(new THREE.BufferAttribute(index, 1));
+      far.boundingSphere = near.boundingSphere;
+      shapes.set(near, far);
+      keep(far);
+    }
+    farMeshes.set(mesh, { near, far });
+    keep({ dispose: () => farMeshes.delete(mesh) });
+  }
+}
+
+const eye = new THREE.Vector3();
+const there = new THREE.Vector3();
+/** Before each frame: the full shape of what's close, the lighter one of the rest. */
+export function chooseShapes(camera: THREE.Camera) {
+  if (!farMeshes.size) return;
+  eye.setFromMatrixPosition(camera.matrixWorld);
+  for (const [mesh, { near, far }] of farMeshes) mesh.geometry = there.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye) > NEAR * NEAR ? far : near;
 }
 
 type Part = { mesh: THREE.Mesh; matrix: THREE.Matrix4 };
@@ -149,9 +293,15 @@ export function joinStill(hall: THREE.Object3D, leave: THREE.Object3D[], keep: (
     const mesh = new THREE.Mesh(geometry, parts[0].mesh.material);
     mesh.renderOrder = parts[0].mesh.renderOrder;
     hall.add(mesh);
-    // (only hidden: some hold others, and their shapes are freed with the hall)
-    for (const part of parts) part.mesh.layers.disableAll();
+    // (some hold others: those are only hidden. Their shapes are freed with the hall)
+    for (const { mesh: old } of parts) {
+      if (old.children.length) old.layers.disableAll();
+      else old.removeFromParent();
+    }
   }
+  // Nothing in it moves from here on, so don't work out where it all is every frame.
+  hall.updateMatrixWorld(true);
+  hall.updateMatrixWorld = () => undefined;
 }
 
 /** Joins an object's plain coloured parts (no pictures, not see-through) into one

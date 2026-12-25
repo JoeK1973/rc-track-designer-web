@@ -1475,6 +1475,8 @@ export function buildEnvironment(
     hall,
     roof: club.roof,
     ground: [floor, carpet],
+    /** The walls and the roof's sheets: behind everything else. */
+    backdrop: club.backdrop,
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());
