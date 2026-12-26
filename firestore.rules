@@ -227,7 +227,7 @@ service cloud.firestore {
         && recordId == request.resource.data.trackId + '_' + request.resource.data.speedClass + '_' + request.auth.uid
         && request.resource.data.keys().hasOnly(['trackId', 'trackName', 'speedClass', 'uid', 'name', 'time', 'setupName', 'from', 'updatedAt'])
         && request.resource.data.trackId is string && request.resource.data.trackId.size() > 0 && request.resource.data.trackId.size() <= 100
-        && request.resource.data.speedClass in ['beginner', 'club', 'modified', 'frontie', 'mtc', 'f1']
+        && request.resource.data.speedClass in ['beginner', 'club', 'modified', 'frontie', 'mtc', 'f1', 'classic']
         && request.resource.data.name is string && request.resource.data.name.size() <= 40
         && request.resource.data.time is number && request.resource.data.time > 1 && request.resource.data.time < 3600
         && (resource == null || request.resource.data.time < resource.data.time);

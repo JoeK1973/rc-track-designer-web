@@ -8,13 +8,11 @@ import styles from "./TrackDriveSim.module.css";
 import {
   CARS,
   baselineFor,
-  HANDLING_HELP,
-  PAN_HELP,
   SETUP_SECTIONS,
   cloneSetup,
   forClass,
   frontDrive,
-  isPan,
+  helpFor,
   partsOf,
   hasField,
   loadSavedSetups,
@@ -56,7 +54,7 @@ function rank(field: FieldDef, value: string | number) {
   if (field.options) {
     if (field.key === "shockPosition") return value === "upright" ? 2 : value === "middle" ? 1 : 0;
     if (field.key === "frontAxle") return value === "spool" ? 1 : 0;
-    if (["tyre", "frontTyre", "rearTyre"].includes(field.key)) return value === "soft" ? 2 : value === "medium" ? 1 : 0;
+    if (["tyre", "frontTyre", "rearTyre", "frontFoam", "rearFoam"].includes(field.key)) return value === "soft" ? 2 : value === "medium" ? 1 : 0;
     return field.options.findIndex((option) => option.value === value);
   }
   return Number(value);
@@ -326,7 +324,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
 
         {showHelp && (
           <div className={styles.sheetHelp}>
-            {(isPan(speedClass) ? PAN_HELP : HANDLING_HELP).map((item) => (
+            {helpFor(speedClass).map((item) => (
               <div key={item.problem}>
                 <strong>{item.problem}</strong>
                 <ol>

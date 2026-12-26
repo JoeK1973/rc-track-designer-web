@@ -12,9 +12,11 @@ import { inHeadsetBrowser } from "./simPrefs";
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
 /** Its second shell's: the livery says which shell the car wears (Liveries.body_for in the game). */
 export type ShellTwoLiveryId = "b_splash" | "b_blaze" | "b_venom" | "b_scarlet" | "b_sunburst" | "b_silver";
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines" | F1LiveryId;
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines" | F1LiveryId | ClassicLiveryId;
 /** The F1 car's own. */
 type F1LiveryId = "speckle" | "dart" | "pinstripe" | "aurora" | "retro";
+/** The Formula Classic's own. */
+type ClassicLiveryId = "ember" | "greenwood" | "chequer" | "nineties" | "cobalt";
 
 type Livery = {
   label: string;
@@ -66,6 +68,11 @@ export const LIVERIES: Record<LiveryId, Livery> = {
   pinstripe: { ...mtcOnly("Pinstripe", "#0c0c0f"), only: "f1" },
   aurora: { ...mtcOnly("Aurora", "#2a50e0"), only: "f1" },
   retro: { ...mtcOnly("Retro", "#f3ead6"), only: "f1" },
+  ember: { ...mtcOnly("Ember", "#ff5a0c"), only: "classic" },
+  greenwood: { ...mtcOnly("Greenwood", "#0b4a2b"), only: "classic" },
+  chequer: { ...mtcOnly("Chequer", "#ffd21a"), only: "classic" },
+  nineties: { ...mtcOnly("Nineties", "#f5f6f8"), only: "classic" },
+  cobalt: { ...mtcOnly("Cobalt", "#0a2fa8"), only: "classic" },
 };
 
 /** A livery as a car can wear it: blue if it's another car's. */
@@ -775,7 +782,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     }
   };
   // The other cars: the front-wheel drive "frontie" hatchback, the small MTC and the
-  // F1 car (public/models/, made by the game's tools/frontie/, mtc/ and f1/), each
+  // formula cars (public/models/, made by the game's tools/frontie/, mtc/, f1/ and classic/), each
   // loaded the first time it's wanted. While one shows, the other bodies hide
   // and the wheels move to its axles.
   type Shell = {
@@ -786,7 +793,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     /** Its own wheels, one for each place, if the touring car's don't fit it. */
     own: THREE.Object3D[];
   };
-  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b", f1: "f1" } as const;
+  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b", f1: "f1", classic: "classic" } as const;
   /** A livery's picture: the second MTC shell is laid out like the frontie, so it shares the frontie's. */
   const pictureOf = (which: keyof typeof SHELLS, id: LiveryId) => (which !== "mtc_b" ? `${SHELLS[which]}_${id}` : id === "b_splash" ? "mtc_b_splash" : `frontie_${id.slice(2)}`);
   const shells: Partial<Record<BodyId, Shell>> = {};
@@ -891,7 +898,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
           shell.wheels.push(model.getObjectByName(name)?.position.clone() ?? new THREE.Vector3());
         }
         const wheel = model.getObjectByName("Wheel");
-        const rear = model.getObjectByName("WheelRear"); // (the F1 car's are wider)
+        const rear = model.getObjectByName("WheelRear"); // (the formula cars' are wider)
         if (wheel) {
           for (const each of rear ? [wheel, rear] : [wheel]) {
             each.removeFromParent();
