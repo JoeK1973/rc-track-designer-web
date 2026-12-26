@@ -19,9 +19,9 @@
 import type { CircleCollider, SegmentCollider } from "./trackGeometry";
 import { DEFAULT_DERIVED, partOf, type DerivedSetup } from "./carSetup";
 
-export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc" | "f1" | "classic";
-/** The cars: the touring car, the front-wheel drive "frontie" the small front-wheel drive MTC the rear-wheel drive F1 car and the Formula Classic, an older kind. */
-export type CarId = "tc" | "fwd" | "mtc" | "f1" | "classic";
+export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc" | "f1" | "classic" | "tc5";
+/** The cars: the touring car, the front-wheel drive "frontie" the small front-wheel drive MTC the rear-wheel drive F1 car and the Formula Classic, an older kind, and the big 1:5 touring car. */
+export type CarId = "tc" | "fwd" | "mtc" | "f1" | "classic" | "tc5";
 
 /**
  * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
@@ -30,6 +30,35 @@ export type CarId = "tc" | "fwd" | "mtc" | "f1" | "classic";
  * curve); the setup's FDR scales it (maxSpeedFactor).
  */
 const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
+/**
+ * The 1:5 car's engine (rpm): where a class's top speed is, and ticking over. What it
+ * pulls at some revs, against its best: a tuned pipe makes a two-stroke come alive
+ * around 10,000 and fall away quickly past 17,500.
+ */
+const TOP_REVS = 19500;
+const IDLE_REVS = 3300;
+const TORQUE = [[0, 0.3], [6000, 0.5], [9000, 0.72], [11000, 0.9], [13500, 1], [15500, 0.97], [17500, 0.82], [19500, 0.45], [21000, 0]];
+
+function torqueAt(revs: number) {
+  for (let i = 1; i < TORQUE.length; i += 1) {
+    if (revs < TORQUE[i][0]) {
+      const from = TORQUE[i - 1];
+      return from[1] + ((TORQUE[i][1] - from[1]) * (revs - from[0])) / (TORQUE[i][0] - from[0]);
+    }
+  }
+  return 0;
+}
+
+/**
+ * The engine's revs at this speed: the wheels', or on the throttle at least where the
+ * clutch takes up. spin: how far its back wheels are spinning (0 to 1).
+ */
+export function engineRevs(speed: number, throttle: number, maxSpeed: number, engage: number, spin = 0) {
+  const turning = Math.max((Math.abs(speed) / maxSpeed) * TOP_REVS, spin * throttle * 16500);
+  if (throttle > 0) return Math.max(turning, IDLE_REVS + (engage - IDLE_REVS) * Math.min(1, throttle * 2.5));
+  return turning > engage * 0.7 ? turning : IDLE_REVS;
+}
+
 /**
  * drive: pull at a standstill per kg (m/s²) before grip limits it.
  * steer: share of the steering lock the class gets; front: front tyre grip
@@ -49,6 +78,8 @@ export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxS
   f1: { label: "F1 Modern (21.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.62, drive: 10, steer: 1, front: 1, rwd: true, car: "f1" },
   // The Formula Classic: rear-wheel drive, with a 21 turn brushed motor (4:1).
   classic: { label: "Formula Classic (21T brushed)", kv: 2700, maxSpeed: 2700 * SPEED_PER_KV * 1.025, drive: 9, steer: 1, front: 1, rwd: true, car: "classic" },
+  // The 1:5 touring car: rear-wheel drive, a 23 cc two-stroke at TOP_REVS (5.56:1).
+  tc5: { label: "1:5 Touring (23cc petrol)", kv: 0, maxSpeed: (TOP_REVS / 60 / (((63 / 34) * 72) / 24)) * (Math.PI * 2) * 0.0635, drive: 12.5, steer: 1, front: 1, rwd: true, car: "tc5" },
 };
 
 /** Which car this class races. */
@@ -96,6 +127,10 @@ const GROUND_K = 8000;
 const GROUND_C = 40;
 const SHELL_FRICTION = 0.4;
 const TYRE_SIDE_FRICTION = 0.9;
+/** N s/m, a ground contact's sliding friction, for each time heavier than the touring car; and how fast the 1:5 car can tumble (rad/s) and be thrown up (m/s). */
+const MOST_RUB = 40;
+const MOST_SPIN = 22;
+const MOST_CLIMB = 4;
 const SLIDE_EPS = 0.05;
 /** Barriers: low beams and the taller fence (r 0.05), and posts/markers. */
 const BEAM_HEIGHT = 0.066;
@@ -152,7 +187,7 @@ const SHELL_POINTS = [
 ];
 
 /** kg, and moments of inertia (kg m²): yaw, roll, pitch. */
-export type CarBody = { mass: number; inertia: number; rollInertia: number; pitchInertia: number };
+export type CarBody = { mass: number; inertia: number; rollInertia: number; pitchInertia: number; maxSteer?: number; servo?: number; rolling?: number; drag?: number };
 const TOURING: CarBody = { mass: CAR.mass, inertia: CAR.inertia, rollInertia: CAR.rollInertia, pitchInertia: CAR.pitchInertia };
 /** The same as CarFeel's standard ones in the game. */
 const BODIES: Record<CarId, CarBody> = {
@@ -161,6 +196,7 @@ const BODIES: Record<CarId, CarBody> = {
   mtc: { mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
   f1: { mass: 1.1, inertia: 0.0095, rollInertia: 0.0032, pitchInertia: 0.0135 },
   classic: { mass: 1.2, inertia: 0.0105, rollInertia: 0.0034, pitchInertia: 0.0145 },
+  tc5: { mass: 10.5, inertia: 0.39, rollInertia: 0.076, pitchInertia: 0.38, maxSteer: (24 * Math.PI) / 180, servo: 8, rolling: 4.5, drag: 0.028 },
 };
 
 export type CarState = {
@@ -220,6 +256,11 @@ export type CarState = {
   fxT: number;
   /** The F1 car's back wheels under braking: 0 rolling, 1 locked and sliding. */
   lock: number;
+  /** The 1:5 car's front wheels, the same (its lock is its back ones), and how far its back wheels are spinning under power, 0 to 1. */
+  lockF: number;
+  spin: number;
+  /** How far any of it is from its middle. */
+  reach: number;
 };
 
 export type CarInput = {
@@ -237,7 +278,7 @@ export function createCarState(x: number, y: number, heading: number): CarState 
     qw: 1, qx: 0, qy: 0, qz: 0, roll: 0, pitch: 0, upright: 1, wheelsDown: 4,
     travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [], body: BODIES.tc,
     steer: 0, forwardSpeed: 0, wheelSpin: 0, impact: 0, slip: 0, throttle: 0,
-    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0, lock: 0,
+    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0, lock: 0, lockF: 0, spin: 0, reach: CAR_REACH,
   };
   setOrientation(c, heading, 0, 0);
   c.sph = spheres(null, 0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
@@ -247,13 +288,26 @@ export function createCarState(x: number, y: number, heading: number): CarState 
 /** Puts the car on its wheels at its ride height (the first step does this). */
 export function placeCar(car: CarState, s: DerivedSetup) {
   car.z = s.h;
-  car.restH = s.h;
+  fitSize(car, s);
   car.vz = 0;
   car.wx = 0;
   car.wy = 0;
   setOrientation(car, car.heading, 0, 0);
-  car.sph = spheres(s, s.shift + s.ahead, s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
   car.placed = true;
+}
+
+/** Its height, its collision spheres and how far they reach. */
+export function fitSize(car: CarState, s: DerivedSetup) {
+  car.restH = s.h;
+  car.reach = s.petrol?.reach ?? CAR_REACH;
+  car.sph = spheres(s, s.shift + s.ahead, s.a, s.b, s.tf, s.tr, s.h, (s.rideF + s.rideR) / 2, s.rideF, s.rideR);
+}
+
+/** Someone else's 1:5 car, as big and heavy as it is (the others are near enough the touring car). */
+export function fitRemote(car: CarState, id: CarId) {
+  if (id !== "tc5") return;
+  fitSize(car, partOf(DEFAULT_DERIVED, id));
+  car.body = BODIES[id];
 }
 
 /** Sets the orientation from heading, roll and pitch (as a remote car's packet gives them). */
@@ -321,9 +375,15 @@ function spheres(s: DerivedSetup | null, at: number, a: number, b: number, tf: n
   const wide = s?.wide ?? 1;
   const wheel = s?.wheel ?? CAR.wheelRadius;
   const tyre = s?.tyre ?? CAR.tyreWidth;
-  // The shell: two rows of three along the car, and the front bumper.
-  for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx * long + at, sy * wide, h - 0.055, 0.045);
-  out.push(0.17 * long + at, 0, h - 0.025, 0.035);
+  if (s?.petrol) {
+    // (the 1:5 car's: two rows of five, and two across the nose)
+    for (const [x, y] of [[0.375, 0.13], [0.19, 0.145], [0, 0.145], [-0.19, 0.145], [-0.375, 0.14]]) for (const side of [-1, 1]) out.push(x + at, y * side, h - 0.06, 0.055);
+    out.push(0.4 + at, -0.055, h - 0.06, 0.055, 0.4 + at, 0.055, h - 0.06, 0.055);
+  } else {
+    // The shell: two rows of three along the car, and the front bumper.
+    for (const sx of [0.15, 0, -0.15]) for (const sy of [-0.045, 0.045]) out.push(sx * long + at, sy * wide, h - 0.055, 0.045);
+    out.push(0.17 * long + at, 0, h - 0.025, 0.035);
+  }
   // The wheels, touching the outside of each tyre.
   const hubF = h - ride - wheel + rideF;
   const hubR = h - ride - wheel + rideR;
@@ -431,6 +491,13 @@ function panAxle(s: DerivedSetup, comp: number[], rate: number[], m: number) {
   return [f / 2 + more, f / 2 - more];
 }
 
+/** One end's wheels under the 1:5 car's discs: 0 rolling, 1 locked (the same as the formula cars' in stepCar). */
+function locking(lock: number, force: number, most: number, side: number, u: number, dt: number) {
+  const hold = Math.sqrt(Math.max(most * most - 0.49 * side * side, 0.1225 * most * most));
+  if (Math.abs(u) > 0.3 && force > hold * (lock > 0.5 ? 0.8 : 1)) return Math.min(1, lock + dt / LOCK_TIME);
+  return Math.max(0, lock - dt / UNLOCK_TIME);
+}
+
 // --- Rigid-body helpers -----------------------------------------------------------
 
 /** The rotation matrix (body → world), row-major. */
@@ -508,7 +575,7 @@ export function groundAt(bumps: number[], x: number, y: number, vx: number, vy: 
 /** The corner markers near the car this step (empty when none are close). */
 function nearBumps(car: CarState, bumps: number[]): number[] {
   const out: number[] = [];
-  const reach = BUMP_RADIUS + CAR_REACH + 0.05;
+  const reach = BUMP_RADIUS + car.reach + 0.05;
   for (let k = 0; k < bumps.length; k += 2) {
     if (Math.abs(bumps[k] - car.x) < reach && Math.abs(bumps[k + 1] - car.y) < reach) out.push(bumps[k], bumps[k + 1]);
   }
@@ -528,7 +595,8 @@ function groundPoint(car: CarState, R: number[], acc: Acc, bx: number, by: numbe
   const pvz = -car.vz + car.wx * ay - car.wy * ax + ground[1];
   const n = Math.max(0, (GROUND_K * pen + GROUND_C * pvz) * scale);
   if (n <= 0) return 0;
-  const f = (mu * n) / Math.max(Math.sqrt(pvx * pvx + pvy * pvy), SLIDE_EPS);
+  let f = (mu * n) / Math.max(Math.sqrt(pvx * pvx + pvy * pvy), SLIDE_EPS);
+  if (scale > 1) f = Math.min(f, scale * MOST_RUB); // (a big car lands so hard that this could throw it back the other way)
   push(acc, ax, ay, az, -pvx * f, -pvy * f, -n);
   return n;
 }
@@ -560,6 +628,8 @@ export function stepCar(
   car.body = body;
   if (!car.placed) placeCar(car, s);
   const m = body.mass;
+  const petrol = s.petrol;
+  const heavy = petrol?.heavy ?? 1;
   const R = rot(car);
   const dZ = R[8];
   const fx = Math.cos(car.heading);
@@ -627,7 +697,7 @@ export function stepCar(
         const bar = ((isFront ? s.kBarF : s.kBarR) / (t * t)) * (c - Math.max(0, other));
         f = pre + k * c + (isFront ? s.cWheelF : s.cWheelR) * rate[i] + bar;
       } else {
-        f = pre + TYRE_K * c + TYRE_C * rate[i];
+        f = pre + heavy * TYRE_K * c + heavy * TYRE_C * rate[i];
       }
     }
     const n = Math.max(0, f) * blend * dZ;
@@ -663,11 +733,11 @@ export function stepCar(
   // near the front tyres' peak slip, plus a servo-like slew rate.
   const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1, m);
   const peakSlip = (Math.tan(Math.PI / (2 * SHAPE)) * SHAPE * frontNow.peak) / Math.max(1, frontNow.stiffness);
-  const maxSteer = CAR.maxSteer * s.steerRate;
+  const maxSteer = (body.maxSteer ?? CAR.maxSteer) * s.steerRate;
   let steerLimit = Math.min(maxSteer, peakSlip * 1.1 + (L * s.mu * G) / Math.max(1, u * u));
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit * cls.steer;
-  const servoRate = 10.5; // rad/s: a 0.10 s/60° servo
+  const servoRate = body.servo ?? 10.5; // rad/s: a 0.10 s/60° servo
   car.steer += clamp(targetSteer - car.steer, -servoRate * dt, servoRate * dt);
   const delta = car.steer;
 
@@ -694,26 +764,49 @@ export function stepCar(
   let frontSpin = 1;
   let rearSpin = 1;
   if (throttle > 0) {
-    const headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
+    let headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
+    if (petrol) {
+      // Below the revs it takes up at, the clutch slips, and the engine stays there.
+      const turning = (Math.max(0, u) / maxSpeed) * TOP_REVS;
+      headroom = turning > petrol.engage ? torqueAt(turning) : torqueAt(petrol.engage) * petrol.grab;
+    }
     const pull = throttle * cls.drive * s.driveFactor * m * headroom;
     const demand = pull * (fwd ? 1 : rwd ? 0 : 0.5);
     const demandR = fwd ? 0 : pull - demand;
     // A diff sends drive to the wheel with least grip; locking lets the
     // loaded outside wheel use more of it.
     const capF = traction(front, s.frontLock);
-    const capR = traction(rear, s.rearLock);
+    const capR = traction(rear, petrol ? s.rearLock * (0.35 + 0.65 * throttle) : s.rearLock);
     driveFront = Math.min(demand, capF);
     driveRear = Math.min(demandR, capR);
     // Wheelspin uses up lateral grip.
     if (demand > capF) frontSpin = 0.75;
     if (demandR > capR && !fwd) rearSpin = 0.75;
   }
+  if (petrol) {
+    const spinning = clamp(1 - rear.peak / Math.max(1, throttle * cls.drive * s.driveFactor * m), 0, 1) * (rearSpin < 1 ? 1 : 0);
+    car.spin += (spinning - car.spin) * Math.min(1, dt / 0.05);
+  }
   let brakeForce = 0;
-  if (Math.abs(u) > 0.05) {
+  let discF = 0;
+  let discR = 0;
+  if (petrol) {
+    if (Math.abs(u) > 0.05) {
+      discF = brake * petrol.brakeF * m;
+      discR = brake * petrol.brakeR * m;
+      // Off the throttle the engine slows it, until the clutch lets go.
+      if (throttle === 0 && (Math.abs(u) / maxSpeed) * TOP_REVS > petrol.engage * 0.7) discR += ((1.1 * Math.abs(u)) / maxSpeed) * m;
+    }
+    car.lockF = locking(car.lockF, discF, front.peak, car.fyF, u, dt);
+    car.lock = locking(car.lock, discR, rear.peak, car.fyR, u, dt);
+    discF = Math.min(discF, 0.98 * front.peak);
+    discR = Math.min(discR, 0.98 * rear.peak);
+    brakeForce = discF + discR;
+  } else if (Math.abs(u) > 0.05) {
     if (brake > 0) brakeForce = brake * s.brakeDecel * m;
     else if (throttle === 0) brakeForce = s.dragDecel * m; // ESC drag brake
   }
-  if (rwd) {
+  if (rwd && !petrol) {
     // Asked for more than its back tyres can hold, cornering as they are, they
     // stop turning. Easing off lets them roll again.
     const most = rear.peak;
@@ -725,12 +818,12 @@ export function stepCar(
   const brakeSign = Math.sign(u);
   // Brakes on all four wheels, shared by axle load (the motor does the
   // braking, so a front-wheel drive car's are on the front only, a rear-wheel drive one's on the back).
-  const brakeFront = brakeForce * (fwd ? 1 : rwd ? 0 : loadFront / Math.max(1e-9, loadFront + loadRear));
+  const brakeFront = petrol ? discF : brakeForce * (fwd ? 1 : rwd ? 0 : loadFront / Math.max(1e-9, loadFront + loadRear));
   const brakeRear = brakeForce - brakeFront;
-  const rolling = (Math.abs(u) > 0.02 ? (CAR.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
-  const longFront = driveFront - brakeFront * brakeSign - rolling / 2;
+  const rolling = (Math.abs(u) > 0.02 ? ((body.rolling ?? CAR.rolling) + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
+  let longFront = driveFront - brakeFront * brakeSign - rolling / 2;
   let longRear = driveRear - brakeRear * brakeSign - rolling / 2;
-  const drag = CAR.drag * u * Math.abs(u); // air, at the centre of mass
+  const drag = (body.drag ?? CAR.drag) * u * Math.abs(u); // air, at the centre of mass
 
   // Slip at each axle's contact patch (the ground under the axle), in the
   // car's heading frame.
@@ -760,9 +853,16 @@ export function stepCar(
   const vfLat = -uf * sd + vf * cd;
   const alphaF = Math.atan(vfLat / Math.max(Math.abs(vfLong), 0.35));
   const alphaR = Math.atan(vrLat / Math.max(Math.abs(ur), 0.35));
-  const fyFront = lateralForce(alphaF, remaining(front.peak, longFront, fwd ? FWD_SHARE : 0.6) * frontSpin, front.stiffness);
+  let fyFront = lateralForce(alphaF, remaining(front.peak, longFront, fwd ? FWD_SHARE : 0.6) * frontSpin, front.stiffness);
   let fyRear = lateralForce(alphaR, remaining(rear.peak, longRear, rwd ? 1 : 0.6) * rearSpin, rear.stiffness);
   car.slip = Math.abs(vrLat);
+  if (car.lockF > 0) {
+    // (the same at the front: no steering until they turn again)
+    const skidF = (front.peak * LOCK_GRIP) / Math.max(Math.sqrt(vfLong * vfLong + vfLat * vfLat), 0.35);
+    longFront += (-skidF * vfLong - longFront) * car.lockF;
+    fyFront += (-skidF * vfLat - fyFront) * car.lockF;
+    car.slip = Math.max(car.slip, 0.4 * car.lockF * Math.abs(uf));
+  }
   if (car.lock > 0) {
     // Locked, a tyre only drags against the way it's going: it no longer holds
     // the back of the car in line.
@@ -800,15 +900,26 @@ export function stepCar(
   acc.fx -= drag * fx;
   acc.fy -= drag * fy;
   acc.tz -= s.yawDamping * car.yawRate * ground;
+  if (petrol) {
+    // The diff's pads drag the inside back wheel round as fast as the outside one,
+    // which holds the car straighter.
+    const held = throttle > 0 ? petrol.lsdOn * throttle : petrol.lsdOff * Math.min(1, 0.4 + brake);
+    const across = Math.min(0.25 * held * rear.peak, (((900 * Math.abs(car.yawRate) * s.tr) / 2) / Math.max(1, Math.abs(u))));
+    acc.tz -= Math.sign(car.yawRate) * across * s.tr * ground;
+    // And the air presses it down.
+    const press = u * u;
+    push(acc, R[0] * s.a, R[3] * s.a, R[6] * s.a, -petrol.wingDrag * u * Math.abs(u) * fx, -petrol.wingDrag * u * Math.abs(u) * fy, petrol.downF * press);
+    push(acc, -R[0] * s.b, -R[3] * s.b, -R[6] * s.b, 0, 0, petrol.downR * press);
+  }
   car.ax = (car.fxT - drag) / m;
   car.ay = (bodyFyF + fyRear) / m;
 
   // Chassis, shell and tyre sidewalls on the carpet ---------------------------
   const plate = s.h - ride;
   const at = s.shift + s.ahead; // the middle of the body
-  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px * s.long + at, py * s.wide, plate, 1, SHELL_FRICTION, bumps);
-  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2], 1, SHELL_FRICTION, bumps);
-  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2], 1, SHELL_FRICTION, bumps);
+  for (const px of [0.15, -0.15]) for (const py of [-0.07, 0.07]) groundPoint(car, R, acc, px * s.long + at, py * s.wide, plate, heavy, SHELL_FRICTION, bumps);
+  for (const p of BODY_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2], heavy, SHELL_FRICTION, bumps);
+  if (dZ < 0.9) for (const p of SHELL_POINTS) groundPoint(car, R, acc, p[0] * s.long + at, p[1] * s.wide, s.h - p[2] * (petrol?.high ?? 1), heavy, SHELL_FRICTION, bumps);
   if (blend < 1) {
     // The lowest point of each tyre's outer face.
     const len = Math.sqrt(R[6] * R[6] + R[8] * R[8]);
@@ -819,7 +930,7 @@ export function stepCar(
       const t = isFront ? s.tf : s.tr;
       const by = (t / 2 + s.tyre / 2) * (i % 2 === 0 ? -1 : 1);
       const hub = s.h - ride - s.wheel + (isFront ? s.rideF : s.rideR);
-      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + s.wheel * dx, by, hub + s.wheel * dz, 1 - blend, TYRE_SIDE_FRICTION, bumps);
+      groundPoint(car, R, acc, (isFront ? s.a : -s.b) + s.wheel * dx, by, hub + s.wheel * dz, (1 - blend) * heavy, TYRE_SIDE_FRICTION, bumps);
     }
   }
 
@@ -843,6 +954,15 @@ export function stepCar(
   p += ((tbx - (q * lz - r * ly)) / body.rollInertia) * dt;
   q += ((tby - (r * lx - p * lz)) / body.pitchInertia) * dt;
   r += ((tbz - (p * ly - q * lx)) / body.inertia) * dt;
+  if (petrol) {
+    car.vz = Math.min(car.vz, MOST_CLIMB);
+    const tumble = Math.sqrt(p * p + q * q + r * r);
+    if (tumble > MOST_SPIN) {
+      p *= MOST_SPIN / tumble;
+      q *= MOST_SPIN / tumble;
+      r *= MOST_SPIN / tumble;
+    }
+  }
   car.wx = R[0] * p + R[1] * q + R[2] * r;
   car.wy = R[3] * p + R[4] * q + R[5] * r;
   car.yawRate = R[6] * p + R[7] * q + R[8] * r;
@@ -921,7 +1041,7 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
     const q = closest(car.x, car.y);
     const ddx = car.x - q[0];
     const ddy = car.y - q[1];
-    if (ddx * ddx + ddy * ddy > (CAR_REACH + rb) * (CAR_REACH + rb)) continue;
+    if (ddx * ddx + ddy * ddy > (car.reach + rb) * (car.reach + rb)) continue;
     if (!R) R = rot(car);
     let w = 0;
     let maxPen = 0;
@@ -988,7 +1108,7 @@ function resolveCollisions(car: CarState, segments: SegmentCollider[], circles: 
       mnx += nx * pen;
       mny += ny * pen;
       mnz += nz * pen;
-      mmu += (si < 7 ? SHELL_SCRAPE : TYRE_SCRAPE) * pen;
+      mmu += (si < car.sph.length / 4 - 4 ? SHELL_SCRAPE : TYRE_SCRAPE) * pen;
     }
     if (w <= 0) continue;
     const nl = Math.sqrt(mnx * mnx + mny * mny + mnz * mnz);
@@ -1060,7 +1180,7 @@ export function collideCars(a: CarState, b: CarState, moveB = true): void {
   const dx0 = a.x - b.x;
   const dy0 = a.y - b.y;
   const dz0 = a.z - b.z;
-  if (dx0 * dx0 + dy0 * dy0 + dz0 * dz0 > 0.36) return; // further apart than any spheres can reach
+  if (dx0 * dx0 + dy0 * dy0 + dz0 * dz0 > (a.reach + b.reach) * (a.reach + b.reach)) return; // further apart than any spheres can reach
   const Ra = rot(a);
   const Rb = rot(b);
   const na = a.sph.length / 4;

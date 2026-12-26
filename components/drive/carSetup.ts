@@ -49,11 +49,11 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic", tc5: "1:5 Touring" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
-/** ... or one of the flat formula cars? Their settings are a part of their own (the F1's "pan", the Classic's "classic") and PAN_SHARED. */
-export const ownPart = (cls: SpeedClass): "pan" | "classic" | null => (cls === "f1" ? "pan" : cls === "classic" ? "classic" : null);
+/** ... or one with settings that are a part of their own (the F1's "pan", the Classic's "classic", the 1:5 car's "tc5") and PAN_SHARED? */
+export const ownPart = (cls: SpeedClass): "pan" | "classic" | "tc5" | null => (cls === "f1" ? "pan" : cls === "classic" || cls === "tc5" ? cls : null);
 export const isPan = (cls: SpeedClass) => ownPart(cls) !== null;
 
 /**
@@ -121,6 +121,47 @@ export type ClassicSettings = {
   classicDrag: number;
 };
 
+/**
+ * The 1:5 touring car's own settings: wishbones and coil-over shocks, a petrol
+ * engine with a clutch and two pairs of gears, a limited slip diff, and
+ * hydraulic disc brakes on all four wheels (see deriveTc5).
+ */
+export type Tc5Settings = {
+  longBase: number;
+  ballastFront: number;
+  ballastRear: number;
+  rideFront: number;
+  rideRear: number;
+  droopFront: number;
+  droopRear: number;
+  springFront: number;
+  springRear: number;
+  oilFront: number;
+  oilRear: number;
+  shockFront: ShockPosition;
+  shockRear: ShockPosition;
+  barFront: number;
+  barRear: number;
+  camberFront: number;
+  camberRear: number;
+  toeFront: number;
+  toeRear: number;
+  casterFront: number;
+  rollFront: number;
+  rollRear: number;
+  firstGear: number;
+  secondGear: number;
+  clutchSpring: "low" | "medium" | "high";
+  clutchShoes: "mixed" | "aluminium";
+  diffPads: "wet" | "low" | "medium" | "high";
+  diffRamp: number;
+  discBrake: number;
+  brakeBias: number;
+  tyreFront: TyreCompound;
+  tyreRear: TyreCompound;
+  wingAngle: "low" | "middle" | "high";
+};
+
 export type CarSetup = {
   name: string;
   /** Which class it's for. Setups saved before each class had its own don't say. */
@@ -150,6 +191,7 @@ export type CarSetup = {
   steeringRate: number;
   pan: PanSettings;
   classic: ClassicSettings;
+  tc5: Tc5Settings;
 };
 
 export const DEFAULT_SETUP: CarSetup = {
@@ -249,6 +291,41 @@ export const DEFAULT_SETUP: CarSetup = {
     classicBrake: 65,
     classicDrag: 10,
   },
+  tc5: {
+    longBase: 520,
+    ballastFront: 0,
+    ballastRear: 0,
+    rideFront: 8,
+    rideRear: 8,
+    droopFront: 7,
+    droopRear: 8,
+    springFront: 8,
+    springRear: 7.5,
+    oilFront: 500,
+    oilRear: 450,
+    shockFront: "middle",
+    shockRear: "middle",
+    barFront: 6,
+    barRear: 4,
+    camberFront: -2,
+    camberRear: -2,
+    toeFront: 0,
+    toeRear: 2,
+    casterFront: 6,
+    rollFront: 1,
+    rollRear: 1,
+    firstGear: 34,
+    secondGear: 24,
+    clutchSpring: "medium",
+    clutchShoes: "mixed",
+    diffPads: "medium",
+    diffRamp: 2,
+    discBrake: 60,
+    brakeBias: 60,
+    tyreFront: "medium",
+    tyreRear: "medium",
+    wingAngle: "middle",
+  },
 };
 
 export function cloneSetup(setup: CarSetup): CarSetup {
@@ -273,6 +350,8 @@ export type FieldDef = {
   pan?: boolean;
   /** The Formula Classic's own (in ClassicSettings). */
   classic?: boolean;
+  /** The 1:5 car's own (in Tc5Settings). */
+  tc5?: boolean;
   /** Only in this class, and only with this motor. */
   onlyClass?: SpeedClass;
   onlyMotor?: Motor;
@@ -287,15 +366,15 @@ export type FieldDef = {
 /** Whether a class's sheet has this setting, as it's set now (keep the same as the game's setup_sheet.gd). */
 export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
   isPan(cls)
-    ? field[ownPart(cls)!] === true || PAN_SHARED.includes(field.key as never)
-    : !field.pan && !field.classic && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
+    ? field[ownPart(cls)!] === true || (PAN_SHARED.includes(field.key as never) && (cls !== "tc5" || field.key !== "punch"))
+    : !field.pan && !field.classic && !field.tc5 && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
-/** The settings the formula cars share with the rest. */
+/** The settings those cars share with the rest (but an engine has no speed controller, so no punch). */
 export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate"] as const;
 
 /** Where a setting is kept in a setup: null is the top. */
-export type Part = "front" | "rear" | "pan" | "classic" | null;
-export const partsOf = (field: FieldDef): Part[] => (field.axle ? ["front", "rear"] : field.pan ? ["pan"] : field.classic ? ["classic"] : [null]);
+export type Part = "front" | "rear" | "pan" | "classic" | "tc5" | null;
+export const partsOf = (field: FieldDef): Part[] => (field.axle ? ["front", "rear"] : field.pan ? ["pan"] : field.classic ? ["classic"] : field.tc5 ? ["tc5"] : [null]);
 
 export type SectionDef = { title: string; fields: FieldDef[] };
 
@@ -800,6 +879,514 @@ export const SETUP_SECTIONS: SectionDef[] = [
         help: {
           up: "Thicker oil: weight moves off the back more slowly, so it's calmer when you lift off or brake.",
           down: "Thinner oil: reacts sooner, and better over bumps.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Engine, clutch & gears",
+    fields: [
+      {
+        key: "firstGear",
+        label: "First pinion",
+        unit: "teeth",
+        axle: false,
+        tc5: true,
+        min: 33,
+        max: 35,
+        step: 1,
+        help: {
+          up: "More teeth: taller gearing, so a higher top speed but slower away from corners.",
+          down: "Fewer teeth: pulls harder out of corners, with a lower top speed. For tight tracks.",
+          note: "Drives a 63 tooth gear.",
+        },
+      },
+      {
+        key: "secondGear",
+        label: "Second pinion",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: 24, label: "24 teeth" },
+          { value: 25, label: "25 teeth" },
+        ],
+        help: {
+          up: "The taller of the two: about 4% more top speed, for long straights.",
+          down: "The usual one.",
+          note: "Drives the 72 tooth gear on the diff.",
+        },
+      },
+      {
+        key: "clutchSpring",
+        label: "Clutch setting",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" },
+        ],
+        help: {
+          up: "Takes up later, at about 13,500 rpm, where the engine pulls hardest: a hard launch, for high grip.",
+          down: "Takes up sooner, at about 10,000 rpm: gentler and easier to control, for low grip.",
+          note: "The springs hold the clutch's shoes in until the engine turns fast enough to throw them out.",
+        },
+      },
+      {
+        key: "clutchShoes",
+        label: "Clutch shoes",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "mixed", label: "3 mixed" },
+          { value: "aluminium", label: "1 mixed, 2 aluminium" },
+        ],
+        help: {
+          up: "More bite: the drive arrives at once, and it's easier to spin the back wheels.",
+          down: "Smoother: the drive builds up more gently.",
+          note: "All three shoes of mixed material, or one mixed and two aluminium.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Limited slip diff & disc brakes",
+    fields: [
+      {
+        key: "diffPads",
+        label: "Diff pads",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "wet", label: "Wet" },
+          { value: "low", label: "Low grip" },
+          { value: "medium", label: "Medium grip" },
+          { value: "high", label: "High grip" },
+        ],
+        help: {
+          up: "Towards high grip: tighter. Both back wheels drive together out of corners, and it's steadier, but it pushes wide more.",
+          down: "Towards wet: more open. It turns more easily, but the inside wheel spins sooner on power.",
+          note: "Different pads and discs inside the diff, from nearly open for the wet to tight for high grip.",
+        },
+      },
+      {
+        key: "diffRamp",
+        label: "Diff ramp",
+        axle: false,
+        tc5: true,
+        min: 1,
+        max: 3,
+        step: 1,
+        help: {
+          up: "Steeper squeeze: the diff tightens up more as you press the throttle.",
+          down: "Gentler: it stays freer. Ramp 1 is the one for the wet.",
+          note: "The ramps turn the engine's pull into pressure on the pads.",
+        },
+      },
+      {
+        key: "discBrake",
+        label: "Brake strength",
+        unit: "%",
+        axle: false,
+        tc5: true,
+        min: 10,
+        max: 100,
+        step: 5,
+        help: {
+          up: "Stops harder. Too much locks the wheels, and locked wheels slide.",
+          down: "Gentler, and harder to lock up.",
+          note: "A hydraulic disc brake on every wheel.",
+        },
+      },
+      {
+        key: "brakeBias",
+        label: "Brake bias to the front",
+        unit: "%",
+        axle: false,
+        tc5: true,
+        min: 35,
+        max: 85,
+        step: 1,
+        help: {
+          up: "More on the front: stable, but the front wheels lock first and it runs straight on.",
+          down: "More on the back: it turns in under braking, but too much locks the back wheels and spins it.",
+          note: "One master cylinder feeds the front and one the back; the bar between them shares out the push.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Front arms & shocks",
+    fields: [
+      {
+        key: "rideFront",
+        label: "Ride height",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 5,
+        max: 14,
+        step: 0.5,
+        help: {
+          up: "Higher: rides bumps and kerbs, with a little less steering.",
+          down: "Lower: more steering, but it can touch down over bumps.",
+        },
+      },
+      {
+        key: "droopFront",
+        label: "Droop",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 2,
+        max: 16,
+        step: 0.5,
+        help: {
+          up: "The nose rises more on power: more steering on the way out, and gentler to drive.",
+          down: "The nose stays down on power: sharper, with less steering on the way out.",
+        },
+      },
+      {
+        key: "springFront",
+        label: "Springs",
+        unit: "N/mm",
+        axle: false,
+        tc5: true,
+        min: 5,
+        max: 12,
+        step: 0.5,
+        help: {
+          up: "Harder: quicker to answer, with less grip in long corners. For smooth, high grip tracks.",
+          down: "Softer: more front grip over bumps, but it leans and dives more.",
+        },
+      },
+      {
+        key: "oilFront",
+        label: "Shock oil",
+        unit: "cSt",
+        axle: false,
+        tc5: true,
+        min: 200,
+        max: 1000,
+        step: 50,
+        help: {
+          up: "Thicker: slower to lean and settle. For high grip.",
+          down: "Thinner: follows bumps better. For low grip.",
+        },
+      },
+      {
+        key: "shockFront",
+        label: "Shock position",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "upright", label: "Upright" },
+          { value: "middle", label: "Middle" },
+          { value: "inclined", label: "Inclined" },
+        ],
+        help: {
+          up: "More upright: works like a harder spring.",
+          down: "More inclined: works like a softer spring, with a gentler start to the turn.",
+        },
+      },
+      {
+        key: "barFront",
+        label: "Anti-roll bar",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: 0, label: "None" },
+          { value: 5.5, label: "5.5 mm" },
+          { value: 6, label: "6.0 mm" },
+          { value: 6.4, label: "6.4 mm" },
+        ],
+        help: {
+          up: "Thicker: leans less, with less steering in the middle of the corner.",
+          down: "Thinner, or none: more front grip, slower to change direction.",
+        },
+      },
+      {
+        key: "camberFront",
+        label: "Camber",
+        unit: "°",
+        axle: false,
+        tc5: true,
+        min: -4,
+        max: 0,
+        step: 0.5,
+        help: {
+          up: "Towards 0: the tyre sits flatter for braking, with less grip in corners.",
+          down: "More negative: more front grip in corners, up to a point.",
+        },
+      },
+      {
+        key: "toeFront",
+        label: "Toe",
+        unit: "°",
+        axle: false,
+        tc5: true,
+        min: -2,
+        max: 2,
+        step: 0.5,
+        help: {
+          up: "Toe-in: calmer on the straight, slower to turn in.",
+          down: "Toe-out: turns in sooner, but it can wander.",
+        },
+      },
+      {
+        key: "casterFront",
+        label: "Caster",
+        unit: "°",
+        axle: false,
+        tc5: true,
+        min: 2,
+        max: 10,
+        step: 1,
+        help: {
+          up: "More: steadier, with more steering on the power.",
+          down: "Less: more steering as you turn in off the power.",
+        },
+      },
+      {
+        key: "rollFront",
+        label: "Roll centre spacers",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 0,
+        max: 3,
+        step: 0.5,
+        help: {
+          up: "More: higher, so the front leans less and reacts faster.",
+          down: "Fewer: lower, so the front leans more and grips for longer.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Rear arms & shocks",
+    fields: [
+      {
+        key: "rideRear",
+        label: "Ride height",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 5,
+        max: 14,
+        step: 0.5,
+        help: {
+          up: "Higher: more weight goes forward, so it turns in more, but the back is looser.",
+          down: "Lower: steadier, but it can touch down over bumps.",
+        },
+      },
+      {
+        key: "droopRear",
+        label: "Droop",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 2,
+        max: 16,
+        step: 0.5,
+        help: {
+          up: "The back rises more off the throttle: it turns in more, and is looser under braking.",
+          down: "The back stays down: steadier under braking.",
+        },
+      },
+      {
+        key: "springRear",
+        label: "Springs",
+        unit: "N/mm",
+        axle: false,
+        tc5: true,
+        min: 5,
+        max: 12,
+        step: 0.5,
+        help: {
+          up: "Harder: turns more, with less grip on power.",
+          down: "Softer: more drive out of corners, and it squats more.",
+        },
+      },
+      {
+        key: "oilRear",
+        label: "Shock oil",
+        unit: "cSt",
+        axle: false,
+        tc5: true,
+        min: 200,
+        max: 1000,
+        step: 50,
+        help: {
+          up: "Thicker: slower to lean and settle. For high grip.",
+          down: "Thinner: more rear grip over bumps.",
+        },
+      },
+      {
+        key: "shockRear",
+        label: "Shock position",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "upright", label: "Upright" },
+          { value: "middle", label: "Middle" },
+          { value: "inclined", label: "Inclined" },
+        ],
+        help: {
+          up: "More upright: works like a harder spring.",
+          down: "More inclined: works like a softer spring, with more rear grip.",
+        },
+      },
+      {
+        key: "barRear",
+        label: "Anti-roll bar",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: 0, label: "None" },
+          { value: 4, label: "4.0 mm" },
+          { value: 4.5, label: "4.5 mm" },
+          { value: 5, label: "5.0 mm" },
+        ],
+        help: {
+          up: "Thicker: leans less at the back, and turns more.",
+          down: "Thinner, or none: more rear grip.",
+        },
+      },
+      {
+        key: "camberRear",
+        label: "Camber",
+        unit: "°",
+        axle: false,
+        tc5: true,
+        min: -4,
+        max: 0,
+        step: 0.5,
+        help: {
+          up: "Towards 0: more drive in a straight line, less grip in corners.",
+          down: "More negative: more rear grip in corners, up to a point.",
+        },
+      },
+      {
+        key: "toeRear",
+        label: "Toe-in",
+        unit: "°",
+        axle: false,
+        tc5: true,
+        min: 0,
+        max: 4,
+        step: 0.5,
+        help: {
+          up: "More: steadier, with a little less top speed.",
+          down: "Less: freer and faster on the straight, but looser.",
+        },
+      },
+      {
+        key: "rollRear",
+        label: "Roll centre spacers",
+        unit: "mm",
+        axle: false,
+        tc5: true,
+        min: 0,
+        max: 3,
+        step: 0.5,
+        help: {
+          up: "More: higher, so the back leans less and turns more.",
+          down: "Fewer: lower, so the back leans more and grips better.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Wheelbase, weights & wing",
+    fields: [
+      {
+        key: "longBase",
+        label: "Wheelbase",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: 500, label: "500 mm" },
+          { value: 505, label: "505 mm" },
+          { value: 510, label: "510 mm" },
+          { value: 520, label: "520 mm" },
+        ],
+        help: {
+          up: "Longer: steadier in fast corners.",
+          down: "Shorter: turns tighter in slow ones.",
+        },
+      },
+      {
+        key: "ballastFront",
+        label: "Weights at the front",
+        unit: "g",
+        axle: false,
+        tc5: true,
+        min: 0,
+        max: 300,
+        step: 50,
+        help: {
+          up: "More weight on the front tyres: more steering, and the car is heavier.",
+          down: "Lighter.",
+        },
+      },
+      {
+        key: "ballastRear",
+        label: "Weights at the back",
+        unit: "g",
+        axle: false,
+        tc5: true,
+        min: 0,
+        max: 300,
+        step: 50,
+        help: {
+          up: "More weight on the back tyres: more drive, and the car is heavier.",
+          down: "Lighter.",
+        },
+      },
+      {
+        key: "wingAngle",
+        label: "Rear wing",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "low", label: "Flat" },
+          { value: "middle", label: "Middle" },
+          { value: "high", label: "Steep" },
+        ],
+        help: {
+          up: "Steeper: more rear grip in fast corners, with a little less top speed.",
+          down: "Flatter: a little faster on the straight, and looser in fast corners.",
+        },
+      },
+      {
+        key: "tyreFront",
+        label: "Front tyres",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "hard", label: "Hard" },
+        ],
+        help: {
+          up: "Harder compound: less steering, and calmer.",
+          down: "Softer compound: more steering.",
+        },
+      },
+      {
+        key: "tyreRear",
+        label: "Rear tyres",
+        axle: false,
+        tc5: true,
+        options: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "hard", label: "Hard" },
+        ],
+        help: {
+          up: "Harder compound: the back slides sooner.",
+          down: "Softer compound: more rear grip.",
         },
       },
     ],
@@ -1525,8 +2112,44 @@ export const CLASSIC_HELP: typeof HANDLING_HELP = [
   },
 ];
 
+/** And for the 1:5 car. */
+export const TC5_HELP: typeof HANDLING_HELP = [
+  {
+    problem: "The back comes round under braking",
+    fixes: ["Brake bias further to the front", "Less brake strength", "Brake in a straight line, and ease off as you turn in", "Less rear droop", "Softer rear tyres"],
+  },
+  {
+    problem: "It runs straight on under braking",
+    fixes: ["Ease off: the front wheels have locked", "Less brake strength", "Brake bias further to the back", "Softer front tyres"],
+  },
+  {
+    problem: "Won't turn in",
+    fixes: ["Front toe-out", "Lower front ride height", "Looser diff (pads towards wet, or a lower ramp)", "Harder front springs", "Shorter wheelbase"],
+  },
+  {
+    problem: "Pushes wide in the middle of the corner",
+    fixes: ["Thinner front anti-roll bar", "Softer front springs", "More negative front camber", "Thicker rear anti-roll bar", "Looser diff pads"],
+  },
+  {
+    problem: "The back slides on the power",
+    fixes: ["Clutch setting to medium or low", "Three mixed clutch shoes", "Tighter diff pads", "Softer rear springs", "Thinner rear anti-roll bar", "More rear toe-in"],
+  },
+  {
+    problem: "The inside back wheel spins out of corners",
+    fixes: ["Tighter diff pads", "A higher diff ramp", "Thinner rear anti-roll bar", "Softer rear springs"],
+  },
+  {
+    problem: "Loose in fast corners",
+    fixes: ["Steeper rear wing", "Longer wheelbase", "Softer rear tyres", "Weights at the back"],
+  },
+  {
+    problem: "Slow out of corners",
+    fixes: ["Fewer teeth on the first pinion", "Clutch setting to high", "Aluminium clutch shoes"],
+  },
+];
+
 /** The help for a class's car. */
-export const helpFor = (cls: SpeedClass) => ({ pan: PAN_HELP, classic: CLASSIC_HELP, none: HANDLING_HELP })[ownPart(cls) ?? "none"];
+export const helpFor = (cls: SpeedClass) => ({ pan: PAN_HELP, classic: CLASSIC_HELP, tc5: TC5_HELP, none: HANDLING_HELP })[ownPart(cls) ?? "none"];
 
 /* ------------------------------------------------------------------ */
 /* Storage                                                             */
@@ -1541,7 +2164,7 @@ export function normaliseSetup(value: unknown): CarSetup {
   const base = cloneSetup(DEFAULT_SETUP);
   if (!value || typeof value !== "object") return base;
   const v = value as Partial<CarSetup>;
-  const merged = { ...base, ...v, front: { ...base.front, ...(v.front ?? {}) }, rear: { ...base.rear, ...(v.rear ?? {}) }, pan: { ...base.pan, ...(v.pan ?? {}) }, classic: { ...base.classic, ...(v.classic ?? {}) } };
+  const merged = { ...base, ...v, front: { ...base.front, ...(v.front ?? {}) }, rear: { ...base.rear, ...(v.rear ?? {}) }, pan: { ...base.pan, ...(v.pan ?? {}) }, classic: { ...base.classic, ...(v.classic ?? {}) }, tc5: { ...base.tc5, ...(v.tc5 ?? {}) } };
   merged.name = typeof merged.name === "string" && merged.name.trim() ? merged.name : base.name;
   return merged as CarSetup;
 }
@@ -1571,8 +2194,8 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   const { name, trackGrip, punch, steeringRate } = given; // (PAN_SHARED)
   const part = ownPart(cls);
   const s: CarSetup = part
-    ? { ...base, name, trackGrip, punch, steeringRate, [part]: given[part], car: cls }
-    : { ...given, pan: base.pan, classic: base.classic, car: cls };
+    ? { ...base, name, trackGrip, punch: cls === "tc5" ? base.punch : punch, steeringRate, [part]: given[part], car: cls }
+    : { ...given, pan: base.pan, classic: base.classic, tc5: base.tc5, car: cls };
   if (frontDrive(cls)) {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
@@ -1604,7 +2227,7 @@ export const baselineFor = (cls: SpeedClass): CarSetup => forClass(frontDrive(cl
 /**
  * Whether a saved setup can be for that class. Those from before each class had
  * its own don't say, so they can be for any (with a spool, only the 4WD ones;
- * never the formula cars, whose settings are their own).
+ * never the formula cars or the 1:5 one, whose settings are their own).
  */
 export const suits = (saved: CarSetup, cls: SpeedClass) =>
   saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !isPan(cls) && (!frontDrive(cls) || saved.frontAxle !== "spool");
@@ -1633,7 +2256,7 @@ export function loadCurrentSetups(): CarSetups {
       return baselineFor(cls);
     }
   };
-  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1"), classic: load("classic") };
+  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1"), classic: load("classic"), tc5: load("tc5") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
@@ -1722,6 +2345,16 @@ export type DerivedSetup = {
   mtc?: DerivedSetup;
   f1?: DerivedSetup;
   classic?: DerivedSetup;
+  tc5?: DerivedSetup;
+  /**
+   * The 1:5 car's. heavy: its weight against the touring car's, for how hard the
+   * ground pushes back; high: its body's height, against the same; reach: how far
+   * any of it is from its middle (m). engage: the revs (rpm) its clutch takes up
+   * at, and grab, how hard. lsdOn, lsdOff: its limited slip diff, 0 open … 1
+   * locked, pulling and slowing. brakeF, brakeR: its discs (m/s² each end).
+   * downF, downR: what the air presses on each end (N at 1 m/s), and wingDrag.
+   */
+  petrol?: { heavy: number; high: number; reach: number; engage: number; grab: number; lsdOn: number; lsdOff: number; brakeF: number; brakeR: number; downF: number; downR: number; wingDrag: number };
   /** Its wheels (m), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
   wheel: number;
   tyre: number;
@@ -1796,6 +2429,8 @@ export const CARS: Record<CarId, { length: number; nose: number; narrower: numbe
   f1: { length: 0.26, nose: -7, narrower: -2, wheel: 0.0315, tyre: 0.036, long: 1.08, wide: 1, ahead: 0.018, grip: 0.96, bite: 0.95, yaw: 1.1, brake: 5.5, pedal: 0.5 },
   // The Formula Classic: narrower tyres in front than behind, on a car a little heavier.
   classic: { length: NOMINAL_LENGTH, nose: -7, narrower: -4, wheel: 0.0303, tyre: 0.035, long: 1.06, wide: 1, ahead: 0.012, grip: 0.93, bite: 0.9, yaw: 1.05, brake: 5, pedal: 0.48 },
+  // The 1:5 touring car: twice the size.
+  tc5: { length: 0.52, nose: -3, narrower: 0, wheel: 0.0635, tyre: 0.064, long: 2.15, wide: 2.1, ahead: 0, grip: 0.78, bite: 0.9, yaw: 1, brake: 7, pedal: 0.7 },
 };
 
 /** The setup as one of the cars drives it. */
@@ -1848,7 +2483,7 @@ const CLASSIC_GRIP = { front: 0.05, frontOn: -0.1, frontOff: -0.07, rear: 0.06, 
 const CLASSIC_MASS = 1.2; // kg (BODIES in carPhysics.ts)
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
-  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup) };
+  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup), tc5: deriveTc5(setup) };
 }
 
 function derive(setup: CarSetup, car: CarId): DerivedSetup {
@@ -2153,6 +2788,100 @@ function derivePan(setup: CarSetup): DerivedSetup {
     // What it hasn't got.
     rub: 0,
     kRollF: 0, kRollR: 0, cRollF: 0, cRollR: 0, kPitch: 0, cPitch: 0, pitchUpMax: 0, pitchDownMax: 0, frontLock: 0, rearBrakeGrip: 0, toeDrag: 0, kBarF: 0, kBarR: 0,
+  };
+}
+
+const TC5_GRIP = { front: 0, frontOn: -0.08, frontOff: -0.03, rear: 0.05, rearOn: 0.04, rearOff: 0.06 };
+const TC5_BRAKES = 22; // m/s², both ends together, at 100%
+const TC5_MASS = 10.5; // kg (BODIES in carPhysics.ts)
+/** The 1:5 car's two pairs of gears, engine to wheels. */
+const tc5Ratio = (s: Tc5Settings) => ((63 / s.firstGear) * 72) / s.secondGear;
+
+/**
+ * The 1:5 touring car: wishbones all round like the 1:10 one, but about 10.5 kg,
+ * with a petrol engine and centrifugal clutch, two pairs of gears and a limited
+ * slip diff driving the back wheels, and a hydraulic disc brake on every wheel.
+ * Keep the same as _derive_tc5 in the game's car_setup.gd.
+ */
+function deriveTc5(setup: CarSetup): DerivedSetup {
+  const clampGrip = (v: number) => Math.min(1.25, Math.max(0.75, 1 + v));
+  const size = CARS.tc5;
+  const d = DEFAULT_SETUP.tc5;
+  const s = { ...d, ...(setup.tc5 ?? {}) };
+
+  // --- Physical core -------------------------------------------------------
+  const mass = TC5_MASS;
+  const ride = (s.rideFront + s.rideRear) / 2;
+  const heavy = mass / 1.3;
+  const L = s.longBase / 1000; // (each end moves half of it)
+  // Brass weights (g) go on the plate just behind the front wheels and just ahead of the back ones.
+  const front = 50 + size.nose + ((s.ballastFront - s.ballastRear) / 1000 / mass) * 35;
+  const placeF = SHOCK_POSITION_RATE[s.shockFront];
+  const placeR = SHOCK_POSITION_RATE[s.shockRear];
+  // The air: the body's lip at the front, the wing at the back.
+  const wing = s.wingAngle === "low" ? 0.55 : s.wingAngle === "high" ? 1.5 : 1;
+
+  // --- Handling modifiers (fractions, relative to the default setup) ------
+  const dRide = ride - 8;
+  const dRake = s.rideRear - s.rideFront;
+  const dDroopF = s.droopFront - d.droopFront;
+  const dDroopR = s.droopRear - d.droopRear;
+  const dSpringF = s.springFront - d.springFront;
+  const dSpringR = s.springRear - d.springRear;
+  const dOilF = thicker(s.oilFront, d.oilFront);
+  const dOilR = thicker(s.oilRear, d.oilRear);
+  const dToeF = s.toeFront - d.toeFront;
+  const dToeR = s.toeRear - d.toeRear;
+  const dCaster = s.casterFront - d.casterFront;
+  const dLong = (s.longBase - d.longBase) / 10;
+  const fMid = -0.008 * dRide + 0.008 * dRake - 0.012 * dOilF + 0.004 * dCaster;
+  const fOn = 0.008 * dDroopF + 0.015 * dSpringF;
+  const fOff = -0.008 * dDroopF - 0.02 * dToeF - 0.008 * dCaster;
+  const rMid = -0.008 * dRide - 0.012 * dOilR + 0.02 * dToeR;
+  const rOn = -0.01 * dRake - 0.008 * dDroopR - 0.01 * dSpringR;
+  const rOff = -0.008 * dDroopR;
+  const response = -0.02 * dRide + 0.04 * dSpringF + 0.01 * dSpringR - 0.01 * dDroopF + 0.04 * dOilF - 0.05 * dToeF - 0.03 * dLong;
+  const yaw = 0.08 * (dOilF + dOilR) + 0.06 * dToeF + 0.05 * dToeR + 0.03 * dCaster + 0.06 * dLong;
+
+  // --- Engine, clutch, diff and brakes ------------------------------------
+  const speedFactor = tc5Ratio(d) / tc5Ratio(s);
+  const aluminium = s.clutchShoes === "aluminium";
+  const pads = s.diffPads === "wet" ? 0.12 : s.diffPads === "low" ? 0.35 : s.diffPads === "high" ? 0.8 : 0.55;
+  // (the ramp decides how hard the pads are squeezed; the wet ones are for the gentlest)
+  const lsdOn = Math.min(0.95, pads * (0.7 + 0.15 * s.diffRamp));
+  const stop = (TC5_BRAKES * s.discBrake) / 100;
+  const brakeF = (stop * s.brakeBias) / 100;
+  return {
+    petrol: { heavy, high: 2.2, reach: 0.55, engage: s.clutchSpring === "low" ? 10000 : s.clutchSpring === "high" ? 13500 : 12000, grab: aluminium ? 1 : 0.86,
+      lsdOn, lsdOff: 0.6 * lsdOn, brakeF, brakeR: stop - brakeF, downF: 0.011, downR: 0.022 * wing, wingDrag: 0.006 * (wing - 1) },
+    L, a: L * (1 - front / 100), b: (L * front) / 100, shift: (L * (50 - front)) / 100,
+    h: 0.037 + ride / 1000 - ((s.ballastFront + s.ballastRear) / 1000 / mass) * 0.03,
+    tf: 0.33, tr: 0.322,
+    hrf: 0.01 + 0.004 * s.rollFront + (s.rideFront - 8) / 1000,
+    hrr: 0.014 + 0.004 * s.rollRear + (s.rideRear - 8) / 1000,
+    wheel: size.wheel, tyre: size.tyre, long: size.long, wide: size.wide, ahead: size.ahead,
+    rideF: s.rideFront / 1000, rideR: s.rideRear / 1000, droopF: s.droopFront / 1000, droopR: s.droopRear / 1000,
+    kWheelF: 265 * s.springFront * placeF, kWheelR: 265 * s.springRear * placeR,
+    cWheelF: ((75 * s.oilFront) / 500) * placeF, cWheelR: ((75 * s.oilRear) / 450) * placeR,
+    kBarF: 0.045 * Math.pow(s.barFront, 4), kBarR: 0.045 * Math.pow(s.barRear, 4),
+    rollCamberF: 0.7, rollCamberR: 0.6, camberF: s.camberFront, camberR: s.camberRear, caster: s.casterFront,
+    mu: 2.5 * TRACK_GRIP[setup.trackGrip] * size.grip,
+    gripF: { mid: clampGrip(TC5_GRIP.front + fMid) * TYRE_GRIP[s.tyreFront], on: TC5_GRIP.frontOn + fOn, off: TC5_GRIP.frontOff + fOff },
+    gripR: { mid: clampGrip(TC5_GRIP.rear + rMid) * TYRE_GRIP[s.tyreRear], on: TC5_GRIP.rearOn + rOn, off: TC5_GRIP.rearOff + rOff },
+    cornerF: 112 * heavy * Math.min(1.4, Math.max(0.65, 1 + response)) * size.bite,
+    cornerR: 112 * heavy * size.bite,
+    yawDamping: 0.4 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
+    toeDrag: 0.15 * Math.max(0, s.toeRear),
+    maxSpeedFactor: speedFactor,
+    driveFactor: 1 / speedFactor,
+    punchRate: aluminium ? 14 : 7,
+    rearLock: lsdOn,
+    brakeDecel: stop,
+    dragDecel: 0,
+    steerRate: setup.steeringRate / 100,
+    // What it hasn't got.
+    pan: false, kSide: 0, cSide: 0, sideArm: 0.05, sideGap: 0, rub: 0, antiDiveFactor: 1,
+    kRollF: 0, kRollR: 0, cRollF: 0, cRollR: 0, kPitch: 0, cPitch: 0, pitchUpMax: 0, pitchDownMax: 0, frontLock: 0, rearBrakeGrip: 0,
   };
 }
 

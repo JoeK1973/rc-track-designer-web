@@ -98,6 +98,8 @@ export class AiDriver {
   private readonly wheelbase: number;
   /** The hardest it presses the brake (less in a corner). */
   private readonly pedal: number;
+  /** The 1:5 car. */
+  private readonly big: boolean;
   private nextCorner = 0;
   private cornerPace = 1;
   private wander = 0; // m: the slow drift off the line
@@ -123,6 +125,7 @@ export class AiDriver {
     const levelGrip = at(level.grip);
     const grip = levelGrip * size.grip;
     this.wheelbase = size.length;
+    this.big = size.length > 0.4;
     this.pedal = size.pedal ?? 1;
     const brake = Math.min(at(level.brake), size.brake ?? Infinity);
     this.paceCap = Math.sqrt(LIMIT_G / levelGrip);
@@ -228,7 +231,7 @@ export class AiDriver {
     const course = Math.hypot(car.vx, car.vy) > 0.5 ? Math.atan2(car.vy, car.vx) : car.heading;
     const across = Math.atan2(Math.sin(course - ahead), Math.cos(course - ahead));
     const courseGain = STEER_COURSE / (1 + au * 0.15);
-    const back = clamp((STEER_OFF / (1 + au * 0.25)) * off, -courseGain * STEER_REJOIN, courseGain * STEER_REJOIN);
+    const back = clamp((STEER_OFF / (1 + au * 0.25)) * (this.big ? 0.6 : 1) * off, -courseGain * STEER_REJOIN, courseGain * STEER_REJOIN);
     const steer = (STEER_FEED * Math.atan(this.wheelbase * k)) / CAR.maxSteer - back - courseGain * across;
     // Speed: what the line allows a little ahead (time to react), at this corner's pace.
     let target = this.speeds[(index + Math.floor(Math.max(2, au * 0.8))) % n] * this.cornerPace;
@@ -243,8 +246,16 @@ export class AiDriver {
       const used = car.ay / (1.8 * G);
       brake = Math.min(brake, this.pedal * Math.sqrt(Math.max(0.04, 1 - used * used)));
     }
+    let throttle = err > 0 ? clamp(err * 0.9 + 0.15, 0, 1) : 0;
+    if (this.big) {
+      // A lot of engine for two tyres: feed it in, and catch a slide before anything else.
+      const used = Math.abs(car.ay) / (1.45 * G);
+      const sliding = au > 2 ? Math.abs(Math.atan2(Math.sin(course - car.heading), Math.cos(course - car.heading))) : 0;
+      throttle = Math.min(throttle, clamp(1.15 - used * used - sliding * 3, 0.12, 1));
+      brake = Math.min(brake, clamp(1 - used * 0.9 - sliding * 3, 0.1, 1));
+    }
     this.input = {
-      throttle: err > 0 ? clamp(err * 0.9 + 0.15, 0, 1) : 0,
+      throttle,
       brake,
       steer: clamp(steer, -1, 1),
     };

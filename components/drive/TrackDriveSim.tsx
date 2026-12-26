@@ -25,9 +25,10 @@ const EYE_MIN = Math.max(1.5, ROSTRUM_RAIL_HEIGHT + 0.4);
 /** How far ahead of the middle of the rostrum a driver's eyes are in VR: 5 cm behind the front rail. */
 const VR_EYE_AHEAD = 0.56;
 const EYE_MAX = 2.0;
-import { buildCarModel, LIVERIES, liveriesFor, liveryFor, type LiveryId } from "./carModel";
+import { buildCarModel, LIVERIES, liveriesFor, liveryFor, sizeOf, type LiveryId } from "./carModel";
+import { createPetrolVoice, type PetrolVoice } from "./petrolVoice";
 import { buildDistanceField, marshalPose, marshalToLine } from "./laneLine";
-import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
+import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, widenedLine, type LineStyle, type RacingLine } from "./racingLine";
 import { Ghost, layoutKey } from "./ghost";
 import { createInfoBoard } from "./infoBoard";
 import { createLetters } from "./letters";
@@ -40,17 +41,20 @@ import {
   carOf,
   collideCars,
   createCarState,
+  engineRevs,
+  fitRemote,
   setOrientation,
   stepCar,
   updateTipped,
   viewPose,
+  type CarId,
   type CarInput,
   type CarState,
   type SpeedClass,
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
-import { deriveSetup, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
+import { DEFAULT_DERIVED, deriveSetup, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups, type DerivedSetup } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -194,6 +198,8 @@ function deferredEvents() {
 }
 
 /** A small floating name label for another driver's car. */
+const TAG_HEIGHT = 0.3; // m, a name over a 1:10 car
+
 function makeNameTag(name: string) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -213,7 +219,7 @@ function makeNameTag(name: string) {
   const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false });
   const sprite = new THREE.Sprite(material);
   sprite.scale.set(0.36, 0.09, 1);
-  sprite.position.set(0, 0.3, 0);
+  sprite.position.set(0, TAG_HEIGHT, 0);
   return {
     sprite,
     dispose: () => {
@@ -283,7 +289,8 @@ function shortestAngle(from: number, to: number) {
 /* ------------------------------------------------------------------ */
 
 type CarAudio = {
-  update: (speed: number, maxSpeed: number, throttle: number, slip: number, impact: number) => void;
+  /** engine: a petrol engine's turns a second and its wheels' (0: an electric car). */
+  update: (speed: number, maxSpeed: number, throttle: number, slip: number, impact: number, engine?: { turn: number; wheel: number; steer: number }) => void;
   /** 0 (off) to 1. */
   setVolume: (volume: number) => void;
   dispose: () => void;
@@ -348,10 +355,18 @@ function createCarAudio(): CarAudio | null {
   void ctx.resume().catch(() => undefined);
 
   let lastThud = 0;
+  let petrol: PetrolVoice | null = null;
 
   return {
-    update(speed, maxSpeed, throttle, slip, impact) {
+    update(speed, maxSpeed, throttle, slip, impact, engine) {
       const t = ctx.currentTime;
+      if (engine && !petrol) petrol = createPetrolVoice(ctx, master);
+      petrol?.update(engine ?? null, throttle, slip, impact);
+      if (engine) {
+        motorGain.gain.setTargetAtTime(0, t, 0.05);
+        squealGain.gain.setTargetAtTime(0, t, 0.05);
+        return;
+      }
       const ratio = Math.min(1.2, Math.abs(speed) / maxSpeed);
       const freq = 90 + ratio * 1100;
       motor.frequency.setTargetAtTime(freq, t, 0.03);
@@ -1152,6 +1167,12 @@ function SimOnTrack({
     // The racing line on the carpet (L, or the key chosen in Options): built
     // once per track, drawn for the car's top speed and the chosen colours.
     const racingLine = buildRacingLine(barrierField, track.startLine);
+    // The 1:5 car needs more room than the line leaves the others.
+    let wideLine: RacingLine | null = null;
+    const lineForClass = () => {
+      if (!racingLine || carOf(settingsRef.current.speedClass) !== "tc5") return racingLine;
+      return (wideLine ??= widenedLine(racingLine, barrierField, 0.36));
+    };
     const linePrefs = loadSimPrefs();
     const lineState = {
       mesh: null as THREE.Mesh | null,
@@ -1185,7 +1206,7 @@ function SimOnTrack({
           lineState.mesh.geometry.dispose();
           (lineState.mesh.material as THREE.Material).dispose();
         }
-        lineState.mesh = makeRacingLineMesh(racingLine, top, drive, style);
+        lineState.mesh = makeRacingLineMesh(lineForClass()!, top, drive, style);
         scene.add(lineState.mesh);
         lineState.builtFor = key;
       }
@@ -2015,6 +2036,8 @@ function SimOnTrack({
     let rateEye = 0;
     const updateCamera = (dt: number) => {
       updateStand(dt);
+      const big = sizeOf(carOf(settingsRef.current.speedClass));
+      const k = 1 + (big - 1) * 0.8; // (further back from a bigger car)
       const mode: CameraMode = player.rec ? "rostrum" : settingsRef.current.cameraMode;
       // Watching from a marshal or spectator point rather than the rostrum.
       const point = mode === "rostrum" && isWatching() ? pointSpots[watchAt - 1] : undefined;
@@ -2027,8 +2050,8 @@ function SimOnTrack({
         vrHud.mesh.scale.setScalar(1);
         // The headset drives the camera; we move the rig (the player's feet).
         if (mode === "chase" || mode === "onboard") {
-          const scale = mode === "chase" ? 0.12 : 0.065;
-          const back = mode === "chase" ? 0.55 : -0.22;
+          const scale = (mode === "chase" ? 0.12 : 0.065) * big;
+          const back = (mode === "chase" ? 0.55 : -0.22) * big;
           const targetYaw = -view.heading - Math.PI / 2;
           if (!cameraState.initialised) {
             cameraState.rigYaw = targetYaw;
@@ -2104,7 +2127,7 @@ function SimOnTrack({
         const distance = camera.position.distanceTo(cameraState.look);
         camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.6 / distance)), 28, point ? 72 : 62);
       } else if (mode === "chase") {
-        tmpPos.set(view.x - fx * 0.85, 0.42, view.y - fz * 0.85);
+        tmpPos.set(view.x - fx * 0.85 * k, 0.42 * k, view.y - fz * 0.85 * k);
         tmpLook.set(view.x + fx * 0.6, 0.05, view.y + fz * 0.6);
         if (!cameraState.initialised) {
           cameraState.position.copy(tmpPos);
@@ -2117,8 +2140,8 @@ function SimOnTrack({
         camera.lookAt(cameraState.look);
         camera.fov = 65;
       } else if (mode === "onboard") {
-        camera.position.set(view.x + fx * 0.22, 0.075, view.y + fz * 0.22);
-        camera.lookAt(view.x + fx * 2, 0.04, view.y + fz * 2);
+        camera.position.set(view.x + fx * 0.22 * k, 0.075 * k, view.y + fz * 0.22 * k);
+        camera.lookAt(view.x + fx * 2, 0.04 * k, view.y + fz * 2);
         camera.fov = 80;
       } else {
         const aspect = camera.aspect;
@@ -2255,6 +2278,8 @@ function SimOnTrack({
       remote.tag.dispose();
       remotes.delete(id);
     };
+    /** A name over a car: higher over the 1:5 one. */
+    const tagHeight = (id: CarId) => TAG_HEIGHT * (1 + (sizeOf(id) - 1) * 0.6);
     const poseWheels = (model: ReturnType<typeof buildCarModel>, steer: number, wheelSpin: number) => {
       // Positive Ackermann: the inside wheel turns more than the outside one
       // (25° and 18° at full lock). frontPivots[0] is the right wheel, [1] the
@@ -2266,6 +2291,10 @@ function SimOnTrack({
       model.frontPivots[1].rotation.y = -(steer > 0 ? outer : inner);
       for (const spinner of model.spinners) spinner.rotation.z = -wheelSpin;
     };
+    /** What the petrol engine's sound needs (nothing for an electric car). */
+    const heard = { speed: 0, gain: 0 };
+    const petrolEngine = (part: DerivedSetup | null, speed: number, top: number, throttle: number, spin: number, steer: number) =>
+      part?.petrol ? { turn: engineRevs(speed, throttle, top, part.petrol.engage, spin) / 60, wheel: Math.abs(speed) / (Math.PI * 2 * part.wheel), steer } : undefined;
     const updateRemotes = (wallNow: number) => {
       remoteStates.length = 0;
       const online = onlineRef.current;
@@ -2292,7 +2321,9 @@ function SimOnTrack({
         remote.lastSeen = wallNow;
         const p = other.pose;
         remote.model.root.visible = true;
+        remote.tag.sprite.position.y = tagHeight(other.car);
         const otherCar = createCarState(p.x, p.y, p.heading);
+        fitRemote(otherCar, other.car);
         setOrientation(otherCar, p.heading, p.roll, p.pitch);
         otherCar.z = p.z;
         const shown = viewPose(otherCar);
@@ -2458,14 +2489,16 @@ function SimOnTrack({
         heading,
       });
       const side = slot % 2 === 0 ? -1 : 1;
-      const staggered = Math.floor(slot / 2) * 0.6 + (slot % 2) * 0.3;
-      for (const lateral of [0.2, 0.12]) {
+      const big = carOf(settingsRef.current.speedClass) === "tc5"; // (over twice as long)
+      const gap = big ? 1.1 : 0.6;
+      const staggered = Math.floor(slot / 2) * gap + ((slot % 2) * gap) / 2;
+      for (const lateral of big ? [0.3, 0.25] : [0.2, 0.12]) {
         const pose = at(staggered, side * lateral);
-        if (barrierField.at(pose.x, pose.y) > 0.13) return pose;
+        if (barrierField.at(pose.x, pose.y) > (big ? 0.22 : 0.13)) return pose;
       }
       // A narrow lane: single file.
-      const pose = at(slot * 0.55, 0);
-      if (barrierField.at(pose.x, pose.y) > 0.11) return pose;
+      const pose = at(slot * (big ? 1.05 : 0.55), 0);
+      if (barrierField.at(pose.x, pose.y) > (big ? 0.22 : 0.11)) return pose;
       return marshalPose(barrierField, pose, dir);
     };
 
@@ -2473,7 +2506,7 @@ function SimOnTrack({
     // grid past the line, or (a short straight) the old grid behind it.
     const startSpots = (count: number, rolling: boolean): { poses: Pose[]; ahead: (slot: number) => boolean } => {
       const line = track.startLine;
-      if (line && rolling) return { poses: queuePoses(barrierField, line, count), ahead: () => false };
+      if (line && rolling) return { poses: queuePoses(barrierField, line, count, carOf(settingsRef.current.speedClass) === "tc5"), ahead: () => false };
       const grid = line ? gridPoses(barrierField, line, count, track.grid) : [];
       if (grid.length > 0) return { poses: grid, ahead: (slot) => track.grid.length === 0 || isPastLine(grid[slot]) };
       return { poses: Array.from({ length: count }, (_, i) => gridPose(i)), ahead: () => false };
@@ -2607,13 +2640,14 @@ function SimOnTrack({
       }
       const count = Math.min(MOST_OPPONENTS, Math.max(1, computerRace.opponents));
       const spots = startSpots(count + 1, false);
-      opponents = createOpponents(racingLine, computerRace.skill, settingsRef.current.speedClass, derivedRef.current, spots.poses.slice(0, count));
+      opponents = createOpponents(lineForClass()!, computerRace.skill, settingsRef.current.speedClass, derivedRef.current, spots.poses.slice(0, count));
       opponents.forEach((d, i) => {
         d.previousSide = lineSide(d.car.x, d.car.y);
         if (!computerCars[i]) {
           const model = buildCarModel(renderer, d.livery);
           model.setCar(carOf(settingsRef.current.speedClass));
           const tag = makeNameTag(d.name);
+          tag.sprite.position.y = tagHeight(carOf(settingsRef.current.speedClass));
           model.root.add(tag.sprite);
           scene.add(model.root);
           computerCars[i] = { model, tag, from: viewPose(d.car) };
@@ -2961,6 +2995,7 @@ function SimOnTrack({
           player.cars.push(model);
           if (rec.cars.length > 1) {
             const tag = makeNameTag(c.name);
+            tag.sprite.position.y = tagHeight(carOf(rec.speedClass));
             model.root.add(tag.sprite);
             player.tags.push(tag);
           }
@@ -3292,6 +3327,7 @@ function SimOnTrack({
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
       carModel.setCar(carOf(speedClassNow));
+      if (carOf(speedClassNow) === "tc5") carModel.setWheelbase(partOf(derivedRef.current, "tc5").L);
       ghostState.model?.setCar(carOf(speedClassNow));
       if (online) online.car = carOf(speedClassNow);
 
@@ -3378,8 +3414,19 @@ function SimOnTrack({
       if (player.rec) {
         const speed = player.playing ? replaySpeed(player.rec, followed(), player.t) * Math.min(1, player.speed) : 0;
         const top = SPEED_CLASSES[player.rec.speedClass in SPEED_CLASSES ? (player.rec.speedClass as SpeedClass) : "club"].maxSpeed;
-        audio?.update(speed, top, Math.min(0.6, speed / top), 0, 0);
-      } else audio?.update(paused ? 0 : car.forwardSpeed, SPEED_CLASSES[speedClassNow].maxSpeed, paused ? 0 : lastThrottle, paused ? 0 : car.slip, car.impact);
+        const part = carOf(player.rec.speedClass) === "tc5" ? partOf(DEFAULT_DERIVED, "tc5") : null;
+        // The petrol car is on the throttle or off it, from how its speed is changing.
+        const gain = Math.abs(speed - heard.speed) < 3 ? THREE.MathUtils.clamp((speed - heard.speed) / Math.max(dt, 0.001), -30, 30) : 0;
+        heard.gain += (gain - heard.gain) * smoothFactor(12.5, dt);
+        heard.speed = speed;
+        const pull = part ? (speed > 0.3 ? THREE.MathUtils.clamp(0.3 + heard.gain * 0.15, 0, 1) : 0) : Math.min(0.6, speed / top);
+        audio?.update(speed, top, pull, 0, 0, petrolEngine(part, speed, top, pull, 0, 0));
+      } else {
+        const part = partOf(derivedRef.current, carOf(speedClassNow));
+        const top = SPEED_CLASSES[speedClassNow].maxSpeed * (part.petrol ? part.maxSpeedFactor : 1);
+        const [speed, throttle] = paused ? [0, 0] : [car.forwardSpeed, lastThrottle];
+        audio?.update(speed, top, throttle, paused ? 0 : car.slip, car.impact, petrolEngine(part, speed, top, throttle, paused ? 0 : car.spin, car.steer));
+      }
 
       hudTimer += dt;
       if (hudTimer > 0.1) {

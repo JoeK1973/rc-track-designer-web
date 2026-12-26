@@ -49,6 +49,14 @@ export const CLASSIC_LIVERY_CHOICES: Array<[string, string]> = [
   ["nineties", "Nineties"],
   ["cobalt", "Cobalt"],
 ];
+/** And the 1:5 touring car's. */
+export const TC5_LIVERY_CHOICES: Array<[string, string]> = [
+  ["apex", "Apex"],
+  ["regatta", "Regatta"],
+  ["hornet", "Hornet"],
+  ["graphite", "Graphite"],
+  ["heritage", "Heritage"],
+];
 /** And the MTC's own. */
 export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
   ["orange", "Orange"],

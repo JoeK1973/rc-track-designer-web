@@ -58,6 +58,7 @@ const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["mtc", "MTC (21.5T/17.5T)"],
   ["f1", "F1 Modern (21.5T)"],
   ["classic", "Formula Classic (21T brushed)"],
+  ["tc5", "1:5 Touring (23cc petrol)"],
 ];
 const MOST_MINUTES = 60; // of timed practice
 const MODES: Array<[DriveMode, string]> = [

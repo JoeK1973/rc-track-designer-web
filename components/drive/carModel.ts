@@ -12,11 +12,13 @@ import { inHeadsetBrowser } from "./simPrefs";
 export type MtcLiveryId = "orange" | "lime" | "teal" | "sky" | "purple" | "pink" | "white" | "riptide" | "magma" | "venom_pro" | "nebula" | "tiki" | "glacier" | "sunset" | "midas";
 /** Its second shell's: the livery says which shell the car wears (Liveries.body_for in the game). */
 export type ShellTwoLiveryId = "b_splash" | "b_blaze" | "b_venom" | "b_scarlet" | "b_sunburst" | "b_silver";
-export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines" | F1LiveryId | ClassicLiveryId;
+export type LiveryId = "blaze" | "venom" | "silver" | "scarlet" | "sunburst" | MtcLiveryId | ShellTwoLiveryId | "penlines" | F1LiveryId | ClassicLiveryId | Tc5LiveryId;
 /** The F1 car's own. */
 type F1LiveryId = "speckle" | "dart" | "pinstripe" | "aurora" | "retro";
 /** The Formula Classic's own. */
 type ClassicLiveryId = "ember" | "greenwood" | "chequer" | "nineties" | "cobalt";
+/** The 1:5 touring car's own. */
+type Tc5LiveryId = "apex" | "regatta" | "hornet" | "graphite" | "heritage";
 
 type Livery = {
   label: string;
@@ -73,6 +75,11 @@ export const LIVERIES: Record<LiveryId, Livery> = {
   chequer: { ...mtcOnly("Chequer", "#ffd21a"), only: "classic" },
   nineties: { ...mtcOnly("Nineties", "#f5f6f8"), only: "classic" },
   cobalt: { ...mtcOnly("Cobalt", "#0a2fa8"), only: "classic" },
+  apex: { ...mtcOnly("Apex", "#d3131b"), only: "tc5" },
+  regatta: { ...mtcOnly("Regatta", "#0d2f7c"), only: "tc5" },
+  hornet: { ...mtcOnly("Hornet", "#ffc800"), only: "tc5" },
+  graphite: { ...mtcOnly("Graphite", "#2a2d32"), only: "tc5" },
+  heritage: { ...mtcOnly("Heritage", "#0f4a30"), only: "tc5" },
 };
 
 /** A livery as a car can wear it: blue if it's another car's. */
@@ -80,6 +87,8 @@ export const liveryFor = (id: LiveryId, car: CarId): LiveryId => (LIVERIES[id] &
 /** A car's body: its own, or the MTC's second shell in a livery painted for that. */
 export type BodyId = CarId | "mtc_b";
 export const bodyFor = (id: LiveryId, car: CarId): BodyId => (car === "mtc" && liveryFor(id, car).startsWith("b_") ? "mtc_b" : car);
+/** How big a car is against a 1:10 one: its shadow, and the cameras that follow it (size_of in the game). */
+export const sizeOf = (car: CarId) => (car === "tc5" ? 2.1 : 1);
 /** The ones a car can wear. */
 export const liveriesFor = (car: CarId) => (Object.keys(LIVERIES) as LiveryId[]).filter((id) => liveryFor(id, car) === id);
 
@@ -672,6 +681,8 @@ export type CarModel = {
   setLivery: (id: LiveryId) => void;
   /** The front-wheel drive hatchback rather than the touring car. */
   setCar: (id: CarId) => void;
+  /** The 1:5 car's wheelbase (m), from its setup sheet. */
+  setWheelbase: (m: number) => void;
   dispose: () => void;
 };
 
@@ -781,8 +792,8 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       if (material !== touringMaterial) material.roughness = livery.metallic ? 0.38 : 0.32;
     }
   };
-  // The other cars: the front-wheel drive "frontie" hatchback, the small MTC and the
-  // formula cars (public/models/, made by the game's tools/frontie/, mtc/, f1/ and classic/), each
+  // The other cars: the front-wheel drive "frontie" hatchback, the small MTC, the formula
+  // cars and the big 1:5 one (public/models/, made by the game's tools/frontie/, mtc/, f1/, classic/ and tc5/), each
   // loaded the first time it's wanted. While one shows, the other bodies hide
   // and the wheels move to its axles.
   type Shell = {
@@ -793,11 +804,12 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     /** Its own wheels, one for each place, if the touring car's don't fit it. */
     own: THREE.Object3D[];
   };
-  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b", f1: "f1", classic: "classic" } as const;
+  const SHELLS = { fwd: "frontie", mtc: "mtc", mtc_b: "mtc_b", f1: "f1", classic: "classic", tc5: "tc5" } as const;
   /** A livery's picture: the second MTC shell is laid out like the frontie, so it shares the frontie's. */
   const pictureOf = (which: keyof typeof SHELLS, id: LiveryId) => (which !== "mtc_b" ? `${SHELLS[which]}_${id}` : id === "b_splash" ? "mtc_b_splash" : `frontie_${id.slice(2)}`);
   const shells: Partial<Record<BodyId, Shell>> = {};
   let car: CarId = "tc";
+  let wheelbase = 0;
   let otherWheels: Array<{ position: THREE.Vector3; base: number; scale: THREE.Vector3 }> = [];
   let hidden: THREE.Object3D[] = [];
   const applyShellLivery = () => {
@@ -847,8 +859,11 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     if (!shell?.model) return;
     const pivots = spinners.map((s) => s.parent as THREE.Object3D);
     otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
+    // (the 1:5 car's wheelbase is on its setup sheet: half of any change at each end)
+    const more = car === "tc5" && wheelbase > 0 ? (wheelbase - (shell.wheels[0].x - shell.wheels[2].x)) / 2 : 0;
     pivots.forEach((p, i) => {
       p.position.copy(shell.wheels[i]);
+      p.position.x += i < 2 ? more : -more;
       pivotBase[i] = shell.wheels[i].y;
       wheelGroups[i].scale.set(1, 1, Math.sign(wheelGroups[i].scale.z));
       if (shell.own.length === 0) return;
@@ -934,7 +949,13 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const setCar = (id: CarId) => {
     if (id === car) return;
     car = id;
+    shadow.scale.setScalar(sizeOf(id));
     wearShell();
+  };
+  const setWheelbase = (m: number) => {
+    if (m === wheelbase) return;
+    wheelbase = m;
+    if (car === "tc5") showBody();
   };
   setLivery(liveryId);
 
@@ -1247,6 +1268,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     },
     setLivery,
     setCar,
+    setWheelbase,
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());

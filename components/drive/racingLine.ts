@@ -353,6 +353,43 @@ function measure(points: Vec2[]): number[] {
 }
 
 /** What to do at each point (BRAKE, COAST or POWER) for a car with this top speed (m/s) and standing-start pull (m/s²). */
+/** The same line for a wider car: moved over wherever it's closer than margin (m) to a barrier (widened in the game's ai_driver.gd). */
+export function widenedLine(line: RacingLine, field: DistanceField, margin: number): RacingLine {
+  const { points } = line;
+  const n = points.length;
+  const E = 0.04;
+  let pts = points;
+  for (let it = 0; it < 90; it += 1) {
+    const from = pts;
+    pts = from.map((own, i) => {
+      const a = from[(i - 2 + n) % n];
+      const b = from[(i + 2) % n];
+      const long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const side = { x: (b.y - a.y) / long, y: -(b.x - a.x) / long };
+      let { x, y } = own;
+      if (it < 80 || it % 2 === 0) {
+        // (straightened out, evenly)
+        const p = from[(i - 1 + n) % n];
+        const q = from[(i + 1) % n];
+        x = (p.x + x * 2 + q.x) * 0.25;
+        y = (p.y + y * 2 + q.y) * 0.25;
+        x += (points[i].x - x) * 0.02;
+        y += (points[i].y - y) * 0.02;
+      }
+      const room = field.at(x, y);
+      if (room < margin) {
+        // To whichever side there's more room on.
+        const up = field.at(x + side.x * E, y + side.y * E) - field.at(x - side.x * E, y - side.y * E);
+        const move = Math.max(-1, Math.min(1, up / (2 * E))) * Math.min(margin - room, 0.03);
+        x += side.x * move;
+        y += side.y * move;
+      }
+      return { x, y };
+    });
+  }
+  return { points: pts, curvature: measure(pts) };
+}
+
 export function linePhases(line: RacingLine, topSpeed: number, drive: number): number[] {
   const pts = line.points;
   const n = pts.length;

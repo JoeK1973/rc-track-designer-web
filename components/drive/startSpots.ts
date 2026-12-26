@@ -20,6 +20,7 @@ export type Pose = { x: number; y: number; heading: number };
 
 const STEP = 0.05; // m, the lane walk's step
 const CAR_LENGTH = 0.41;
+const BIG_LENGTH = 0.95; // the 1:5 car, nose to wing
 const ROW_SIZE = 3; // qualifying cars side by side
 const FRONT_ROW_GAP = 0.1; // m from the release line to the front row's noses
 const ROW_GAP = 0.1; // m between qualifying rows
@@ -70,10 +71,13 @@ const stepAt = (path: Step[], s: number) => path[Math.max(0, Math.min(path.lengt
 const lineCentre = (line: StartLine): Vec2 => ({ x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2 });
 const deg = (a: number) => (a * Math.PI) / 180;
 
-/** Qualifying: count poses in rows of three, in the order they're sent off (front row first). */
-export function queuePoses(field: DistanceField, line: StartLine, count: number): Pose[] {
-  const rows = Math.ceil(count / ROW_SIZE);
-  const back = lanePath(field, lineCentre(line), { x: -line.dir.x, y: -line.dir.y }, 3 + rows * (CAR_LENGTH + ROW_GAP));
+/** Qualifying: count poses in rows of three, in the order they're sent off (front row first).
+ * big: 1:5 cars, in pairs, or one behind another where the lane's too narrow for that. */
+export function queuePoses(field: DistanceField, line: StartLine, count: number, big = false, abreast = 2): Pose[] {
+  const size = big ? abreast : ROW_SIZE;
+  const carLength = big ? BIG_LENGTH : CAR_LENGTH;
+  const rows = Math.ceil(count / size);
+  const back = lanePath(field, lineCentre(line), { x: -line.dir.x, y: -line.dir.y }, 3 + rows * (carLength + ROW_GAP));
   const length = (back.length - 1) * STEP;
   // The release line: the track's own start line, or where the lane comes out
   // of the corner before the timing line, 1 to 2.5 m back.
@@ -83,20 +87,21 @@ export function queuePoses(field: DistanceField, line: StartLine, count: number)
       : Math.max(Math.min(1, length), Math.min(2.5, straightLength(back, deg(25)) - 0.3));
   const out: Pose[] = [];
   for (let i = 0; i < count; i += 1) {
-    const row = Math.floor(i / ROW_SIZE);
-    const s = release + FRONT_ROW_GAP + CAR_LENGTH / 2 + row * (CAR_LENGTH + ROW_GAP);
+    const row = Math.floor(i / size);
+    const s = release + FRONT_ROW_GAP + carLength / 2 + row * (carLength + ROW_GAP);
     const { p, d } = stepAt(back, s);
     const heading = Math.atan2(-d.y, -d.x);
     const n = { x: d.y, y: -d.x }; // across, for the car facing -d
-    const across = [1, 0, -1][i % ROW_SIZE];
+    const across = !big ? [1, 0, -1][i % ROW_SIZE] : abreast === 2 ? [1, -1][i % 2] : 0;
     let pose: Pose | null = null;
-    for (const spacing of [0.26, 0.22]) {
+    for (const spacing of big ? [0.3, 0.25] : [0.26, 0.22]) {
       const q = { x: p.x + n.x * across * spacing, y: p.y + n.y * across * spacing };
-      if (field.at(q.x, q.y) > 0.11) {
+      if (field.at(q.x, q.y) > (big ? 0.22 : 0.11)) {
         pose = { x: q.x, y: q.y, heading };
         break;
       }
     }
+    if (!pose && big && abreast === 2) return queuePoses(field, line, count, true, 1);
     // Too tight for three abreast here: as close as the barriers allow.
     out.push(pose ?? marshalPose(field, { x: p.x, y: p.y, heading }, { x: -d.x, y: -d.y }));
   }

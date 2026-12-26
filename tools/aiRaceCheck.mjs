@@ -18,8 +18,9 @@ const d = JSON.parse(readFileSync(file, "utf8"));
 const track = TG.buildTrack(d.placedPieces ?? d.pieces, d.trackLength, d.trackWidth, d.directionArrow ?? null, d.hallMargins ?? null,
   d.rostrum, TG.cleanStartLine(d.startLine), TG.cleanGrid(d.gridPositions), d.pitTables ?? []);
 const field = LL.buildDistanceField(track, d.trackLength, d.trackWidth);
-const line = RL.buildRacingLine(field, track.startLine);
-if (!line) throw new Error("No way round this track");
+const middle = RL.buildRacingLine(field, track.startLine);
+if (!middle) throw new Error("No way round this track");
+const line = CP.carOf(speedClass) === "tc5" ? RL.widenedLine(middle, field, 0.36) : middle; // (as TrackDriveSim does)
 const derived = CS.DEFAULT_DERIVED;
 const DT = 1 / 500;
 const { a, b, centre, dir } = track.startLine;
