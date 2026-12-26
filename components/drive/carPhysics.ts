@@ -215,6 +215,8 @@ export type CarState = {
   fyF: number;
   fyR: number;
   fxT: number;
+  /** The F1 car's back wheels under braking: 0 rolling, 1 locked and sliding. */
+  lock: number;
 };
 
 export type CarInput = {
@@ -232,7 +234,7 @@ export function createCarState(x: number, y: number, heading: number): CarState 
     qw: 1, qx: 0, qy: 0, qz: 0, roll: 0, pitch: 0, upright: 1, wheelsDown: 4,
     travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [], body: BODIES.tc,
     steer: 0, forwardSpeed: 0, wheelSpin: 0, impact: 0, slip: 0, throttle: 0,
-    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0,
+    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0, lock: 0,
   };
   setOrientation(c, heading, 0, 0);
   c.sph = spheres(null, 0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
@@ -400,6 +402,29 @@ function traction(grip: AxleGrip, lock: number) {
  */
 const FWD_SHARE = 1.2;
 const remaining = (peak: number, longForce: number, share = 0.6) => Math.sqrt(Math.max(0, peak * peak - longForce * share * longForce * share));
+
+const LOCK_TIME = 0.06; // s for the F1 car's braked wheels to stop turning
+const UNLOCK_TIME = 0.05; // and to roll again
+const LOCK_GRIP = 0.75; // of what they had rolling
+
+/**
+ * The F1 car's solid back axle: what each of its wheels carries (N, along the
+ * body). It heaves on the centre spring, and rolls against the side springs.
+ */
+function panAxle(s: DerivedSetup, comp: number[], rate: number[], m: number) {
+  const c = (comp[2] + comp[3]) / 2;
+  const cRate = (rate[2] + rate[3]) / 2;
+  if (c <= -0.01) return [0, 0];
+  const pre = Math.max(0, (m * G * s.a) / s.L - 2 * s.kWheelR * s.droopR);
+  const f = pre + 2 * (c > 0 ? s.kWheelR * c + s.cWheelR * cRate : TYRE_K * c + TYRE_C * cRate);
+  if (f <= 0) return [0, 0];
+  const roll = (comp[2] - comp[3]) / s.tr;
+  const turn =
+    s.kSide * s.sideArm * (Math.max(0, s.sideGap + s.sideArm * roll) - Math.max(0, s.sideGap - s.sideArm * roll)) + (s.cSide * (rate[2] - rate[3])) / s.tr;
+  // (no more than lifts the inside wheel)
+  const more = clamp(turn / s.tr, -f / 2, f / 2);
+  return [f / 2 + more, f / 2 - more];
+}
 
 // --- Rigid-body helpers -----------------------------------------------------------
 
@@ -579,6 +604,7 @@ export function stepCar(
       comp[i] = -1;
     }
   }
+  const axle = s.pan ? panAxle(s, comp, rate, m) : null;
   const loads = [0, 0, 0, 0];
   let down = 0;
   for (let i = 0; i < 4; i += 1) {
@@ -586,7 +612,8 @@ export function stepCar(
     const droop = isFront ? s.droopF : s.droopR;
     const c = comp[i];
     let f = 0;
-    if (c > -0.01) {
+    if (axle && !isFront) f = axle[i - 2];
+    else if (c > -0.01) {
       const k = isFront ? s.kWheelF : s.kWheelR;
       const pre = Math.max(0, (m * G * (isFront ? s.b : s.a)) / L / 2 - k * droop);
       if (c > 0) {
@@ -600,7 +627,8 @@ export function stepCar(
     }
     const n = Math.max(0, f) * blend * dZ;
     loads[i] = n;
-    car.travel[i] = (c > 0 ? clamp(c, 0, droop + ride) : 0) - droop;
+    // (one end of a solid axle can hang below where a wheel by itself would stop)
+    car.travel[i] = clamp(c, axle && !isFront && axle[0] > 0 ? -0.004 : 0, droop + ride) - droop;
     if (n > 0) {
       down += 1;
       push(acc, arm[i * 3], arm[i * 3 + 1], arm[i * 3 + 2], 0, 0, -n);
@@ -611,7 +639,7 @@ export function stepCar(
   // Loads the links carry straight to the tyres (from last step's forces):
   // lateral force acts at the roll centres, drive and braking at a height set
   // by the anti geometry, so only the rest goes through the springs.
-  const anti = car.fxT < 0 ? s.antiDiveFactor : 1;
+  const anti = car.fxT < 0 || s.pan ? s.antiDiveFactor : 1;
   const hp = s.h * (1 - (1 - CAR.geometricPitch) * anti);
   let loadFront = loads[0] + loads[1];
   let loadRear = loads[2] + loads[3];
@@ -648,8 +676,8 @@ export function stepCar(
   // leans the steered front wheels into the corner.
   const rollDeg = Math.abs(car.roll) * (180 / Math.PI);
   const casterGain = s.caster * Math.abs(Math.sin(delta)) * 0.5;
-  const camberF = camberGrip(s.camberF + rollDeg * 0.7 - casterGain);
-  const camberR = camberGrip(s.camberR + rollDeg * 0.7);
+  const camberF = camberGrip(s.camberF + rollDeg * s.rollCamberF - casterGain);
+  const camberR = camberGrip(s.camberR + rollDeg * s.rollCamberR);
 
   const front = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, camberF * phaseGrip(s.gripF, onPower, offPower, 0) * cls.front, m);
   const rear = axleGrip(loadRear, latTransferR, s.mu, s.cornerR, camberR * phaseGrip(s.gripR, onPower, offPower, brake * s.rearBrakeGrip), m);
@@ -679,6 +707,14 @@ export function stepCar(
   if (Math.abs(u) > 0.05) {
     if (brake > 0) brakeForce = brake * s.brakeDecel * m;
     else if (throttle === 0) brakeForce = s.dragDecel * m; // ESC drag brake
+  }
+  if (rwd) {
+    // Asked for more than its back tyres can hold, cornering as they are, they
+    // stop turning. Easing off lets them roll again.
+    const most = rear.peak;
+    const hold = Math.sqrt(Math.max(most * most - 0.49 * car.fyR * car.fyR, 0.1225 * most * most));
+    if (Math.abs(u) > 0.3 && brakeForce > hold * (car.lock > 0.5 ? 0.8 : 1)) car.lock = Math.min(1, car.lock + dt / LOCK_TIME);
+    else car.lock = Math.max(0, car.lock - dt / UNLOCK_TIME);
   }
   brakeForce = Math.min(brakeForce, 0.98 * ((rwd ? 0 : front.peak) + (fwd ? 0 : rear.peak)));
   const brakeSign = Math.sign(u);
@@ -720,8 +756,16 @@ export function stepCar(
   const alphaF = Math.atan(vfLat / Math.max(Math.abs(vfLong), 0.35));
   const alphaR = Math.atan(vrLat / Math.max(Math.abs(ur), 0.35));
   const fyFront = lateralForce(alphaF, remaining(front.peak, longFront, fwd ? FWD_SHARE : 0.6) * frontSpin, front.stiffness);
-  let fyRear = lateralForce(alphaR, remaining(rear.peak, longRear) * rearSpin, rear.stiffness);
+  let fyRear = lateralForce(alphaR, remaining(rear.peak, longRear, rwd ? 1 : 0.6) * rearSpin, rear.stiffness);
   car.slip = Math.abs(vrLat);
+  if (car.lock > 0) {
+    // Locked, a tyre only drags against the way it's going: it no longer holds
+    // the back of the car in line.
+    const skid = (rear.peak * LOCK_GRIP) / Math.max(Math.sqrt(ur * ur + vrLat * vrLat), 0.35);
+    longRear += (-skid * ur - longRear) * car.lock;
+    fyRear += (-skid * vrLat - fyRear) * car.lock;
+    car.slip = Math.max(car.slip, 0.4 * car.lock * Math.abs(ur));
+  }
 
   // Heading-frame forces at each axle: lateral at the roll centre,
   // longitudinal at the anti-geometry height.

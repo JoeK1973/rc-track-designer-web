@@ -9,18 +9,20 @@ import {
   CARS,
   DEFAULT_SETUP,
   HANDLING_HELP,
+  PAN_HELP,
   SETUP_SECTIONS,
   cloneSetup,
   forClass,
   frontDrive,
-  rearDrive,
+  isPan,
+  partsOf,
   hasField,
   loadSavedSetups,
   nameFor,
   suits,
-  type AxleSettings,
   type CarSetup,
   type FieldDef,
+  type Part,
 } from "./carSetup";
 import { SPEED_CLASSES, carOf, type SpeedClass } from "./carPhysics";
 
@@ -32,18 +34,17 @@ type Props = {
   onClose: () => void;
 };
 
-type Axle = "front" | "rear";
-type Selection = { field: FieldDef; axle: Axle | null };
-type LastChange = { field: FieldDef; axle: Axle | null; direction: "up" | "down" };
+type Selection = { field: FieldDef; axle: Part };
+type LastChange = { field: FieldDef; axle: Part; direction: "up" | "down" };
 
 const decimals = (step: number) => (step.toString().split(".")[1] ?? "").length;
 
-function readValue(setup: CarSetup, field: FieldDef, axle: Axle | null): string | number {
-  if (axle) return setup[axle][field.key as keyof AxleSettings] as string | number;
+function readValue(setup: CarSetup, field: FieldDef, axle: Part): string | number {
+  if (axle) return (setup[axle] as Record<string, unknown>)[field.key] as string | number;
   return setup[field.key as keyof CarSetup] as string | number;
 }
 
-function writeValue(setup: CarSetup, field: FieldDef, axle: Axle | null, value: string | number): CarSetup {
+function writeValue(setup: CarSetup, field: FieldDef, axle: Part, value: string | number): CarSetup {
   const next = cloneSetup(setup);
   if (axle) (next[axle] as Record<string, unknown>)[field.key] = value;
   else (next as unknown as Record<string, unknown>)[field.key] = value;
@@ -55,13 +56,13 @@ function rank(field: FieldDef, value: string | number) {
   if (field.options) {
     if (field.key === "shockPosition") return value === "upright" ? 2 : value === "middle" ? 1 : 0;
     if (field.key === "frontAxle") return value === "spool" ? 1 : 0;
-    if (field.key === "tyre") return value === "soft" ? 2 : value === "medium" ? 1 : 0;
+    if (["tyre", "frontTyre", "rearTyre"].includes(field.key)) return value === "soft" ? 2 : value === "medium" ? 1 : 0;
     return field.options.findIndex((option) => option.value === value);
   }
   return Number(value);
 }
 
-function effectText(field: FieldDef, axle: Axle | null, direction: "up" | "down") {
+function effectText(field: FieldDef, axle: Part, direction: "up" | "down") {
   if (axle === "rear") {
     return direction === "up" ? field.help.upRear ?? field.help.up : field.help.downRear ?? field.help.down;
   }
@@ -70,7 +71,7 @@ function effectText(field: FieldDef, axle: Axle | null, direction: "up" | "down"
 
 /** Advice for that class's car: none about the rear diff or spool a front-wheel drive car hasn't got. */
 const fixesFor = (fixes: string[], cls: SpeedClass) =>
-  rearDrive(cls) ? fixes.filter((fix) => !/front diff/i.test(fix)) : !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
+  !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
 
 export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
@@ -103,21 +104,21 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
   const changedCount = useMemo(() => {
     let count = 0;
     for (const section of SETUP_SECTIONS) {
-      for (const field of section.fields) {
-        for (const axle of field.axle ? (["front", "rear"] as Axle[]) : [null]) {
+      for (const field of section.fields.filter((f) => hasField(f, setup, speedClass))) {
+        for (const axle of partsOf(field)) {
           if (readValue(setup, field, axle) !== readValue(DEFAULT_SETUP, field, axle)) count += 1;
         }
       }
     }
     return count;
-  }, [setup]);
+  }, [setup, speedClass]);
 
   const flash = (text: string) => {
     setMessage(text);
     window.setTimeout(() => setMessage(""), 2500);
   };
 
-  const update = (field: FieldDef, axle: Axle | null, value: string | number) => {
+  const update = (field: FieldDef, axle: Part, value: string | number) => {
     const before = readValue(setup, field, axle);
     if (before === value) return;
     setLastChange({ field, axle, direction: rank(field, value) > rank(field, before) ? "up" : "down" });
@@ -125,7 +126,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
     onChange(writeValue(setup, field, axle, value));
   };
 
-  const stepValue = (field: FieldDef, axle: Axle | null, delta: number) => {
+  const stepValue = (field: FieldDef, axle: Part, delta: number) => {
     const current = Number(readValue(setup, field, axle));
     const step = field.step ?? 1;
     const next = Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, current + delta * step));
@@ -184,10 +185,10 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
     }
   };
 
-  const renderInput = (field: FieldDef, axle: Axle | null) => {
+  const renderInput = (field: FieldDef, axle: Part) => {
     const value = readValue(setup, field, axle);
     const differs = value !== readValue(DEFAULT_SETUP, field, axle);
-    const label = `${field.label}${axle ? ` (${axle})` : ""}`;
+    const label = `${field.label}${field.axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
     if (field.options) {
       return (
@@ -324,7 +325,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
 
         {showHelp && (
           <div className={styles.sheetHelp}>
-            {HANDLING_HELP.map((item) => (
+            {(isPan(speedClass) ? PAN_HELP : HANDLING_HELP).map((item) => (
               <div key={item.problem}>
                 <strong>{item.problem}</strong>
                 <ol>
@@ -339,10 +340,10 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
 
         <div className={styles.sheetBody}>
           <div className={styles.sheetTable}>
-            {SETUP_SECTIONS.map((section) => (
+            {SETUP_SECTIONS.filter((section) => section.fields.some(has)).map((section) => (
               <section key={section.title}>
                 <h3>{section.title}</h3>
-                {section.fields.some((field) => field.axle) && (
+                {section.fields.some((field) => field.axle && has(field)) && (
                   <div className={`${styles.sheetRow} ${styles.sheetHead}`}>
                     <span />
                     <span>Front</span>
@@ -353,7 +354,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
                   <div
                     key={field.key}
                     className={`${styles.sheetRow} ${info?.field.key === field.key ? styles.sheetRowActive : ""}`}
-                    onMouseEnter={() => setSelection({ field, axle: field.axle ? selection?.axle ?? "front" : null })}
+                    onMouseEnter={() => setSelection({ field, axle: field.axle ? (selection?.axle === "rear" ? "rear" : "front") : partsOf(field)[0] })}
                   >
                     <span className={styles.sheetLabel}>
                       {field.label}
@@ -365,7 +366,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
                         {renderInput(field, "rear")}
                       </>
                     ) : (
-                      <span className={styles.sheetSingle}>{renderInput(field, null)}</span>
+                      <span className={styles.sheetSingle}>{renderInput(field, partsOf(field)[0])}</span>
                     )}
                   </div>
                 ))}
@@ -379,7 +380,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
                 <span>Effect of your last change</span>
                 <strong>
                   {lastChange.field.label}
-                  {lastChange.axle ? ` (${lastChange.axle})` : ""} {lastChange.direction === "up" ? "▲" : "▼"}
+                  {lastChange.field.axle ? ` (${lastChange.axle})` : ""} {lastChange.direction === "up" ? "▲" : "▼"}
                 </strong>
                 <p>{effectText(lastChange.field, lastChange.axle, lastChange.direction)}</p>
               </div>
