@@ -41,6 +41,14 @@ export const F1_LIVERY_CHOICES: Array<[string, string]> = [
   ["aurora", "Aurora"],
   ["retro", "Retro"],
 ];
+/** And the Formula Classic's. */
+export const CLASSIC_LIVERY_CHOICES: Array<[string, string]> = [
+  ["ember", "Ember"],
+  ["greenwood", "Greenwood"],
+  ["chequer", "Chequer"],
+  ["nineties", "Nineties"],
+  ["cobalt", "Cobalt"],
+];
 /** And the MTC's own. */
 export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
   ["orange", "Orange"],

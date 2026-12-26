@@ -19,9 +19,9 @@
 import type { CircleCollider, SegmentCollider } from "./trackGeometry";
 import { DEFAULT_DERIVED, partOf, type DerivedSetup } from "./carSetup";
 
-export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc" | "f1";
-/** The cars: the touring car, the front-wheel drive "frontie" the small front-wheel drive MTC and the rear-wheel drive F1 car. */
-export type CarId = "tc" | "fwd" | "mtc" | "f1";
+export type SpeedClass = "beginner" | "club" | "modified" | "frontie" | "mtc" | "f1" | "classic";
+/** The cars: the touring car, the front-wheel drive "frontie" the small front-wheel drive MTC the rear-wheel drive F1 car and the Formula Classic, an older kind. */
+export type CarId = "tc" | "fwd" | "mtc" | "f1" | "classic";
 
 /**
  * Wheel speed (m/s) per motor kV: a 2S LiPo under load (7.7 V), the setup sheet's default
@@ -47,6 +47,8 @@ export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxS
   mtc: { label: "MTC (21.5T/17.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.5, drive: 10, steer: 1, front: 1, fwd: true, car: "mtc" },
   // The F1 car: light, rear-wheel drive, with a 21.5 turn motor (2.9:1).
   f1: { label: "F1 Modern (21.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.62, drive: 10, steer: 1, front: 1, rwd: true, car: "f1" },
+  // The Formula Classic: rear-wheel drive, with a 21 turn brushed motor (4:1).
+  classic: { label: "Formula Classic (21T brushed)", kv: 2700, maxSpeed: 2700 * SPEED_PER_KV * 1.025, drive: 9, steer: 1, front: 1, rwd: true, car: "classic" },
 };
 
 /** Which car this class races. */
@@ -158,6 +160,7 @@ const BODIES: Record<CarId, CarBody> = {
   fwd: TOURING,
   mtc: { mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
   f1: { mass: 1.1, inertia: 0.0095, rollInertia: 0.0032, pitchInertia: 0.0135 },
+  classic: { mass: 1.2, inertia: 0.0105, rollInertia: 0.0034, pitchInertia: 0.0145 },
 };
 
 export type CarState = {
@@ -408,8 +411,9 @@ const UNLOCK_TIME = 0.05; // and to roll again
 const LOCK_GRIP = 0.75; // of what they had rolling
 
 /**
- * The F1 car's solid back axle: what each of its wheels carries (N, along the
- * body). It heaves on the centre spring, and rolls against the side springs.
+ * A formula car's solid back axle: what each of its wheels carries (N, along the
+ * body). It heaves on the centre spring, and rolls against the side springs (the
+ * Classic's plate, and its rubbing discs).
  */
 function panAxle(s: DerivedSetup, comp: number[], rate: number[], m: number) {
   const c = (comp[2] + comp[3]) / 2;
@@ -419,8 +423,9 @@ function panAxle(s: DerivedSetup, comp: number[], rate: number[], m: number) {
   const f = pre + 2 * (c > 0 ? s.kWheelR * c + s.cWheelR * cRate : TYRE_K * c + TYRE_C * cRate);
   if (f <= 0) return [0, 0];
   const roll = (comp[2] - comp[3]) / s.tr;
+  const rolling = (rate[2] - rate[3]) / s.tr;
   const turn =
-    s.kSide * s.sideArm * (Math.max(0, s.sideGap + s.sideArm * roll) - Math.max(0, s.sideGap - s.sideArm * roll)) + (s.cSide * (rate[2] - rate[3])) / s.tr;
+    s.kSide * s.sideArm * (Math.max(0, s.sideGap + s.sideArm * roll) - Math.max(0, s.sideGap - s.sideArm * roll)) + (s.cSide * (rate[2] - rate[3])) / s.tr + (s.rub * rolling) / Math.sqrt(rolling * rolling + 0.09);
   // (no more than lifts the inside wheel)
   const more = clamp(turn / s.tr, -f / 2, f / 2);
   return [f / 2 + more, f / 2 - more];

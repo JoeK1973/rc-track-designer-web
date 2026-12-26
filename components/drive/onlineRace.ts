@@ -29,7 +29,7 @@ import { LIVERIES, type LiveryId } from "./carModel";
 import type { CarId } from "./carPhysics";
 
 /** The packet's car byte: older versions know only the frontie, and draw the rest as touring cars. */
-const CAR_IDS: CarId[] = ["tc", "fwd", "mtc", "f1"];
+const CAR_IDS: CarId[] = ["tc", "fwd", "mtc", "f1", "classic"];
 
 export type Player = {
   id: string;
