@@ -48,6 +48,7 @@ import {
   type DriveStartLine,
 } from "@/components/drive/trackGeometry";
 import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gridPositions";
+import { isShared, offeredSets, setLabel } from "@/lib/trackSets";
 import jsPDF from "jspdf";
 import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
 import dynamic from "next/dynamic";
@@ -69,7 +70,7 @@ type InventoryConnector = {
   length: number;
   quantity?: number;
 };
-type TrackSet = { id: string; name: string; ownerId: string; pieces: Array<Piece | InventoryConnector> };
+type TrackSet = { id: string; name: string; ownerId: string; ownerName?: string; ownerUsername?: string; officialClubTrackSet?: boolean; pieces: Array<Piece | InventoryConnector> };
 type TrackVisibility = "private" | "public";
 type AngleSnapMode = "45" | "22.5" | "infinite";
 type Club = { id: string; name: string };
@@ -815,7 +816,8 @@ function exportTrackLayoutPdf(
 export default function TrackDesigner() {
   
   const [user, setUser] = useState<User | null>(null);
-  const [trackSets, setTrackSets] = useState<TrackSet[]>([]);
+  const [ownSets, setOwnSets] = useState<TrackSet[]>([]);
+  const [sharedSets, setSharedSets] = useState<TrackSet[]>([]); // public ones, anybody's
   const [selectedSetId, setSelectedSetId] = useState("");
   const [savedTrackSetId, setSavedTrackSetId] = useState("");
   const [trackSetFallbackNotice, setTrackSetFallbackNotice] = useState("");
@@ -964,10 +966,22 @@ const [driveOpen, setDriveOpen] = useState(false);
       if (unsubscribeSets) unsubscribeSets();
 
       if (!currentUser) {
-        setTrackSets([]);
+        setOwnSets([]);
+        setSharedSets([]);
         setLoading(false);
         return;
       }
+
+      // Other people's public sets, read once: without them there are still your own.
+      let shared: TrackSet[] = [];
+      try {
+        const found = await getDocs(query(collection(db, "trackSets"), where("visibility", "==", "public")));
+        shared = found.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<TrackSet, "id">) }));
+      } catch (sharedError) {
+        console.error("Unable to load public track sets:", sharedError);
+      }
+      if (auth.currentUser?.uid !== currentUser.uid) return; // signed out meanwhile
+      setSharedSets(shared);
 
       const q = query(
         collection(db, "trackSets"),
@@ -977,19 +991,10 @@ const [driveOpen, setDriveOpen] = useState(false);
       unsubscribeSets = onSnapshot(
         q,
         (snapshot) => {
-          const sets = snapshot.docs.map((item) => ({
+          setOwnSets(snapshot.docs.map((item) => ({
             id: item.id,
             ...(item.data() as Omit<TrackSet, "id">),
-          }));
-
-          setTrackSets(sets);
-
-          setSelectedSetId((current) =>
-            current && sets.some((set) => set.id === current)
-              ? current
-              : sets[0]?.id ?? ""
-          );
-
+          })));
           setLoading(false);
         },
         (snapshotError) => {
@@ -1006,7 +1011,10 @@ const [driveOpen, setDriveOpen] = useState(false);
     };
   }, []);
 
+  const trackSets = useMemo(() => (user ? offeredSets(ownSets, sharedSets, user.uid) : []), [user, ownSets, sharedSets]);
+
   useEffect(() => {
+    if (loading) return; // (your own come after the public ones)
     if (!user || trackSets.length === 0) {
       if (trackSets.length === 0) {
         setSelectedSetId("");
@@ -1041,7 +1049,7 @@ const [driveOpen, setDriveOpen] = useState(false);
     }
 
     setTrackSetFallbackNotice("");
-  }, [user, trackSets, savedTrackSetId]);
+  }, [user, loading, trackSets, savedTrackSetId]);
 
 useEffect(() => {
   if (!user) {
@@ -4853,11 +4861,11 @@ setSnapIndicator(null);
             <h2>Available pieces</h2>
           </div>
 
-          {!user && !loading && <p className="designer-note">Log in to load your saved club track sets.</p>}
+          {!user && !loading && <p className="designer-note">Log in to load your track sets and the public ones.</p>}
           {loading && <p className="designer-note">Loading track sets...</p>}
 
           {user && !loading && trackSets.length === 0 && (
-            <p className="designer-note">You have no saved track sets yet. Create one first, then return here.</p>
+            <p className="designer-note">There are no track sets to use yet. Create one first, then return here.</p>
           )}
 
           {user && trackSets.length > 0 && (
@@ -4871,9 +4879,14 @@ setSnapIndicator(null);
                     setTrackSetFallbackNotice("");
                     setSelectedPieceId(null);
                   }}>
-                  {trackSets.map((set) => (
-                    <option key={set.id} value={set.id}>{set.name}</option>
-                  ))}
+                  {[false, true].map((shared) => {
+                    const some = trackSets.filter((set) => isShared(set, user.uid) === shared);
+                    return some.length > 0 && (
+                      <optgroup key={String(shared)} label={shared ? "Public track sets" : "Your track sets"}>
+                        {some.map((set) => <option key={set.id} value={set.id}>{setLabel(set, user.uid)}</option>)}
+                      </optgroup>
+                    );
+                  })}
                 </select>
               </label>
 
