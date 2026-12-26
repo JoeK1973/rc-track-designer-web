@@ -1202,6 +1202,24 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
 }
 
 /**
+ * What a new touring car starts with, against DEFAULT_SETUP (Joe's, 26 Dec
+ * 2026). The physics' numbers are measured from DEFAULT_SETUP, so that stays as
+ * it is. Keep the same as TOURING_BASELINE in the game's car_setup.gd.
+ */
+const TOURING_BASELINE = {
+  name: "Touring baseline",
+  rear: { downstop: 5.5, rollCentre: 2 },
+  frontAxle: "spool",
+  fdr: 4.8,
+  punch: 10,
+  brakeStrength: 60,
+  dragBrake: 0,
+};
+
+/** The setup a class starts with, and goes back to with the sheet's Baseline button. */
+export const baselineFor = (cls: SpeedClass): CarSetup => forClass(frontDrive(cls) || isPan(cls) ? null : TOURING_BASELINE, cls);
+
+/**
  * Whether a saved setup can be for that class. Those from before each class had
  * its own don't say, so they can be for any (with a spool, only the 4WD ones;
  * never the F1 car, whose settings are its own).
@@ -1228,9 +1246,9 @@ export function loadCurrentSetups(): CarSetups {
     try {
       const store = window.localStorage;
       const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (frontDrive(cls) || isPan(cls) ? null : store.getItem(CURRENT_KEY));
-      return forClass(raw ? JSON.parse(raw) : null, cls);
+      return raw ? forClass(JSON.parse(raw), cls) : baselineFor(cls);
     } catch {
-      return forClass(null, cls);
+      return baselineFor(cls);
     }
   };
   return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1") };
