@@ -33,6 +33,14 @@ export const LIVERY_CHOICES: Array<[string, string]> = [
 ];
 /** And the frontie's own. */
 export const FRONTIE_LIVERY_CHOICES: Array<[string, string]> = [["penlines", "Pen lines"]];
+/** And the F1 car's own. */
+export const F1_LIVERY_CHOICES: Array<[string, string]> = [
+  ["speckle", "Speckle"],
+  ["dart", "Dart"],
+  ["pinstripe", "Pinstripe"],
+  ["aurora", "Aurora"],
+  ["retro", "Retro"],
+];
 /** And the MTC's own. */
 export const MTC_LIVERY_CHOICES: Array<[string, string]> = [
   ["orange", "Orange"],

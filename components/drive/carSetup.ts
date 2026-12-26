@@ -49,9 +49,47 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
+/** ... or the flat F1 car, whose settings are the "pan" ones and PAN_SHARED? */
+export const isPan = (cls: SpeedClass) => cls === "f1";
+
+/**
+ * The F1 car's own settings. It isn't built like a touring car: flat chassis,
+ * front wheels that slide on their kingpins, and a solid back axle in a pod on
+ * one centre spring and two side springs (see derivePan).
+ */
+export type PanSettings = {
+  frontRide: number;
+  frontDroop: number;
+  kingpinSpring: number;
+  kingpinOil: number;
+  frontCamber: number;
+  frontToe: number;
+  kingpinCaster: number;
+  frontWidth: number;
+  rearRide: number;
+  rearDroop: number;
+  centreSpring: number;
+  centreOil: number;
+  sideSpring: number;
+  sidePreload: number;
+  sideOil: number;
+  podPivot: number;
+  podAngle: number;
+  rearWidth: number;
+  axleDiff: number;
+  wheelbase: number;
+  balance: number;
+  frontTyre: TyreCompound;
+  rearTyre: TyreCompound;
+  rearWing: "low" | "middle" | "high";
+  ratio: number;
+  timing: number;
+  rearBrake: number;
+  rearDrag: number;
+};
 
 export type CarSetup = {
   name: string;
@@ -80,6 +118,7 @@ export type CarSetup = {
   dragBrake: number;
   /** Steering dual rate, %. */
   steeringRate: number;
+  pan: PanSettings;
 };
 
 export const DEFAULT_SETUP: CarSetup = {
@@ -128,6 +167,36 @@ export const DEFAULT_SETUP: CarSetup = {
   brakeStrength: 85,
   dragBrake: 18,
   steeringRate: 100,
+  pan: {
+    frontRide: 4.5,
+    frontDroop: 1,
+    kingpinSpring: 1.2,
+    kingpinOil: 30000,
+    frontCamber: -2,
+    frontToe: -0.5,
+    kingpinCaster: 6,
+    frontWidth: 190,
+    rearRide: 5,
+    rearDroop: 1,
+    centreSpring: 1.7,
+    centreOil: 30000,
+    sideSpring: 0.8,
+    sidePreload: 0,
+    sideOil: 12000,
+    podPivot: 1,
+    podAngle: 0,
+    rearWidth: 190,
+    axleDiff: 1000,
+    wheelbase: 260,
+    balance: 43,
+    frontTyre: "medium",
+    rearTyre: "medium",
+    rearWing: "middle",
+    ratio: 2.7,
+    timing: 40,
+    rearBrake: 65,
+    rearDrag: 10,
+  },
 };
 
 export function cloneSetup(setup: CarSetup): CarSetup {
@@ -148,6 +217,8 @@ export type FieldDef = {
   axle: boolean;
   /** Only on the 4WD car: the front-wheel drive ones have no rear diff, and their rules don't allow a spool. */
   fourWheel?: boolean;
+  /** The F1 car's own (in PanSettings). */
+  pan?: boolean;
   /** Only in this class, and only with this motor. */
   onlyClass?: SpeedClass;
   onlyMotor?: Motor;
@@ -161,7 +232,16 @@ export type FieldDef = {
 
 /** Whether a class's sheet has this setting, as it's set now (keep the same as the game's setup_sheet.gd). */
 export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
-  !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
+  isPan(cls)
+    ? field.pan === true || PAN_SHARED.includes(field.key as never)
+    : !field.pan && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
+
+/** The settings the F1 car shares with the rest. */
+export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate"] as const;
+
+/** Where a setting is kept in a setup: null is the top. */
+export type Part = "front" | "rear" | "pan" | null;
+export const partsOf = (field: FieldDef): Part[] => (field.axle ? ["front", "rear"] : field.pan ? ["pan"] : [null]);
 
 export type SectionDef = { title: string; fields: FieldDef[] };
 
@@ -175,7 +255,305 @@ const ARB_OPTIONS: Option[] = [
   { value: 1.6, label: "1.6 mm" },
 ];
 
+const oils = (...list: number[]): Option[] => list.map((v) => ({ value: v, label: v.toLocaleString("en-GB") }));
+
+const TYRE_OPTIONS: Option[] = [
+  { value: "soft", label: "Soft" },
+  { value: "medium", label: "Medium" },
+  { value: "hard", label: "Hard" },
+];
+
 export const SETUP_SECTIONS: SectionDef[] = [
+  {
+    title: "Front end",
+    fields: [
+      {
+        key: "frontRide",
+        label: "Ride height",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 3.5,
+        max: 6.5,
+        step: 0.25,
+        help: {
+          up: "Higher front: slower reactions and less grip, but it clears bumps.",
+          down: "Lower front: more steering and quicker reactions.",
+          note: "Set with spacers under the front suspension. Run it as low as it goes without the chassis touching.",
+        },
+      },
+      {
+        key: "frontDroop",
+        label: "Droop",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 0.25,
+        max: 2.0,
+        step: 0.25,
+        help: {
+          up: "More front droop: keeps more steering on the power, a little lazier.",
+          down: "Less front droop: quicker reactions.",
+          note: "How far the front wheels hang down when the car's lifted.",
+        },
+      },
+      {
+        key: "kingpinSpring",
+        label: "Kingpin springs",
+        axle: false,
+        pan: true,
+        options: [
+          { value: 0.8, label: "Soft" },
+          { value: 1.2, label: "Medium" },
+          { value: 1.7, label: "Hard" },
+          { value: 2.3, label: "Very hard" },
+        ],
+        help: {
+          up: "Harder front springs: sharper when you first turn, then steadier in the middle of the corner. For high grip.",
+          down: "Softer front springs: rides bumps better and steers more in the middle of the corner.",
+          note: "Each front wheel slides up and down its kingpin on one of these.",
+        },
+      },
+      {
+        key: "kingpinOil",
+        label: "Kingpin oil",
+        unit: "cSt",
+        axle: false,
+        pan: true,
+        options: oils(5000, 10000, 20000, 30000, 50000, 100000),
+        help: {
+          up: "Thicker oil on the kingpins: calmer and easier to drive; too thick feels lazy.",
+          down: "Thinner oil: reacts sooner.",
+          note: "This is the front end's only damping.",
+        },
+      },
+      {
+        key: "frontCamber",
+        label: "Camber",
+        unit: "°",
+        axle: false,
+        pan: true,
+        min: -3,
+        max: 0,
+        step: 0.5,
+        help: {
+          up: "Less negative camber: less steering, and less likely to grip-roll.",
+          down: "More negative camber: more steering, harder to drive.",
+          note: "Fixed by the top plate on a real car, so it doesn't change as the wheel moves.",
+        },
+      },
+      {
+        key: "frontToe",
+        label: "Toe (+ in / − out)",
+        unit: "°",
+        axle: false,
+        pan: true,
+        min: -2,
+        max: 1,
+        step: 0.25,
+        help: {
+          up: "Toe-in: calmer on the straight.",
+          down: "Toe-out: more steering as you turn in, twitchier on the straight.",
+          note: "Straight ahead to 1° out is usual.",
+        },
+      },
+      {
+        key: "kingpinCaster",
+        label: "Caster",
+        unit: "°",
+        axle: false,
+        pan: true,
+        min: 2,
+        max: 10,
+        step: 1,
+        help: {
+          up: "More caster: smoother turn-in, more steering through the corner.",
+          down: "Less caster: sharper turn-in, less steering after it.",
+        },
+      },
+      {
+        key: "frontWidth",
+        label: "Track width",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 184,
+        max: 190,
+        step: 1,
+        help: {
+          up: "Wider front: easier to drive, less steering.",
+          down: "Narrower front: more steering and a faster reaction.",
+        },
+      },
+    ],
+  },
+  {
+    title: "Rear pod",
+    fields: [
+      {
+        key: "rearRide",
+        label: "Ride height",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 3.5,
+        max: 6.5,
+        step: 0.25,
+        help: {
+          up: "Higher rear: tips weight forwards for more steering, less settled on power.",
+          down: "Lower rear: steadier on power, less steering.",
+          note: "Set by turning the axle's bearing holders. About 0.5 mm higher than the front is usual.",
+        },
+      },
+      {
+        key: "rearDroop",
+        label: "Droop",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 0.25,
+        max: 2.5,
+        step: 0.25,
+        help: {
+          up: "More rear droop: easier to drive and steadier on the brakes, turns less.",
+          down: "Less rear droop: more aggressive, and lets go sooner under braking.",
+        },
+      },
+      {
+        key: "centreSpring",
+        label: "Centre spring",
+        axle: false,
+        pan: true,
+        options: [0.6, 0.8, 1, 1.3, 1.7, 2.3].map((v) => ({ value: v, label: `${v.toFixed(1)} N/mm` })),
+        help: {
+          up: "Harder centre spring: less steering as you turn in.",
+          down: "Softer centre spring: more aggressive turn-in, more rear grip and better over bumps.",
+          note: "The one spring that holds the back of the car up, over the motor pod.",
+        },
+      },
+      {
+        key: "centreOil",
+        label: "Centre damper oil",
+        unit: "cSt",
+        axle: false,
+        pan: true,
+        options: oils(10000, 15000, 20000, 30000, 50000, 100000),
+        help: {
+          up: "Thicker oil: weight moves off the back more slowly, so it's calmer when you lift off or brake.",
+          down: "Thinner oil: reacts sooner when you lift off or brake.",
+        },
+      },
+      {
+        key: "sideSpring",
+        label: "Side springs",
+        axle: false,
+        pan: true,
+        options: [0.5, 0.65, 0.8, 1, 1.3, 1.7, 2.3].map((v) => ({ value: v, label: `${v.toFixed(2)} N/mm` })),
+        help: {
+          up: "Harder side springs: more steering, more aggressive.",
+          down: "Softer side springs: more rear hold, easier to drive.",
+          note: "They hold the chassis level against the pod as it leans, as anti-roll bars do on a touring car.",
+        },
+      },
+      {
+        key: "sidePreload",
+        label: "Side spring preload",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: -0.5,
+        max: 1,
+        step: 0.25,
+        help: {
+          up: "Screwed down: more steering.",
+          down: "Backed off, so there's a gap: easier to drive.",
+          note: "0 is both springs just touching with the car at rest.",
+        },
+      },
+      {
+        key: "sideOil",
+        label: "Side damper oil",
+        unit: "cSt",
+        axle: false,
+        pan: true,
+        options: oils(5000, 8000, 12000, 20000, 30000, 50000),
+        help: {
+          up: "Thicker oil: leans more slowly, so it's easier as you turn in; a little less rear hold in the middle.",
+          down: "Thinner oil: leans at once, livelier as you turn in.",
+        },
+      },
+      {
+        key: "podPivot",
+        label: "Pivot height",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 0,
+        max: 3,
+        step: 0.5,
+        help: {
+          up: "Higher pivot (roll centre): more steering, the back comes round more.",
+          down: "Lower pivot: more roll and more rear grip.",
+          note: "Spacers under the ball the motor pod swings on.",
+        },
+      },
+      {
+        key: "podAngle",
+        label: "Pod angle (anti-squat)",
+        unit: "°",
+        axle: false,
+        pan: true,
+        min: 0,
+        max: 3,
+        step: 0.5,
+        help: {
+          up: "More angle: squats less, with more steering on the power.",
+          down: "Level pod: squats freely, better over bumps.",
+        },
+      },
+      {
+        key: "rearWidth",
+        label: "Track width",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        min: 184,
+        max: 190,
+        step: 1,
+        help: {
+          up: "Wider rear: more rear grip, easier to drive.",
+          down: "Narrower rear: more steering, harder to drive.",
+        },
+      },
+      {
+        key: "axleDiff",
+        label: "Diff oil",
+        unit: "cSt",
+        axle: false,
+        pan: true,
+        options: [...oils(500, 1000, 2000, 3000, 5000, 10000), { value: 1000000, label: "Locked axle" }],
+        help: {
+          up: "Thicker, or a locked axle: steadier off the power and on the brakes, less steering in slow corners.",
+          down: "Thinner: turns more freely.",
+        },
+      },
+      {
+        key: "rearWing",
+        label: "Rear wing",
+        axle: false,
+        pan: true,
+        options: [
+          { value: "low", label: "Low" },
+          { value: "middle", label: "Middle" },
+          { value: "high", label: "High" },
+        ],
+        help: {
+          up: "Higher wing: more hold at the back.",
+          down: "Lower wing: the car turns more freely.",
+        },
+      },
+    ],
+  },
   {
     title: "Ride height & droop",
     fields: [
@@ -456,6 +834,57 @@ export const SETUP_SECTIONS: SectionDef[] = [
     title: "Weight, tyres & track",
     fields: [
       {
+        key: "wheelbase",
+        label: "Wheelbase",
+        unit: "mm",
+        axle: false,
+        pan: true,
+        options: [
+          { value: 260, label: "Short (260)" },
+          { value: 267, label: "Long (267)" },
+        ],
+        help: {
+          up: "Longer: steadier at speed, less steering in hairpins.",
+          down: "Shorter: more steering, less steady at speed.",
+        },
+      },
+      {
+        key: "balance",
+        label: "Weight on the front",
+        unit: "%",
+        axle: false,
+        pan: true,
+        min: 40,
+        max: 47,
+        step: 0.5,
+        help: {
+          up: "Battery forwards: steadier turn-in, but the back is lighter and lets go sooner on the brakes.",
+          down: "Battery back: more grip for power and braking.",
+        },
+      },
+      {
+        key: "frontTyre",
+        label: "Front tyres",
+        axle: false,
+        pan: true,
+        options: TYRE_OPTIONS,
+        help: {
+          up: "Softer front tyres: more steering.",
+          down: "Harder front tyres: less steering.",
+        },
+      },
+      {
+        key: "rearTyre",
+        label: "Rear tyres",
+        axle: false,
+        pan: true,
+        options: TYRE_OPTIONS,
+        help: {
+          up: "Softer rear tyres: more hold, and harder to lock up.",
+          down: "Harder rear tyres: the back slides and locks up sooner.",
+        },
+      },
+      {
         key: "frontWeight",
         label: "Front weight",
         unit: "%",
@@ -499,6 +928,63 @@ export const SETUP_SECTIONS: SectionDef[] = [
   {
     title: "Electronics",
     fields: [
+      {
+        key: "ratio",
+        label: "Final drive ratio",
+        axle: false,
+        pan: true,
+        min: 2,
+        max: 4,
+        step: 0.05,
+        help: {
+          up: "Higher ratio: harder acceleration, lower top speed.",
+          down: "Lower ratio: higher top speed, softer acceleration.",
+          note: "The motor drives the axle directly, so the numbers are about half a touring car's.",
+        },
+      },
+      {
+        key: "timing",
+        label: "Motor timing",
+        unit: "°",
+        axle: false,
+        pan: true,
+        min: 0,
+        max: 60,
+        step: 1,
+        help: {
+          up: "More timing: more revs and top speed, less pull out of slow corners.",
+          down: "Less timing: more pull from low speed, lower top speed.",
+        },
+      },
+      {
+        key: "rearBrake",
+        label: "Brake strength",
+        unit: "%",
+        axle: false,
+        pan: true,
+        min: 20,
+        max: 100,
+        step: 5,
+        help: {
+          up: "Stronger: stops harder, but the back wheels lock sooner and the car can spin.",
+          down: "Weaker: safer; below about 55% full brake won't lock them in a straight line.",
+          note: "Only the back wheels brake. Squeeze the trigger, and ease off as you turn in.",
+        },
+      },
+      {
+        key: "rearDrag",
+        label: "Drag brake",
+        unit: "%",
+        axle: false,
+        pan: true,
+        min: 0,
+        max: 40,
+        step: 2,
+        help: {
+          up: "More drag brake: slows more when you lift off, and unsettles the back.",
+          down: "Less drag brake: coasts more freely, steadier.",
+        },
+      },
       {
         key: "motor",
         label: "Motor",
@@ -631,6 +1117,38 @@ export const HANDLING_HELP: Array<{ problem: string; fixes: string[] }> = [
   },
 ];
 
+/** The same for the F1 car. */
+export const PAN_HELP: typeof HANDLING_HELP = [
+  {
+    problem: "The back locks up or spins under braking",
+    fixes: ["Brake earlier and more gently, and ease off as you turn in", "Less brake strength", "Softer rear tyres", "More rear droop", "Thicker diff oil, or a locked axle", "Less weight on the front"],
+  },
+  {
+    problem: "Won't turn in",
+    fixes: ["Softer centre spring", "Harder kingpin springs", "Front toe-out", "Narrower front track", "Thinner kingpin oil", "Lower front ride height"],
+  },
+  {
+    problem: "Pushes wide in the middle of the corner",
+    fixes: ["Harder side springs", "Softer kingpin springs", "Side springs screwed down", "Softer front tyres", "Higher pivot", "More negative camber"],
+  },
+  {
+    problem: "Pushes wide on the power",
+    fixes: ["More pod angle (anti-squat)", "More front droop", "Lower rear wing", "Less ESC punch"],
+  },
+  {
+    problem: "The back steps out as you turn in",
+    fixes: ["Thicker side damper oil", "Thicker centre damper oil", "Less drag brake", "Softer side springs", "Harder centre spring", "More rear droop"],
+  },
+  {
+    problem: "The back slides in the middle or on the way out",
+    fixes: ["Softer side springs", "Lower pivot", "Wider rear track", "Higher rear wing", "Softer rear tyres", "Less ESC punch"],
+  },
+  {
+    problem: "Nervous on the straight",
+    fixes: ["Longer wheelbase", "Less front toe-out", "Thicker kingpin oil", "More caster"],
+  },
+];
+
 /* ------------------------------------------------------------------ */
 /* Storage                                                             */
 /* ------------------------------------------------------------------ */
@@ -644,7 +1162,7 @@ export function normaliseSetup(value: unknown): CarSetup {
   const base = cloneSetup(DEFAULT_SETUP);
   if (!value || typeof value !== "object") return base;
   const v = value as Partial<CarSetup>;
-  const merged = { ...base, ...v, front: { ...base.front, ...(v.front ?? {}) }, rear: { ...base.rear, ...(v.rear ?? {}) } };
+  const merged = { ...base, ...v, front: { ...base.front, ...(v.front ?? {}) }, rear: { ...base.rear, ...(v.rear ?? {}) }, pan: { ...base.pan, ...(v.pan ?? {}) } };
   merged.name = typeof merged.name === "string" && merged.name.trim() ? merged.name : base.name;
   return merged as CarSetup;
 }
@@ -661,15 +1179,18 @@ const MOTORS: Record<Motor, { revs: number; pull: number; fixed: boolean }> = {
 };
 
 /** Timing gives revs for pull, and past about 55° costs more than it gives. */
-function motorOf(setup: CarSetup) {
-  const motor = MOTORS[setup.motor] ?? MOTORS["21.5T"];
-  const more = motor.fixed ? 0 : (setup.motorTiming - DEFAULT_SETUP.motorTiming) / 10;
+function motorOf(name: Motor, timing: number) {
+  const motor = MOTORS[name] ?? MOTORS["21.5T"];
+  const more = motor.fixed ? 0 : (timing - DEFAULT_SETUP.motorTiming) / 10;
   return { revs: motor.revs * (1 + 0.08 * more), pull: motor.pull * (1 - 0.02 * more - 0.015 * Math.max(0, more) ** 2) };
 }
 
 /** A setup as that class can have it (keep the same as the game's car_setup.gd). */
 export function forClass(value: unknown, cls: SpeedClass): CarSetup {
-  const s: CarSetup = { ...normaliseSetup(value), car: cls };
+  const given = normaliseSetup(value);
+  const base = cloneSetup(DEFAULT_SETUP);
+  const { name, trackGrip, punch, steeringRate } = given; // (PAN_SHARED)
+  const s: CarSetup = isPan(cls) ? { ...base, name, trackGrip, punch, steeringRate, pan: given.pan, car: cls } : { ...given, pan: base.pan, car: cls };
   if (frontDrive(cls)) {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
@@ -682,10 +1203,11 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
 
 /**
  * Whether a saved setup can be for that class. Those from before each class had
- * its own don't say, so they can be for any (with a spool, not the front-wheel drive ones).
+ * its own don't say, so they can be for any (with a spool, only the 4WD ones;
+ * never the F1 car, whose settings are its own).
  */
 export const suits = (saved: CarSetup, cls: SpeedClass) =>
-  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !frontDrive(cls) || saved.frontAxle !== "spool";
+  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !isPan(cls) && (!frontDrive(cls) || saved.frontAxle !== "spool");
 
 /**
  * The name a class's setup is saved under: with the class added if that name is
@@ -705,13 +1227,13 @@ export function loadCurrentSetups(): CarSetups {
   const load = (cls: SpeedClass) => {
     try {
       const store = window.localStorage;
-      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (frontDrive(cls) ? null : store.getItem(CURRENT_KEY));
+      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (frontDrive(cls) || isPan(cls) ? null : store.getItem(CURRENT_KEY));
       return forClass(raw ? JSON.parse(raw) : null, cls);
     } catch {
       return forClass(null, cls);
     }
   };
-  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc") };
+  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
@@ -795,9 +1317,10 @@ export type DerivedSetup = {
   /** Extra rear grip change while braking (front diff effect). */
   rearBrakeGrip: number;
   yawDamping: number;
-  /** The same setup on the two front-wheel drive cars (missing on those themselves): see partOf. */
+  /** The same setup on the other cars (missing on those themselves): see partOf. */
   fwd?: DerivedSetup;
   mtc?: DerivedSetup;
+  f1?: DerivedSetup;
   /** Its wheels (m), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
   wheel: number;
   tyre: number;
@@ -819,6 +1342,19 @@ export type DerivedSetup = {
   droopR: number;
   rideF: number;
   rideR: number;
+  /** How much of the body's roll tips the tyres (degrees a degree). */
+  rollCamberF: number;
+  rollCamberR: number;
+  /**
+   * The F1 car's back axle: solid, in a pod that heaves on the centre spring
+   * (kWheelR, cWheelR and droopR, half of it a wheel) and rolls against two side
+   * springs, sideArm (m) out and sideGap (m) off touching (+ squeezed at rest).
+   */
+  pan: boolean;
+  kSide: number;
+  cSide: number;
+  sideArm: number;
+  sideGap: number;
 };
 
 const NOMINAL_LENGTH = 0.257;
@@ -844,14 +1380,17 @@ const damping = (axle: AxleSettings) =>
  * How the cars differ. length: wheelbase (m); nose: extra weight on the front
  * (%); narrower: than the setup sheet's touring car (mm); wheel and tyre: the
  * wheels' radius and width (m); long, wide and ahead: see DerivedSetup; grip,
- * bite and yaw: its tyres and how it settles, against the touring car's.
+ * bite and yaw: its tyres and how it settles, against the touring car's. For the
+ * computer drivers, brake: the hardest they plan to (m/s²); pedal: and press.
  * Keep the same as CARS in the game's car_setup.gd.
  */
-export const CARS: Record<CarId, { length: number; nose: number; narrower: number; wheel: number; tyre: number; long: number; wide: number; ahead: number; grip: number; bite: number; yaw: number }> = {
+export const CARS: Record<CarId, { length: number; nose: number; narrower: number; wheel: number; tyre: number; long: number; wide: number; ahead: number; grip: number; bite: number; yaw: number; brake?: number; pedal?: number }> = {
   tc: { length: NOMINAL_LENGTH, nose: 0, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
   // The front-wheel drive cars carry the motor and gearbox in the nose.
   fwd: { length: NOMINAL_LENGTH, nose: 11, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
   mtc: { length: 0.225, nose: 11, narrower: 25, wheel: 0.0273, tyre: 0.0242, long: 0.88, wide: 0.91, ahead: 0.0215, grip: 0.94, bite: 0.92, yaw: 0.75 },
+  // The F1 car: long and light, more weight over its fat driven rear tyres.
+  f1: { length: 0.26, nose: -7, narrower: -2, wheel: 0.0315, tyre: 0.036, long: 1.08, wide: 1, ahead: 0.018, grip: 0.96, bite: 0.95, yaw: 1.1, brake: 5.5, pedal: 0.5 },
 };
 
 /** The setup as one of the cars drives it. */
@@ -892,13 +1431,20 @@ function physical(setup: CarSetup, car: CarId) {
 }
 
 const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
+// The F1 car. The kingpin springs hold nearly all its roll, so its front tyres
+// lose most to leaning: they're the grippier for it. Its one brake is the
+// motor, on the back wheels: full strength is more than they can hold.
+const F1_GRIP = { front: 0.06, frontOn: -0.08, frontOff: -0.08, rear: 0.06, rearOn: 0.05, rearOff: 0.08 };
+const F1_MASS = 1.1; // kg (BODIES in carPhysics.ts)
+const F1_BRAKES = 20; // m/s², at 100%
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
-  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc") };
+  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup) };
 }
 
 function derive(setup: CarSetup, car: CarId): DerivedSetup {
-  const fwd = car !== "tc";
+  const fwd = car === "fwd" || car === "mtc";
+  const own = fwd ? FWD_GRIP : null;
   const size = CARS[car];
   const s = setup;
   const d = DEFAULT_SETUP;
@@ -1006,7 +1552,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
   // punch, an expert's 8.7 s on Frome Track 4 needs about that).
   const mu = 2.5 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip] * size.grip;
   const speedFactor = d.fdr / s.fdr;
-  const motor = car === "mtc" ? motorOf(s) : { revs: 1, pull: 1 };
+  const motor = car === "mtc" ? motorOf(s.motor, s.motorTiming) : { revs: 1, pull: 1 };
 
   return {
     ...phys,
@@ -1031,12 +1577,12 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     // A front-wheel drive car's front tyres pull as well as steer, so it
     // pushes wide on power by itself; off it, the nose bites and it tucks in,
     // the rear following.
-    gripF: fwd
-      ? { mid: clampGrip(FWD_GRIP.front + sum(fMid)), on: FWD_GRIP.frontOn + sum(fOn), off: FWD_GRIP.frontOff + sum(fOff) }
+    gripF: own
+      ? { mid: clampGrip(own.front + sum(fMid)), on: own.frontOn + sum(fOn), off: own.frontOff + sum(fOff) }
       : { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
-    gripR: fwd
-      ? { mid: clampGrip(FWD_GRIP.rear + sum(rMid)), on: FWD_GRIP.rearOn + sum(rOn), off: FWD_GRIP.rearOff + sum(rOff) }
+    gripR: own
+      ? { mid: clampGrip(own.rear + sum(rMid)), on: own.rearOn + sum(rOn), off: own.rearOff + sum(rOff) }
       : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
@@ -1051,6 +1597,151 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     droopR: droopOf(s.rear) / 1000,
     rideF: s.front.rideHeight / 1000,
     rideR: s.rear.rideHeight / 1000,
+    rollCamberF: 0.7,
+    rollCamberR: 0.7,
+    pan: false,
+    kSide: 0,
+    cSide: 0,
+    sideArm: 0.05,
+    sideGap: 0,
+  };
+}
+
+/** Damper oil against the baseline's: 1 is twice as thick. */
+const thicker = (oil: number, base: number) => Math.log(Math.max(100, oil) / base) / Math.log(2);
+
+/**
+ * The F1 car: a flat chassis with no wishbones. Each front wheel slides up its
+ * kingpin on a small spring. The back axle is solid, in a pod with the motor: a
+ * centre spring and damper tube hold it as the car squats and dives, and two
+ * side springs and tubes as it rolls. So its rear tyres stay flat on the ground,
+ * with no camber or toe to set, and there are no anti-roll bars.
+ * Keep the same as _derive_pan in the game's car_setup.gd.
+ */
+function derivePan(setup: CarSetup): DerivedSetup {
+  const clampGrip = (v: number) => Math.min(1.25, Math.max(0.75, 1 + v));
+  const size = CARS.f1;
+  const d = DEFAULT_SETUP.pan;
+  const s = { ...d, ...(setup.pan ?? {}) };
+
+  // --- Physical core -------------------------------------------------------
+  const nominal = size.length;
+  const longer = s.wheelbase / 1000 - nominal; // (the front end moves)
+  const ride = (s.frontRide + s.rearRide) / 2;
+  const pan = true;
+  const a = nominal * (1 - s.balance / 100) + longer;
+  const b = nominal * s.balance / 100;
+  const L = a + b;
+  const h = 0.0165 + ride / 1000;
+  const tf = s.frontWidth / 1000 - size.tyre;
+  const tr = s.rearWidth / 1000 - size.tyre;
+  const hrf = 0.002; // (wheels that slide straight up and down: near the ground)
+  const hrr = 0.005 + s.podPivot / 1000 + (s.rearRide - 5) / 1000;
+  const shift = nominal * (50 - s.balance) / 100;
+  const wheel = size.wheel;
+  const tyre = size.tyre;
+  const long = size.long;
+  const wide = size.wide;
+  const ahead = size.ahead;
+  const rideF = s.frontRide / 1000;
+  const rideR = s.rearRide / 1000;
+  const kWheelF = 1000 * s.kingpinSpring;
+  const kWheelR = 360 * s.centreSpring; // (it's a little ahead of the axle; half each)
+  const cWheelF = 14 * Math.sqrt(s.kingpinOil / 30000);
+  const cWheelR = 13 * Math.sqrt(s.centreOil / 30000);
+  const kSide = 1000 * s.sideSpring;
+  const cSide = 0.05 * Math.sqrt(s.sideOil / 12000);
+  const sideGap = s.sidePreload / 1000;
+  // The springs only push: past where they go slack there's no more droop.
+  const weight = F1_MASS * 9.81 / L / 2;
+  const droopF = Math.min(Math.max(0.2, s.frontDroop) / 1000, 0.98 * weight * b / kWheelF);
+  const droopR = Math.min(Math.max(0.2, s.rearDroop) / 1000, 0.98 * weight * a / kWheelR);
+  const rollCamberF = 1;
+  const rollCamberR = 0;
+  const antiDiveFactor = 1 - 0.1 * s.podAngle;
+  const camberF = s.frontCamber;
+  const camberR = 0;
+  const caster = s.kingpinCaster;
+
+  // --- Handling modifiers (fractions, relative to the default setup) ------
+  let fMid = 0;
+  let fOn = 0;
+  let fOff = 0;
+  let rMid = 0;
+  let rOn = 0;
+  let rOff = 0;
+  let response = 0;
+  let yaw = 0;
+  const dRide = ride - (d.frontRide + d.rearRide) / 2;
+  response -= 0.04 * dRide;
+  fMid -= 0.02 * dRide;
+  rMid -= 0.02 * dRide;
+  const dRake = s.rearRide - s.frontRide - (d.rearRide - d.frontRide);
+  fMid += 0.02 * dRake;
+  rOn -= 0.02 * dRake;
+  const dDroopF = s.frontDroop - d.frontDroop;
+  fOn += 0.02 * dDroopF;
+  response -= 0.03 * dDroopF;
+  const dDroopR = s.rearDroop - d.rearDroop;
+  rMid += 0.01 * dDroopR;
+  rOff += 0.025 * dDroopR;
+  response += 0.12 * (s.kingpinSpring - d.kingpinSpring);
+  const dKingpin = thicker(s.kingpinOil, d.kingpinOil);
+  response -= 0.06 * dKingpin;
+  yaw += 0.08 * dKingpin;
+  const dCentre = s.centreSpring - d.centreSpring;
+  response -= 0.08 * dCentre;
+  rMid -= 0.015 * dCentre;
+  rOff += 0.015 * thicker(s.centreOil, d.centreOil);
+  const dSide = thicker(s.sideOil, d.sideOil);
+  rOff += 0.025 * dSide;
+  rMid -= 0.01 * dSide;
+  fMid -= 0.03 * (s.frontCamber - d.frontCamber);
+  const dCaster = s.kingpinCaster - d.kingpinCaster;
+  fMid += 0.006 * dCaster;
+  fOff -= 0.01 * dCaster;
+  yaw += 0.03 * dCaster;
+  const dToe = s.frontToe - d.frontToe;
+  fOff -= 0.03 * dToe;
+  response -= 0.06 * dToe;
+  yaw += 0.08 * dToe;
+  const dFront = s.frontWidth - d.frontWidth;
+  fMid -= 0.012 * dFront;
+  response -= 0.02 * dFront;
+  rMid += 0.01 * (s.rearWidth - d.rearWidth);
+  rMid -= 0.012 * (s.podPivot - d.podPivot);
+  fOn += 0.02 * s.podAngle;
+  rOn -= 0.01 * s.podAngle;
+  rMid += 0.012 * (s.rearWing === "low" ? -1 : s.rearWing === "high" ? 1 : 0);
+  response -= 0.03 * (s.wheelbase - d.wheelbase);
+  yaw += 0.04 * (s.wheelbase - d.wheelbase);
+  const locked = s.axleDiff >= 1000000;
+  const rearLock = locked ? 1 : diffLock(s.axleDiff);
+  const dLock = rearLock - diffLock(d.axleDiff);
+  rOff += 0.08 * dLock;
+  rOn += 0.04 * dLock;
+  fMid -= 0.05 * dLock;
+  yaw += 0.3 * dLock;
+
+  const mu = 2.5 * TRACK_GRIP[setup.trackGrip] * size.grip;
+  const gripF = { mid: clampGrip(F1_GRIP.front + fMid) * TYRE_GRIP[s.frontTyre], on: F1_GRIP.frontOn + fOn, off: F1_GRIP.frontOff + fOff };
+  const gripR = { mid: clampGrip(F1_GRIP.rear + rMid) * TYRE_GRIP[s.rearTyre], on: F1_GRIP.rearOn + rOn, off: F1_GRIP.rearOff + rOff };
+  const cornerF = 112 * Math.min(1.4, Math.max(0.65, 1 + response)) * size.bite;
+  const cornerR = 100 * size.bite;
+  const yawDamping = 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw;
+  const speedFactor = d.ratio / s.ratio;
+  const motor = motorOf("21.5T", s.timing);
+  const maxSpeedFactor = speedFactor * motor.revs;
+  const driveFactor = motor.pull / speedFactor;
+  const punchRate = 2 + setup.punch * 1.6;
+  const brakeDecel = F1_BRAKES * s.rearBrake / 100;
+  const dragDecel = 12 * s.rearDrag / 100;
+  const steerRate = setup.steeringRate / 100;
+  return {
+    pan, a, b, L, h, tf, tr, hrf, hrr, shift, wheel, tyre, long, wide, ahead, rideF, rideR, kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideGap, droopF, droopR, rollCamberF, rollCamberR, antiDiveFactor, camberF, camberR, caster, rearLock, mu, gripF, gripR, cornerF, cornerR, yawDamping, maxSpeedFactor, driveFactor, punchRate, brakeDecel, dragDecel, steerRate,
+    sideArm: 0.05,
+    // What it hasn't got.
+    kRollF: 0, kRollR: 0, cRollF: 0, cRollR: 0, kPitch: 0, cPitch: 0, pitchUpMax: 0, pitchDownMax: 0, frontLock: 0, rearBrakeGrip: 0, toeDrag: 0, kBarF: 0, kBarR: 0,
   };
 }
 

@@ -96,6 +96,8 @@ export class AiDriver {
   /** The fastest an ordinary corner gets (speed factor). */
   private readonly paceCap: number;
   private readonly wheelbase: number;
+  /** The hardest it presses the brake (less in a corner). */
+  private readonly pedal: number;
   private nextCorner = 0;
   private cornerPace = 1;
   private wander = 0; // m: the slow drift off the line
@@ -121,7 +123,8 @@ export class AiDriver {
     const levelGrip = at(level.grip);
     const grip = levelGrip * size.grip;
     this.wheelbase = size.length;
-    const brake = at(level.brake);
+    this.pedal = size.pedal ?? 1;
+    const brake = Math.min(at(level.brake), size.brake ?? Infinity);
     this.paceCap = Math.sqrt(LIMIT_G / levelGrip);
     this.lineNoise = at(level.lineNoise);
     this.paceNoise = at(level.paceNoise);
@@ -234,9 +237,15 @@ export class AiDriver {
       target = Math.min(target, au * 0.97);
     }
     const err = target - u;
+    let brake = err < -0.25 ? clamp(-err * 0.8, 0, 1) : 0;
+    if (this.pedal < 1) {
+      // Its brakes can lock: gently, and gentler still while turning.
+      const used = car.ay / (1.8 * G);
+      brake = Math.min(brake, this.pedal * Math.sqrt(Math.max(0.04, 1 - used * used)));
+    }
     this.input = {
       throttle: err > 0 ? clamp(err * 0.9 + 0.15, 0, 1) : 0,
-      brake: err < -0.25 ? clamp(-err * 0.8, 0, 1) : 0,
+      brake,
       steer: clamp(steer, -1, 1),
     };
   }
