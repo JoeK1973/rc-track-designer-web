@@ -7,7 +7,7 @@ import { deleteSetup, saveSetup, syncSetups } from "@/lib/setupSync";
 import styles from "./TrackDriveSim.module.css";
 import {
   CARS,
-  DEFAULT_SETUP,
+  baselineFor,
   HANDLING_HELP,
   PAN_HELP,
   SETUP_SECTIONS,
@@ -76,6 +76,7 @@ const fixesFor = (fixes: string[], cls: SpeedClass) =>
 export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
   const has = (field: FieldDef) => hasField(field, setup, speedClass);
+  const baseline = useMemo(() => baselineFor(speedClass), [speedClass]);
   const [everySaved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
   const saved = everySaved.filter((item) => suits(item, speedClass));
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -106,12 +107,12 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
     for (const section of SETUP_SECTIONS) {
       for (const field of section.fields.filter((f) => hasField(f, setup, speedClass))) {
         for (const axle of partsOf(field)) {
-          if (readValue(setup, field, axle) !== readValue(DEFAULT_SETUP, field, axle)) count += 1;
+          if (readValue(setup, field, axle) !== readValue(baseline, field, axle)) count += 1;
         }
       }
     }
     return count;
-  }, [setup, speedClass]);
+  }, [setup, speedClass, baseline]);
 
   const flash = (text: string) => {
     setMessage(text);
@@ -187,7 +188,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
 
   const renderInput = (field: FieldDef, axle: Part) => {
     const value = readValue(setup, field, axle);
-    const differs = value !== readValue(DEFAULT_SETUP, field, axle);
+    const differs = value !== readValue(baseline, field, axle);
     const label = `${field.label}${field.axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
     if (field.options) {
@@ -289,7 +290,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
             type="button"
             className={styles.button}
             onClick={() => {
-              onChange(cloneSetup(DEFAULT_SETUP));
+              onChange(cloneSetup(baseline));
               setLastChange(null);
               flash("Back to the baseline setup");
             }}
