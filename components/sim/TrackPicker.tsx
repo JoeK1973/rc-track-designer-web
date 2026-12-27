@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { User } from "firebase/auth";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firestore";
+import { normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins, type HallMargins } from "@/lib/hallMargins";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
@@ -35,6 +36,7 @@ export type SimTrack = {
   trackWidth: number;
   rostrum: RostrumSide;
   rostrumHeight: number;
+  hall: HallKind;
   hallMargins: HallMargins | null;
   hallBoards: HallBoards | null;
   pitTables: PitTable[];
@@ -136,6 +138,7 @@ export function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     trackWidth: Number(d.trackWidth) || 8,
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
     rostrumHeight: normaliseRostrumHeight(d.rostrumHeight),
+    hall: normaliseHall(d.hall),
     hallMargins: normaliseMargins(d.hallMargins),
     hallBoards: normaliseBoards(d.hallBoards),
     pitTables: normalisePitTables(d.pitTables),
@@ -151,7 +154,7 @@ export const SAMPLE = toTrack("sample", sample as unknown as Record<string, unkn
 
 /** A track as an online room carries it. */
 export function toRoomTrack(t: SimTrack): RoomTrack {
-  const { name, trackLength, trackWidth, rostrum, rostrumHeight, hallMargins, hallBoards, pitTables, viewPoints, startLine, gridPositions } = t;
+  const { name, trackLength, trackWidth, rostrum, rostrumHeight, hall, hallMargins, hallBoards, pitTables, viewPoints, startLine, gridPositions } = t;
   const arrow = t.directionArrow;
   return {
     name,
@@ -159,6 +162,7 @@ export function toRoomTrack(t: SimTrack): RoomTrack {
     trackWidth,
     rostrum,
     rostrumHeight,
+    ...(hall ? { hall } : {}),
     hallMargins,
     hallBoards,
     pitTables,

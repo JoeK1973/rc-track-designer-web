@@ -15,6 +15,7 @@ import {
   type RostrumSide,
 } from "./trackGeometry";
 import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
+import { barnFloor, fodPier, tapedCarpet } from "./fodHall";
 import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
   effectiveMargins,
@@ -29,6 +30,7 @@ import {
   type HallMargins,
   type HallSide,
 } from "@/lib/hallMargins";
+import type { HallKind } from "@/lib/hallKind";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
@@ -620,8 +622,10 @@ export function buildEnvironment(
   ownMargins: HallMargins | null = null,
   pitTables: PitTable[] = [],
   /** Height of the rostrum deck above the floor (metres). */
-  rostrumHeight = ROSTRUM_STANDARD
+  rostrumHeight = ROSTRUM_STANDARD,
+  hallKind: HallKind = ""
 ) {
+  const fod = hallKind === "fod";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -655,7 +659,7 @@ export function buildEnvironment(
   bounds.maxX += shortX * (1 - toMinX);
   bounds.minZ -= shortZ * toMinZ;
   bounds.maxZ += shortZ * (1 - toMinZ);
-  bounds.height = ridgeHeight(alongX ? bounds.maxZ - bounds.minZ : bounds.maxX - bounds.minX);
+  bounds.height = ridgeHeight(alongX ? bounds.maxZ - bounds.minZ : bounds.maxX - bounds.minX, hallKind);
   const hallW = bounds.maxX - bounds.minX;
   const hallD = bounds.maxZ - bounds.minZ;
   const cx = (bounds.minX + bounds.maxX) / 2;
@@ -691,12 +695,12 @@ export function buildEnvironment(
         reject
       )
     );
-  const floorPhotos = Promise.all([
+  const floorPhotos = fod ? Promise.reject<THREE.Texture[]>(new Error("no wood here")) : Promise.all([
     photo("wood_floor_diff_2k.jpg", true),
     photo("wood_floor_nor_gl_2k.jpg", false),
     photo("wood_floor_arm_2k.jpg", false),
   ]);
-  pictures.push(floorPhotos);
+  if (!fod) pictures.push(floorPhotos);
   void floorPhotos
     .then(([diffuse, normal, arm]) => {
       floorMaterial.map = diffuse;
@@ -759,14 +763,27 @@ export function buildEnvironment(
       for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
-  courtRect(0.9, lineMaterials[0], -0.002);
-  courtRect(1.6, lineMaterials[1], -0.0021);
-  courtRect(2.2, lineMaterials[2], -0.0022);
+  if (!fod) {
+    courtRect(0.9, lineMaterials[0], -0.002);
+    courtRect(1.6, lineMaterials[1], -0.0021);
+    courtRect(2.2, lineMaterials[2], -0.0022);
+  }
 
   // The club's hall round it: walls, roof and everything on them. Too close
   // behind the drivers, the hoop is folded up out of their way.
   const behind = wallAt(rostrumSide) - 0.665 - Math.min(1.3, margins[rostrumSide].gap - 0.685);
+  /** Which side of the track each wall is on. */
+  const wallSides = {
+    a: OPPOSITE[rostrumSide],
+    b: RIGHT_OF[rostrumSide],
+    c: rostrumSide,
+    d: OPPOSITE[RIGHT_OF[rostrumSide]],
+  };
+  const gapAt = (wall: keyof typeof wallSides) => margins[wallSides[wall]].gap;
   const club = buildClubHall(hall, keep, {
+    kind: hallKind,
+    gaps: { a: gapAt("a"), b: gapAt("b"), c: gapAt("c"), d: gapAt("d") },
+    picture,
     bounds,
     facing: placement.facing,
     hoopFolded: behind < 1.3,
@@ -776,14 +793,7 @@ export function buildEnvironment(
     random: seededRandom(12),
     anisotropy: renderer.capabilities.getMaxAnisotropy(),
   });
-  /** Which side of the track each wall is on. */
-  const wallSides = {
-    a: OPPOSITE[rostrumSide],
-    b: RIGHT_OF[rostrumSide],
-    c: rostrumSide,
-    d: OPPOSITE[RIGHT_OF[rostrumSide]],
-  };
-  const gapAt = (wall: keyof typeof wallSides) => margins[wallSides[wall]].gap;
+  if (fod) floor.material = keep(barnFloor(club.noise, club.bare));
   /** Puts something where this is in a wall's own frame. */
   const stand = (object: THREE.Object3D, wall: keyof typeof wallSides, place: THREE.Matrix4) =>
     club.walls[wall].clone().multiply(place).decompose(object.position, object.quaternion, object.scale);
@@ -808,6 +818,9 @@ export function buildEnvironment(
     const u = new THREE.Vector3(level ? mats.at : 0, 0, level ? 0 : mats.at).applyMatrix4(club.walls[matsWall].clone().invert()).x;
     const half = (mats.count * MAT_LONG + (mats.count - 1) * MAT_SPARE) / 2;
     matsZone.push([u - half - 0.1, u + half + 0.1]);
+    // (against the Forest of Dean's piers, if one's behind them)
+    const onPier = fod && club.keepClear[matsWall].some(([from, to]) => from < u + half && to > u - half);
+    const standOff = onPier ? fodPier(gapAt(matsWall)) : WALL_DEPTH;
     const vinyl = keep(new THREE.MeshStandardMaterial({ color: 0x1b4a9c, roughness: 0.36 }));
     const trim = keep(new THREE.MeshStandardMaterial({ color: 0x102a5c, roughness: 0.5 }));
     const shape = keep(makeCrashMat());
@@ -823,7 +836,7 @@ export function buildEnvironment(
           .setPosition(
             u - half + MAT_LONG / 2 + i * (MAT_LONG + MAT_SPARE),
             h * Math.cos(MAT_LEAN) + t * Math.sin(MAT_LEAN) - 0.008,
-            WALL_DEPTH + h * Math.sin(MAT_LEAN) + t * Math.cos(MAT_LEAN)
+            standOff + h * Math.sin(MAT_LEAN) + t * Math.cos(MAT_LEAN)
           )
       );
       hall.add(group);
@@ -848,7 +861,7 @@ export function buildEnvironment(
   for (const wall of ["a", "b", "c", "d"] as const) {
     const side = wallSides[wall];
     const level = side === "top" || side === "bottom";
-    const zones = [...club.keepClear[wall], ...(wall === "d" ? club.whiteboards : [])];
+    const zones = [...club.keepClear[wall], ...club.noBoards[wall], ...(wall === "d" ? club.whiteboards : [])];
     wallClear[side] = zones.map((zone) => {
       const ends = zone.map((u) => new THREE.Vector3(u, 0, 0).applyMatrix4(club.walls[wall])).map((p) => (level ? p.x : p.z));
       return [Math.min(...ends), Math.max(...ends)];
@@ -937,6 +950,7 @@ export function buildEnvironment(
       roughness: 0.9,
     })
   );
+  if (fod) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide]);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -953,7 +967,8 @@ export function buildEnvironment(
       carpetMaterial.map = colour;
       carpetMaterial.normalMap = normal;
       carpetMaterial.normalScale.set(0.8, 0.8);
-      carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
+      if (fod) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
+      else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;
       carpetMaterial.needsUpdate = true;
     })
@@ -1097,7 +1112,10 @@ export function buildEnvironment(
     const endZ = pipe.b.y - uz * endTrim;
     const length = Math.hypot(endX - startX, endZ - startZ);
 
-    const beam = new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
+    // (the Forest of Dean's are white plastic pipe, like the edge's)
+    const beam = fod
+      ? new THREE.Mesh(keep(beamGeometry(length, BEAM_W, BEAM_H, BEAM_CORNER, PIPE_LENGTH, beamIndex * 0.37)), plastic)
+      : new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
     beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
     beam.rotation.y = -angle;
     // Alternate beams are a fraction of a millimetre bigger, so any faces
@@ -1311,7 +1329,7 @@ export function buildEnvironment(
   const bannerWide = Math.min(span * 0.6, 3.2);
   const bannerHigh = (bannerWide * 400) / 2048;
   const bannerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4d21c, roughness: 0.6 }));
-  picture("/textures/banner/frome_banner.png", true)
+  if (!fod) picture("/textures/banner/frome_banner.png", true)
     .then((texture) => {
       bannerMaterial.map = texture;
       bannerMaterial.color.set(0xf5f5f5);
@@ -1351,7 +1369,63 @@ export function buildEnvironment(
     }
   };
   buildSteps(deckMaterial, aluminium);
-  hall.add(rostrum);
+  if (fod) hall.add(foldingStage());
+  else hall.add(rostrum);
+
+  /** The Forest of Dean club stands on a black folding stage, against the hall's own. */
+  function foldingStage() {
+    const group = new THREE.Group();
+    group.position.copy(rostrum.position);
+    group.rotation.copy(rostrum.rotation);
+    group.updateMatrix();
+    const front = 0.65;
+    // As deep as there's room for behind it, but never through anyone's table.
+    const toStage = group.matrix.clone().invert();
+    const open = !margins[rostrumSide].pitTables && !ownTables.some((t) => {
+      const p = new THREE.Vector3(t.x, 0, t.y).applyMatrix4(toStage);
+      return p.x < front && Math.abs(p.z) < span / 2 + 1.2;
+    });
+    const wallBehind = Math.abs(new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls.c.clone().invert()).z);
+    const back = open ? -Math.min(1.55, Math.max(0.65, wallBehind - 0.35)) : -0.65;
+    const deep = front - back;
+    const mid = (front + back) / 2;
+    const top = keep(new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.8 }));
+    const black = keep(new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.45, metalness: 0.3 }));
+    const edge = keep(new THREE.MeshStandardMaterial({ color: 0x9a9ea2, roughness: 0.4, metalness: 0.6 }));
+    const yellow = keep(new THREE.MeshStandardMaterial({ color: 0xe8b412, roughness: 0.6 }));
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const units = Math.max(1, Math.round(span / 1.85));
+    const wide = span / units;
+    const under = rostrumHeight - 0.05;
+    for (let i = 0; i < units; i += 1) {
+      const z = -span / 2 + (i + 0.5) * wide;
+      box(keep, group, top, [deep, 0.05, wide - 0.012], [mid, rostrumHeight - 0.025, z], { cast: true, receive: true });
+      for (const x of [front - 0.005, back + 0.005]) box(keep, group, edge, [0.02, 0.05, wide - 0.012], [x, rostrumHeight - 0.03, z]);
+      // Folding legs: two frames a unit, crossed underneath, on castors.
+      for (const s of [-1, 1]) {
+        const at = z + s * (wide / 2 - 0.12);
+        tube(keep, group, black, 0.014, v(back + 0.12, 0.12, at), v(front - 0.12, 0.12, at));
+        for (const x of [front - 0.12, back + 0.12]) {
+          tube(keep, group, black, 0.02, v(x, 0, at), v(x, under, at), true);
+          tube(keep, group, black, 0.012, v(x, 0.12, at), v(x, under, z));
+          box(keep, group, black, [0.11, 0.1, 0.045], [x, 0.05, z + s * 0.2]);
+        }
+      }
+      for (const x of [front - 0.12, back + 0.12]) box(keep, group, black, [0.04, 0.05, 0.6], [x, 0.13, z]);
+    }
+    // The steps, on the drivers' right, with yellow edges and a rail.
+    const at = (x: number, y: number, out: number) => v(x - 0.1, y, span / 2 + out);
+    for (const t of treads) {
+      box(keep, group, top, [0.8, 0.03, t.deep + 0.03], at(0, t.top - 0.015, t.out).toArray(), { cast: true, receive: true });
+      box(keep, group, yellow, [0.805, 0.034, 0.05], at(0, t.top - 0.015, t.out + t.deep / 2 - 0.005).toArray());
+    }
+    for (const x of [-0.42, 0.42]) tube(keep, group, black, 0.02, at(x, 0.02, foot), at(x, rostrumHeight, 0));
+    tube(keep, group, black, 0.02, at(-0.42, 0, foot), at(-0.42, 0.95, foot));
+    tube(keep, group, black, 0.02, at(-0.42, 0.95, foot), at(-0.42, rostrumHeight + 1, 0));
+    tube(keep, group, black, 0.016, at(-0.42, 0.5, foot), at(-0.42, rostrumHeight + 0.5, 0));
+    tube(keep, group, black, 0.02, at(-0.42, rostrumHeight, 0), at(-0.42, rostrumHeight + 1, 0));
+    return group;
+  }
 
   // Detailed pit set-ups and rostrum staging modelled in Blender
   // (tools/blender/build_props.py) replace the simple versions once loaded.
@@ -1389,7 +1463,7 @@ export function buildEnvironment(
             pits.add(pit);
           });
         }
-        if (bay && steps) {
+        if (bay && steps && !fod) {
           rostrumFrame.clear();
           const standard = rostrumHeight === ROSTRUM_STANDARD;
           const named: Record<string, THREE.Material> = {};

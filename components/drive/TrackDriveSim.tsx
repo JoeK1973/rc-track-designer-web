@@ -57,6 +57,7 @@ import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
+import { normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
 import { normalisePitTables } from "@/lib/pitTables";
@@ -123,6 +124,8 @@ export type TrackDriveSimProps = {
   rostrum: RostrumSide;
   /** How high its deck is (m). */
   rostrumHeight?: number;
+  /** Which hall it's in (hallKind.ts). */
+  hall?: HallKind;
   /** The gaps between the track and the walls (null: the standard hall). */
   hallMargins?: HallMargins | null;
   /** Where the race information board and the TV hang (null: where they usually go). */
@@ -547,6 +550,7 @@ export default function TrackDriveSim(props: TrackDriveSimProps) {
       trackWidth={track.trackWidth}
       rostrum={track.rostrum as RostrumSide}
       rostrumHeight={normaliseRostrumHeight(track.rostrumHeight)}
+      hall={normaliseHall(track.hall)}
       hallMargins={normaliseMargins(track.hallMargins)}
       hallBoards={normaliseBoards(track.hallBoards)}
       pitTables={normalisePitTables(track.pitTables)}
@@ -577,6 +581,7 @@ function SimOnTrack({
   trackWidth,
   rostrum,
   rostrumHeight = ROSTRUM_STANDARD,
+  hall = "",
   hallMargins = null,
   hallBoards = null,
   pitTables = [],
@@ -821,6 +826,7 @@ function SimOnTrack({
     trackWidth,
     rostrum,
     rostrumHeight,
+    ...(hall ? { hall } : {}),
     hallMargins,
     hallBoards,
     pitTables,
@@ -1053,7 +1059,8 @@ function SimOnTrack({
       rostrum,
       hallMargins,
       pitTables,
-      rostrumHeight
+      rostrumHeight,
+      hall
     );
 
     // The race information board and the TV, on the walls the track wants

@@ -17,12 +17,14 @@
 // dozen draw calls.
 
 import * as THREE from "three";
+import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
+import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
 
 type Keep = <T extends { dispose: () => void }>(item: T) => T;
-type Pair = [number, number];
-type Triple = [number, number, number];
-type Frame = THREE.Matrix4;
+export type Pair = [number, number];
+export type Triple = [number, number, number];
+export type Frame = THREE.Matrix4;
 
 /**
  * Too short or narrow for the real hall's features below this (metres): tiny
@@ -63,8 +65,8 @@ const RED = 0xb82226;
 const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
-export const ridgeHeight = (hallWidth: number) =>
-  EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+export const ridgeHeight = (hallWidth: number, kind: HallKind = "") =>
+  kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -355,7 +357,7 @@ function patched(name: string, settings: THREE.MeshStandardMaterialParameters, n
 /* The hall                                                            */
 /* ------------------------------------------------------------------ */
 
-type MaterialName = "wall" | "roof" | "glow" | "oak" | "matte" | "satin" | "metal" | "clear" | "mesh" | "letters";
+export type MaterialName = "wall" | "roof" | "glow" | "oak" | "matte" | "satin" | "metal" | "clear" | "mesh" | "letters" | "sign" | "view";
 type Batch = {
   material: MaterialName;
   roof: boolean;
@@ -366,7 +368,7 @@ type Batch = {
   info: number[];
   indices: number[];
 };
-type WallName = "a" | "b" | "c" | "d";
+export type WallName = "a" | "b" | "c" | "d";
 
 export type ClubHallOptions = {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -380,10 +382,36 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
+  /** Which hall: the Forest of Dean one's walls and roof are in fodHall.ts. */
+  kind?: HallKind;
+  /** The gap between the track and each wall (m). */
+  gaps: Record<WallName, number>;
+  /** Loads one of the site's pictures. */
+  picture: (path: string, colour: boolean) => Promise<THREE.Texture>;
+};
+
+/** What fodHall.ts builds with. */
+export type ClubHallTools = {
+  walls: Record<WallName, Frame>;
+  length: number;
+  width: number;
+  ridge: number;
+  bays: number[];
+  keepClear: Record<WallName, Pair[]>;
+  noBoards: Record<WallName, Pair[]>;
+  batch: (material: MaterialName, roof: boolean) => Batch;
+  add: (material: MaterialName, frame: Frame, shape: THREE.BufferGeometry, colour: number, roof: boolean) => void;
+  box: (material: MaterialName, frame: Frame, colour: number, pos: Triple, dims: Triple, roof?: boolean, brightness?: number) => void;
+  bar: (material: MaterialName, frame: Frame, colour: number, from: Triple, to: Triple, dims: Pair, roof?: boolean, brightness?: number) => void;
+  disc: (frame: Frame, colour: number, pos: Triple, radius: number, deep: number, material?: MaterialName) => void;
+  runningMan: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
+  arrow: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
+  shapes: { disc: THREE.BufferGeometry };
 };
 
 export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubHallOptions) {
-  const { bounds, facing, hoopFolded, track, trackLength, trackWidth, random, anisotropy } = options;
+  const { bounds, facing, hoopFolded, track, trackLength, trackWidth, random, anisotropy, kind = "", gaps, picture } = options;
+  const fod = kind === "fod";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -394,7 +422,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   /** Length of the hall from the rostrum wall to the far gable, and its width. */
   const length = Math.abs(f.dot(size));
   const width = Math.abs(r.dot(size));
-  const ridge = ridgeHeight(width);
+  const ridge = ridgeHeight(width, kind);
   const up = new THREE.Vector3(0, 1, 0);
   const wallFrame = (along: THREE.Vector3, into: THREE.Vector3, ahead: number, right: number): Frame =>
     new THREE.Matrix4()
@@ -410,6 +438,8 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   };
   /** Stretches of each wall, along it, where nothing can stand: its doors. */
   const keepClear: Record<WallName, Pair[]> = { a: [], b: [], c: [], d: [] };
+  /** Stretches the boards keep off too, though tables needn't: windows and so on. */
+  const noBoards: Record<WallName, Pair[]> = { a: [], b: [], c: [], d: [] };
   /** Where wall d's whiteboard is (empty: there isn't one). */
   const whiteboards: Pair[] = [];
 
@@ -422,8 +452,8 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = [0];
-  for (let i = 0; i < count; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
+  const bays = fod ? fodBays(length) : [0];
+  for (let i = 0; i < count && !fod; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
 
@@ -1219,12 +1249,19 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     cagedFitting(side, length - 0.75, 3.75);
   };
 
-  buildWalls();
-  buildRoof();
-  buildWallA();
-  buildWallB();
-  buildWallC();
-  buildWallD();
+  /** Bare concrete showing on the floor, as [x, z, x, z]. */
+  let bare: Array<[number, number, number, number]> = [];
+  if (fod) {
+    const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, shapes: { disc: discShape } };
+    bare = buildFodHall(tools, gaps);
+  } else {
+    buildWalls();
+    buildRoof();
+    buildWallA();
+    buildWallB();
+    buildWallC();
+    buildWallD();
+  }
 
   // One mesh per material -----------------------------------------------------
 
@@ -1232,10 +1269,10 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const along = "varying vec2 vAlong;\n";
   const materials: Record<MaterialName, () => THREE.Material> = {
     wall: () =>
-      patched("wall", { roughness: 0.92 }, noise, {
+      patched(fod ? "painted" : "wall", { roughness: fod ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: WALL_FRAGMENT_HEAD,
+        fragmentHead: fod ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
       }),
@@ -1262,6 +1299,17 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, transparent: true, opacity: 0.1, depthWrite: false }),
     mesh: () =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, map: keep(makeMeshTexture(anisotropy)) }),
+    view: () => viewMaterial(noise),
+    sign: () => {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
+      picture("/textures/banner/forest_oak_barn.png", true)
+        .then((map) => {
+          material.map = map;
+          material.needsUpdate = true;
+        })
+        .catch(() => undefined);
+      return material;
+    },
     letters: () =>
       new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -1297,5 +1345,5 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   }
   for (const shape of [boxShape, discShape, ballShape]) shape.dispose();
 
-  return { length, width, bays, walls, keepClear, whiteboards, roof, backdrop };
+  return { length, width, bays, walls, keepClear, noBoards, whiteboards, roof, backdrop, bare, noise };
 }
