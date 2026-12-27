@@ -51,6 +51,7 @@ export default function SimHome() {
         trackWidth={drive.track.trackWidth}
         rostrum={drive.track.rostrum}
         rostrumHeight={drive.track.rostrumHeight}
+        hall={drive.track.hall}
         hallMargins={drive.track.hallMargins}
         hallBoards={drive.track.hallBoards}
         pitTables={drive.track.pitTables}

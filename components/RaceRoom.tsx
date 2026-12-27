@@ -11,6 +11,7 @@ import { auth } from "@/lib/firebase";
 import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
 import { GAME_URL, needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
+import { normaliseHall } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
@@ -54,6 +55,7 @@ export default function RaceRoom({ room }: { room: string }) {
         trackWidth={info.track.trackWidth}
         rostrum={info.track.rostrum as RostrumSide}
         rostrumHeight={normaliseRostrumHeight(info.track.rostrumHeight)}
+        hall={normaliseHall(info.track.hall)}
         hallMargins={normaliseMargins(info.track.hallMargins)}
         hallBoards={normaliseBoards(info.track.hallBoards)}
         pitTables={normalisePitTables(info.track.pitTables)}

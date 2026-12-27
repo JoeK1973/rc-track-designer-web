@@ -29,7 +29,8 @@ import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
-import { noMargins, normaliseMargins, type HallMargins } from "@/lib/hallMargins";
+import { FOD_ROSTRUM, fodMargins, HALL_KINDS, HALL_LABELS, normaliseHall, type HallKind } from "@/lib/hallKind";
+import { noMargins, normaliseMargins, standardMargins, type HallMargins } from "@/lib/hallMargins";
 import { matsSide } from "@/lib/crashMats";
 import HallMarginsFields from "@/components/HallMarginsFields";
 import { normaliseBoards, type HallBoards } from "@/lib/hallBoards";
@@ -824,8 +825,11 @@ export default function TrackDesigner() {
   const [trackLength, setTrackLength] = useState(12);
   const [trackWidth, setTrackWidth] = useState(8);
   const [rostrum, setRostrum] = useState<RostrumPosition>("bottom");
-  // null: a saved track that has never had any margins set.
   const [rostrumHeight, setRostrumHeight] = useState(ROSTRUM_STANDARD);
+  const [hall, setHall] = useState<HallKind>("");
+  /** Its gaps and rostrum height before it was put in the Forest of Dean hall. */
+  const [clubGaps, setClubGaps] = useState<{ margins: HallMargins | null; height: number } | null>(null);
+  // null: a saved track that has never had any margins set.
   const [hallMargins, setHallMargins] = useState<HallMargins | null>(noMargins);
   const [hallBoards, setHallBoards] = useState<HallBoards | null>(null);
   const [pitTables, setPitTables] = useState<PitTable[]>([]);
@@ -1123,6 +1127,8 @@ useEffect(() => {
         setRostrum(data.rostrum);
       }
       setRostrumHeight(normaliseRostrumHeight(data.rostrumHeight));
+      setHall(normaliseHall(data.hall));
+      setClubGaps(null);
       setHallMargins(normaliseMargins(data.hallMargins));
       setHallBoards(normaliseBoards(data.hallBoards));
       setPitTables(normalisePitTables(data.pitTables));
@@ -1340,6 +1346,19 @@ useEffect(() => {
 
   const safeLength = Math.max(1, Math.min(50, Number(trackLength) || 1));
   const safeWidth = Math.max(1, Math.min(50, Number(trackWidth) || 1));
+
+  /** Puts the track in another hall, with the gaps round it that go with that one. */
+  function changeHall(kind: HallKind) {
+    if (kind === "fod") {
+      if (hall !== kind) setClubGaps({ margins: hallMargins, height: rostrumHeight });
+      setHallMargins(fodMargins(rostrum, safeLength, safeWidth));
+      setRostrumHeight(FOD_ROSTRUM);
+    } else if (hall !== kind) {
+      setHallMargins(clubGaps ? clubGaps.margins : standardMargins(rostrum));
+      setRostrumHeight(clubGaps ? clubGaps.height : ROSTRUM_STANDARD);
+    }
+    setHall(kind);
+  }
 
   const selectedSet = useMemo(
     () => trackSets.find((set) => set.id === selectedSetId),
@@ -4093,6 +4112,7 @@ async function copyPublicTrack() {
         trackWidth: safeWidth,
         rostrum,
         rostrumHeight,
+        ...(hall ? { hall } : {}),
         ...(hallMargins ? { hallMargins } : {}),
         ...(hallBoards ? { hallBoards } : {}),
         pitTables,
@@ -4213,6 +4233,7 @@ async function saveTrackDesign() {
       trackWidth: safeWidth,
       rostrum,
       rostrumHeight,
+      hall,
       ...(hallMargins ? { hallMargins } : {}),
       ...(hallBoards ? { hallBoards } : {}),
       pitTables,
@@ -4697,6 +4718,7 @@ setSnapIndicator(null);
     trackWidth={safeWidth}
     rostrum={rostrum}
     rostrumHeight={rostrumHeight}
+    hall={hall}
     hallMargins={hallMargins}
     hallBoards={hallBoards}
     pitTables={pitTables}
@@ -4768,6 +4790,17 @@ setSnapIndicator(null);
                 ))}
               </select>
             </label>
+            <label title="Which hall the track is in. The Forest of Dean one comes at its real size, with the track where the club puts it">
+              Hall
+              <select value={hall} disabled={readOnly} onChange={(e) => changeHall(normaliseHall(e.target.value))}>
+                {HALL_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>{HALL_LABELS[kind]}</option>
+                ))}
+              </select>
+            </label>
+            {hall === "fod" && !readOnly && (
+              <button type="button" onClick={() => changeHall("fod")}>Fit the hall round the track again</button>
+            )}
             <HallMarginsFields
               margins={hallMargins}
               rostrum={rostrum}

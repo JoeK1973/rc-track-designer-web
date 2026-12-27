@@ -40,6 +40,8 @@ export type RoomTrack = {
   rostrum: string;
   /** How high the rostrum is (m; not given: the standard one). */
   rostrumHeight?: number;
+  /** Which hall it's in (hallKind.ts; not given: the club hall). */
+  hall?: string;
   hallMargins?: HallMargins | null;
   hallBoards?: HallBoards | null;
   pitTables?: PitTable[];
