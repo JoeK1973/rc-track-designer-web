@@ -9,11 +9,11 @@ export const HALL_KINDS = ["", "fod"] as const;
 export type HallKind = (typeof HALL_KINDS)[number];
 export const HALL_LABELS: Record<HallKind, string> = { "": "Club hall", fod: "Forest of Dean" };
 
-/** The Forest of Dean hall between the gaps' ends (m): stage to far wall, and across. */
-const FOD_ROOM = { long: 28.7, across: 25.3 };
-/** How the club sets its track out there: this far from the stage's wall, and this far off the middle to the drivers' left. */
-const FOD_STAGE_GAP = 3.65;
-const FOD_LEFT = 1.4;
+/** The Forest of Dean hall between the gaps' ends (m): stage to far wall, and across. Measured from photos, with the club's 22 m track for the scale. */
+const FOD_ROOM = { long: 29.2, across: 25.6 };
+/** How the club sets its track out there: this far from the stage's wall, and this far off the middle to the drivers' right. */
+const FOD_STAGE_GAP = 3.4;
+const FOD_RIGHT = 0.35;
 export const FOD_ROSTRUM = 0.8;
 
 export const normaliseHall = (value: unknown): HallKind => (value === "fod" ? "fod" : "");
@@ -28,7 +28,7 @@ export function fodMargins(rostrum: HallSide, trackLength: number, trackWidth: n
   const across = FOD_ROOM.across - (level ? trackLength : trackWidth);
   const tidy = (gap: number) => Math.round(Math.min(MAX_GAP, Math.max(0, gap)) * 100) / 100;
   const stage = Math.max(ROSTRUM_ROOM, Math.min(FOD_STAGE_GAP, long * 0.6));
-  const off = Math.max(0, across / 2 - FOD_LEFT);
+  const off = Math.max(0, Math.min(across / 2 + FOD_RIGHT, across));
   const right = RIGHT_OF[rostrum];
   return {
     ...noMargins(),

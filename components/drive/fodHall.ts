@@ -5,15 +5,15 @@
 // same thing: keep them so). clubHall.ts has the frames of the four walls and
 // everything that turns shapes into meshes.
 //
-// The real one is 29 x 25.6 m; other sizes get more or fewer bays, and leave
+// The real one is 29.5 x 25.9 m; other sizes get more or fewer bays, and leave
 // out what no longer fits.
 
 import * as THREE from "three";
 import type { ClubHallTools, Frame, MaterialName, Pair, Triple, WallName } from "./clubHall";
 
-const LONG = 29;
+const LONG = 29.5;
 /** How far along the frames stand in the real one. */
-const REAL_BAYS = [0, 6.15, 12.4, 18.7, 24.6, 29];
+const REAL_BAYS = [0, 6.26, 12.61, 19.02, 25.02, 29.5];
 const WALL_TOP = 3.8;
 const FALL = 0.09; // the roof's slope
 const HEAD = 2.025; // tops of the doors
@@ -379,17 +379,31 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
     arrow(side, u + 0.05, y, 0.1, 0xf2ffff, "glow", 0.055, 1.04);
   };
 
-  /** A dark framed glass door with a fixed pane beside it. */
+  /**
+   * A dark framed glass door to the outside, only at this hall: seven tenths of it is the
+   * door, which opens outwards, and the narrow part nearest the stage is fixed.
+   */
   const glazedDoor = (name: WallName, u: number) => {
     const W = 1.57;
+    const DOOR = 0.7;
     if (!room(name, u, W + 0.1, true)) return;
     const side = walls[name];
-    const grey = 0x2c3336;
+    const frame = 0x383333;
     view(side, u - W / 2, 0, u + W / 2, HEAD, 0.77); // (0.55, once it's a linear colour)
-    frameRound(side, u, W, grey);
-    for (const x of [u - W / 2 + 0.09, u - 0.03, u + 0.06, u + W / 2 - 0.09]) box("satin", side, grey, [x, HEAD / 2, 0.022], [0.08, HEAD - 0.08, 0.04]);
-    for (const y of [0.1, 1, HEAD - 0.09]) box("satin", side, grey, [u, y, 0.021], [W - 0.1, y < 0.5 ? 0.2 : 0.08, 0.036]);
-    box("metal", side, STAINLESS, [u + 0.07, 1.1, 0.06], [0.025, 0.4, 0.03]);
+    frameRound(side, u, W, frame);
+    const from = u - W / 2 + 0.03;
+    const to = u + W / 2 - 0.03;
+    const split = u - W / 2 + W * DOOR;
+    // (the door sits a little further out than the fixed part)
+    for (const [a, b, z] of [[from, split - 0.004, 0.016], [split + 0.004, to, 0.026]]) {
+      for (const x of [a + 0.045, b - 0.045]) box("satin", side, frame, [x, HEAD / 2, z], [0.09, HEAD - 0.06, 0.04]);
+      for (const y of [0.075, 0.87, HEAD - 0.075]) box("satin", side, frame, [(a + b) / 2, y, z - 0.002], [b - a, 0.09, 0.036]);
+    }
+    box("matte", side, 0x0c0c0d, [split, HEAD / 2, 0.018], [0.01, HEAD - 0.06, 0.03]);
+    // Its handle, by the join, and hinges on the other side.
+    box("metal", side, STAINLESS, [split - 0.05, 1.02, 0.04], [0.035, 0.22, 0.012]);
+    box("metal", side, STAINLESS, [split - 0.1, 1.05, 0.07], [0.13, 0.022, 0.022]);
+    for (const y of [0.25, 1, HEAD - 0.25]) box("satin", side, shade(frame, -0.3), [from, y, 0.036], [0.025, 0.1, 0.02]);
     exitBox(side, u, 2.3);
   };
 
