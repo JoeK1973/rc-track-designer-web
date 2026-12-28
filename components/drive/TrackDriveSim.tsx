@@ -37,9 +37,11 @@ import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
   CAR,
   SPEED_CLASSES,
+  aheadOf,
   carOf,
   collideCars,
   createCarState,
+  feelOf,
   setOrientation,
   stepCar,
   updateTipped,
@@ -71,6 +73,7 @@ import { saveEvent } from "@/lib/online/raceEventStore";
 import { formatResult, limitsFor, raceTitle, type Limits } from "@/lib/online/raceEvent";
 import {
   LIVERY_KEY,
+  CAR_TYPES,
   SKILL_CHOICES,
   VR_AA_CHOICES,
   VR_SCALES,
@@ -1206,7 +1209,7 @@ function SimOnTrack({
         return;
       }
       const cls = SPEED_CLASSES[settingsRef.current.speedClass];
-      const own = partOf(derivedRef.current, carOf(settingsRef.current.speedClass));
+      const own = partOf(derivedRef.current, feelOf(settingsRef.current.speedClass));
       const top = cls.maxSpeed * own.maxSpeedFactor;
       const drive = cls.drive * own.driveFactor;
       const style = lineState.style;
@@ -2293,7 +2296,7 @@ function SimOnTrack({
       // Positive Ackermann: the inside wheel turns more than the outside one
       // (25° and 18° at full lock). frontPivots[0] is the right wheel, [1] the
       // left; turning right (steer > 0) makes the right wheel the inside one.
-      const lockRatio = Math.min(1, Math.abs(steer) / CAR.maxSteer);
+      const lockRatio = Math.min(1.5, Math.abs(steer) / CAR.maxSteer);
       const inner = Math.sign(steer) * lockRatio * CAR.maxSteerInner;
       const outer = Math.sign(steer) * lockRatio * CAR.maxSteerOuter;
       model.frontPivots[0].rotation.y = -(steer > 0 ? inner : outer);
@@ -2406,6 +2409,7 @@ function SimOnTrack({
       }
       model.root.position.set(pose.x, 0, pose.y);
       model.root.rotation.set(0, -pose.heading, 0);
+      model.root.translateX(aheadOf(settingsRef.current.speedClass, derivedRef.current));
       poseWheels(model, pose.steer, 0);
     };
     const opponentQuat = new THREE.Quaternion();
@@ -2422,6 +2426,7 @@ function SimOnTrack({
           model.root.position.set(from.x + (to.x - from.x) * alpha, from.y + (to.y - from.y) * alpha, from.z + (to.z - from.z) * alpha);
           model.root.quaternion.set(...from.quat).slerp(opponentQuat, alpha);
         }
+        model.root.translateX(aheadOf(settingsRef.current.speedClass, derivedRef.current));
         poseWheels(model, d.car.steer, d.car.wheelSpin);
         model.setTravel(d.car.travel);
       });
@@ -3365,11 +3370,12 @@ function SimOnTrack({
       if (!lastTrail || simTime - lastTrail.t >= 0.05) trail.push({ t: simTime, x: car.x, y: car.y });
       while (trail.length > 0 && simTime - trail[0].t > 2) trail.shift();
 
+      const ahead = aheadOf(speedClassNow, derivedRef.current);
       online?.update(
         wallNow,
         {
-          x: car.x,
-          y: car.y,
+          x: car.x + Math.cos(car.heading) * ahead,
+          y: car.y + Math.sin(car.heading) * ahead,
           heading: car.heading,
           vx: car.vx,
           vy: car.vy,
@@ -3409,6 +3415,7 @@ function SimOnTrack({
         );
         carModel.root.quaternion.copy(previousQuat.slerp(viewQuat, alpha));
       }
+      carModel.root.translateX(ahead); // (its weight may not be where its model has it)
       tmpWheelYaw.value = car.steer;
       poseWheels(carModel, car.steer, car.wheelSpin);
       drawOpponents(alpha);
@@ -3723,10 +3730,14 @@ function SimOnTrack({
             title={racingComputer ? "You can change the car class when the race is over" : meetingClass ? "The race meeting says which class you're driving" : undefined}
             aria-label="Car speed class"
           >
-            {(Object.keys(SPEED_CLASSES) as SpeedClass[]).map((key) => (
-              <option key={key} value={key}>
-                🏎 {SPEED_CLASSES[key].label}
-              </option>
+            {CAR_TYPES.map(({ name, classes }) => (
+              <optgroup key={name} label={name}>
+                {classes.map((key) => (
+                  <option key={key} value={key}>
+                    🏎 {SPEED_CLASSES[key].label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <select

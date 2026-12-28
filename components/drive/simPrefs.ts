@@ -1,6 +1,8 @@
 // Sim preferences kept in the browser, shared by the sim (TrackDriveSim.tsx)
 // and its menu (components/sim/SimHome.tsx) without loading the 3D code.
 
+import type { SpeedClass } from "./carPhysics";
+
 /** Is the page running in a headset's own browser? */
 export const inHeadsetBrowser = () => typeof navigator !== "undefined" && /OculusBrowser|Quest|Pico/i.test(navigator.userAgent);
 
@@ -13,6 +15,15 @@ export const EDGE_CHOICES: Array<[number, string]> = [
   [0, "Sharpest"],
 ];
 export const EDGE_USUAL = 1;
+
+/** The types of car, and each one's classes (keys and labels of carPhysics.ts's SPEED_CLASSES). Keep the same as TYPES in the game's single_player_page.gd. */
+export const CAR_TYPES: Array<{ name: string; classes: SpeedClass[] }> = [
+  { name: "Touring car", classes: ["beginner", "club", "pro", "modified"] },
+  { name: "Frontie", classes: ["frontie"] },
+  { name: "MTC", classes: ["mtc"] },
+  { name: "Formula", classes: ["f1", "classic"] },
+];
+export const typeOf = (cls: SpeedClass) => CAR_TYPES.find((t) => t.classes.includes(cls)) ?? CAR_TYPES[0];
 
 export const LIVERY_KEY = "rc-sim-livery";
 export const SIM_PREFS_KEY = "rc-sim-prefs";

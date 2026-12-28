@@ -28,6 +28,7 @@ export const MAX_HEAT = 8;
 export const CLASS_NAMES: Record<string, string> = {
   beginner: "Beginner",
   club: "Club",
+  pro: "Pro 17.5T",
   modified: "Modified",
   frontie: "Frontie",
   mtc: "MTC",
@@ -36,7 +37,7 @@ export const CLASS_NAMES: Record<string, string> = {
   tc5: "1:5 Touring",
 };
 /** The classes whose gearing (FDR) can be limited, and between what. */
-export const GEARED = ["beginner", "club", "modified", "frontie", "mtc"];
+export const GEARED = ["beginner", "club", "pro", "modified", "frontie", "mtc"];
 export const FDR_LEAST = 3.5;
 export const FDR_MOST = 9.0;
 /** The ones that can be held to one kind of tyre. */

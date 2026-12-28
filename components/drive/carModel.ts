@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR, type CarId } from "./carPhysics";
+import { CARS } from "./carSetup";
 import { addFarShapes, carFile, joinColoured } from "./headset";
 import { inHeadsetBrowser } from "./simPrefs";
 
@@ -112,6 +113,11 @@ const X0 = KEYS[0].x;
 const X1 = KEYS[KEYS.length - 1].x;
 const BODY_LENGTH = X1 - X0;
 const WHEEL_TRACK = 0.082;
+/**
+ * The formula cars' tyres as modelled (radius, m, front and rear). They're drawn at the real
+ * cars' sizes (CARS): 59 and 62 mm on the F1 car, 55 mm all round on the Formula Classic.
+ */
+const MODELLED: Partial<Record<CarId, [number, number]>> = { f1: [0.0305, 0.0323], classic: [0.0295, 0.031] };
 const ARCHES = [CAR.a, -CAR.b];
 
 function catmull(p0: number, p1: number, p2: number, p3: number, t: number) {
@@ -840,6 +846,11 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     });
     otherWheels = [];
   };
+  /** How big its front or back wheels are drawn, against the model's. */
+  const smaller = (front: boolean) => {
+    const made = MODELLED[car];
+    return made ? (front ? CARS[car].wheel / made[0] : (CARS[car].wheelBack ?? CARS[car].wheel) / made[1]) : 1;
+  };
   /** Shows whichever body is wanted now (again after each body loads). */
   const showBody = () => {
     restoreBody();
@@ -848,9 +859,11 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     const pivots = spinners.map((s) => s.parent as THREE.Object3D);
     otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
     pivots.forEach((p, i) => {
+      const k = smaller(i < 2);
       p.position.copy(shell.wheels[i]);
-      pivotBase[i] = shell.wheels[i].y;
-      wheelGroups[i].scale.set(1, 1, Math.sign(wheelGroups[i].scale.z));
+      p.position.y *= k;
+      pivotBase[i] = p.position.y;
+      wheelGroups[i].scale.set(k, k, Math.sign(wheelGroups[i].scale.z));
       if (shell.own.length === 0) return;
       for (const child of wheelGroups[i].children) {
         if (child === shell.own[i]) child.visible = true;

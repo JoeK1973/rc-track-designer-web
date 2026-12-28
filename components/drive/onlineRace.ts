@@ -168,6 +168,8 @@ const ROLL_IN_MS = 15000;
 const PACKET_FLOATS = 14;
 /** What race meetings have in them, as of this version: 2, classes and computer drivers. */
 const MEETING = 2;
+/** The classes added since then: a meeting has them only while everyone in the room does. */
+const NEW_CLASSES: SpeedClass[] = ["pro"];
 
 export class OnlineRace {
   readonly connection: RoomConnection;
@@ -232,7 +234,7 @@ export class OnlineRace {
   /** Host: the computer drivers' cars as they are now (roomDrivers.ts). */
   readonly live = new Map<string, CarPose>();
   /** Host: who has classes and computer drivers in their version's meetings. */
-  private meetingOf = new Map<string, number>();
+  private meetingOf = new Map<string, { version: number; classes: unknown[] }>();
 
   /** Called when the host starts a race: grid slot (-1: watching), local start time (ms since page load), laps (0 when timed), minutes (0 for laps). */
   get selfId() {
@@ -334,7 +336,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, meeting: MEETING, web: true });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, meeting: MEETING, classes: NEW_CLASSES, web: true });
       this.ping();
     }
     void peerId;
@@ -386,7 +388,7 @@ export class OnlineRace {
     switch (message.t) {
       case "hello":
         if (!host) return;
-        this.meetingOf.set(fromId, typeof message.meeting === "number" ? message.meeting : 0);
+        this.meetingOf.set(fromId, { version: typeof message.meeting === "number" ? message.meeting : 0, classes: Array.isArray(message.classes) ? message.classes : [] });
         this.players.set(fromId, {
           id: fromId,
           name: String(message.name ?? "Driver").slice(0, 24),
@@ -1438,12 +1440,20 @@ export class OnlineRace {
 
   /** The classes a meeting here can have (rooms on the website are indoors: no 1:5 cars). */
   classChoices(): string[] {
-    return Object.keys(RE.CLASS_NAMES).filter((c) => c in SPEED_CLASSES);
+    const everyone = (c: string) =>
+      !(NEW_CLASSES as string[]).includes(c) ||
+      this.connection.role !== "host" ||
+      !!this.eventState?.config.classes.includes(c) ||
+      [...this.meetingOf.values()].every((can) => can.classes.includes(c));
+    return Object.keys(RE.CLASS_NAMES).filter((c) => c in SPEED_CLASSES && everyone(c));
   }
 
   /** Has this player's version got classes and computer drivers in its meetings? */
   knowsMeetings(id: string) {
-    return id === this.self.id || (this.meetingOf.get(id) ?? 0) >= MEETING;
+    if (id === this.self.id) return true;
+    const can = this.meetingOf.get(id);
+    const racing = this.eventState?.config.classes ?? [];
+    return !!can && can.version >= MEETING && NEW_CLASSES.every((c) => !racing.includes(c) || can.classes.includes(c));
   }
 
   /** We go in for a class, or come out of it (while it's being set up). */

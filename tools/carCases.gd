@@ -1,0 +1,48 @@
+## Drives every class of car the game and the website both have the same way, and writes
+## where each goes to carCases.json, for tools/carCheck.mjs. Run it again whenever
+## the game's physics or handling changes, from the game's folder:
+##   <godot> --headless --path . --script <website>/tools/carCases.gd -- <website>/tools/carCases.json
+extends SceneTree
+
+const P = preload("res://scripts/car_physics.gd")
+const CS = preload("res://scripts/car_setup.gd")
+const TC = preload("res://scripts/track_colliders.gd")
+const CLASSES := ["beginner", "club", "pro", "modified", "frontie", "mtc", "f1", "classic"]
+
+
+func _init() -> void:
+	# Open floor, then a box of low barriers with a post and a corner marker in it.
+	var walls := [PackedFloat64Array(), PackedFloat64Array(), PackedFloat64Array()]
+	var box := [PackedFloat64Array([-6, -5, 6, -5, 0.03, 6, -5, 6, 5, 0.05, 6, 5, -6, 5, 0.04, -6, 5, -6, -5, 0.03]),
+		PackedFloat64Array([3, 1.2, 0.03]), PackedFloat64Array([1.5, 0.3])]
+	var cases := []
+	for cls: String in CLASSES:
+		cases.append(run(cls, "open", CS.derive(CS.baseline(cls)), walls, 6))
+		cases.append(run(cls, "sheet", CS.derive(CS.for_class(changed(), cls)), walls, 6))
+		cases.append(run(cls, "box", CS.derive(CS.baseline(cls)), box, 3))
+	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
+	file.store_string(JSON.stringify({"setup": changed(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "cases": cases}, " ", false, true) + "\n")
+	quit()
+
+
+## A sheet with much of it moved off the standard.
+static func changed() -> Dictionary:
+	var s: Dictionary = CS.DEFAULT_SETUP.duplicate(true)
+	s.merge({"fdr": 4.4, "punch": 6, "brakeStrength": 90, "dragBrake": 12, "frontWeight": 49, "caster": 5, "steeringRate": 92, "tyre": "soft", "motor": "17.5T"}, true)
+	s.front.merge({"spring": 2.8, "shockOil": 400, "downstop": 6.5, "rollCentre": 2, "trackWidth": 189, "camber": -1.5}, true)
+	s.rear.merge({"spring": 2.5, "shockOil": 500, "rideHeight": 5.4, "antiRollBar": 1.3, "toe": 2.5}, true)
+	s.pan.merge({"sideSpring": 0.6, "rearBrake": 60, "ratio": 3.1, "podPivot": 1}, true)
+	s.classic.merge({"tPlate": "stiff", "classicBrake": 70, "pinion": 24, "tyreKind": "rubber"}, true)
+	return s
+
+
+func run(cls: String, what: String, s, walls: Array, seconds: int) -> Dictionary:
+	var c := P.create_state(0, 0, 0)
+	var g := TC.new(walls[0], walls[1], walls[2])
+	var out := []
+	for i in seconds * 500:
+		var t := i / 500.0
+		P.step_car(c, 1.0 if fmod(t, 1.4) < 0.9 else 0.0, 0.7 if fmod(t, 2.8) > 2.5 else 0.0, sin(t * 2.3) * 0.7 if t > 0.4 else 0.0, cls, 0.002, g, s)
+		if i % 500 == 499:
+			out.append([c.x, c.y, c.z, c.heading, c.forwardSpeed, c.roll, c.pitch, c.wheelSpin])
+	return {"class": cls, "what": what, "ahead": P.ahead_of(cls, s), "out": out}

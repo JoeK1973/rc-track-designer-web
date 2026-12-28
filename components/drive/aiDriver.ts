@@ -5,7 +5,7 @@
 // mistakes. The Godot game's scripts/ai_driver.gd is the same: change both
 // together (tools/aiRaceCheck.mjs races them without a browser).
 
-import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, carOf, createCarState, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
+import { CAR, SPEED_CLASSES, UPRIGHT_LIMIT, carOf, createCarState, feelOf, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
 import { CARS, partOf, type DerivedSetup } from "./carSetup";
 import type { Pose } from "./startSpots";
 import type { RacingLine } from "./racingLine";
@@ -121,7 +121,7 @@ export class AiDriver {
     this.car = createCarState(pose.x, pose.y, pose.heading);
     const at = ([weakest, best]: Pair) => weakest + (best - weakest) * ability;
     const levelGrip = at(level.grip);
-    const grip = levelGrip * size.grip;
+    const grip = levelGrip * (size.indoors ?? size.grip);
     this.wheelbase = size.length;
     this.pedal = size.pedal ?? 1;
     const brake = Math.min(at(level.brake), size.brake ?? Infinity);
@@ -276,7 +276,7 @@ export class AiDriver {
 }
 
 /** Most of the motor's no-load speed, as a car really reaches on a straight. */
-const topSpeedOf = (speedClass: SpeedClass, derived: DerivedSetup) => SPEED_CLASSES[speedClass].maxSpeed * partOf(derived, carOf(speedClass)).maxSpeedFactor * 0.92;
+const topSpeedOf = (speedClass: SpeedClass, derived: DerivedSetup) => SPEED_CLASSES[speedClass].maxSpeed * partOf(derived, feelOf(speedClass)).maxSpeedFactor * 0.92;
 
 /** One of a race meeting's computer drivers (roomDrivers.ts). ability: 0 to 1 within its level. */
 export const createDriver = (name: string, line: RacingLine, skill: Skill, ability: number, speedClass: SpeedClass, derived: DerivedSetup, pose: Pose) =>

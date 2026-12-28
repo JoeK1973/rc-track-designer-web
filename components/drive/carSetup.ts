@@ -49,7 +49,7 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", pro: "Pro 17.5T", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
 /** ... or one of the flat formula cars? Their settings are a part of their own (the F1's "pan", the Classic's "classic") and PAN_SHARED. */
@@ -1641,7 +1641,7 @@ export function loadCurrentSetups(): CarSetups {
       return baselineFor(cls);
     }
   };
-  return { beginner: load("beginner"), club: load("club"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1"), classic: load("classic") };
+  return { beginner: load("beginner"), club: load("club"), pro: load("pro"), modified: load("modified"), frontie: load("frontie"), mtc: load("mtc"), f1: load("f1"), classic: load("classic") };
 }
 
 export function saveCurrentSetup(setup: CarSetup) {
@@ -1727,11 +1727,15 @@ export type DerivedSetup = {
   yawDamping: number;
   /** The same setup on the other cars (missing on those themselves): see partOf. */
   fwd?: DerivedSetup;
+  pro?: DerivedSetup;
   mtc?: DerivedSetup;
   f1?: DerivedSetup;
   classic?: DerivedSetup;
-  /** Its wheels (m), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
+  /** The rest of how it drives (carFeel.ts). */
+  feel: Feel;
+  /** Its wheels (m; the F1 car's back ones are bigger), and its body's size against the touring car's, which sits this far ahead of half way between its axles (m). */
   wheel: number;
+  wheelBack: number;
   tyre: number;
   long: number;
   wide: number;
@@ -1791,23 +1795,26 @@ const damping = (axle: AxleSettings) =>
  * How the cars differ. length: wheelbase (m); nose: extra weight on the front
  * (%); narrower: than the setup sheet's touring car (mm); wheel and tyre: the
  * wheels' radius and width (m); long, wide and ahead: see DerivedSetup; grip,
- * bite and yaw: its tyres and how it settles, against the touring car's. For the
- * computer drivers, brake: the hardest they plan to (m/s²); pedal: and press.
+ * bite and yaw: its tyres and how it settles, against the touring car's; punch: how
+ * much quicker its power comes in; wheelBack: its back wheels' radius, if not the
+ * same. For the computer drivers, brake: the hardest they plan to (m/s²); pedal:
+ * and press; indoors: the grip they count on, where using all of it had them in
+ * the barriers.
  * Keep the same as CARS in the game's car_setup.gd.
  */
-export const CARS: Record<CarId, { length: number; nose: number; narrower: number; wheel: number; tyre: number; long: number; wide: number; ahead: number; grip: number; bite: number; yaw: number; brake?: number; pedal?: number }> = {
+export const CARS: Record<CarId, { length: number; nose: number; narrower: number; wheel: number; tyre: number; long: number; wide: number; ahead: number; grip: number; bite: number; yaw: number; punch?: number; wheelBack?: number; brake?: number; pedal?: number; indoors?: number }> = {
   tc: { length: NOMINAL_LENGTH, nose: 0, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
   // The front-wheel drive cars carry the motor and gearbox in the nose.
-  fwd: { length: NOMINAL_LENGTH, nose: 11, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1, bite: 1, yaw: 1 },
+  fwd: { length: NOMINAL_LENGTH, nose: 11, narrower: 0, wheel: 0.032, tyre: TYRE_WIDTH, long: 1, wide: 1, ahead: 0, grip: 1.06, bite: 1, yaw: 1, punch: 3, indoors: 1 },
   mtc: { length: 0.225, nose: 11, narrower: 25, wheel: 0.0273, tyre: 0.0242, long: 0.88, wide: 0.91, ahead: 0.0215, grip: 0.94, bite: 0.92, yaw: 0.75 },
   // The F1 car: long and light, more weight over its fat driven rear tyres.
-  f1: { length: 0.26, nose: -7, narrower: -2, wheel: 0.0315, tyre: 0.036, long: 1.08, wide: 1, ahead: 0.018, grip: 0.96, bite: 0.95, yaw: 1.1, brake: 5.5, pedal: 0.5 },
+  f1: { length: 0.26, nose: -7, narrower: -2, wheel: 0.0295, wheelBack: 0.031, tyre: 0.036, long: 1.08, wide: 1, ahead: 0.018, grip: 1.104, bite: 0.95, yaw: 1.1, punch: 3, brake: 5.5, pedal: 0.5, indoors: 0.96 },
   // The Formula Classic: narrower tyres in front than behind, on a car a little heavier.
-  classic: { length: NOMINAL_LENGTH, nose: -7, narrower: -4, wheel: 0.0303, tyre: 0.035, long: 1.06, wide: 1, ahead: 0.012, grip: 0.93, bite: 0.9, yaw: 1.05, brake: 5, pedal: 0.48 },
+  classic: { length: NOMINAL_LENGTH, nose: -7, narrower: -4, wheel: 0.0275, tyre: 0.035, long: 1.06, wide: 1, ahead: 0.012, grip: 1.023, bite: 0.9, yaw: 1.05, punch: 2.4, brake: 5, pedal: 0.48, indoors: 0.93 },
 };
 
-/** The setup as one of the cars drives it. */
-export const partOf = (setup: DerivedSetup, car: CarId = "tc"): DerivedSetup => (car === "tc" ? setup : setup[car] ?? setup);
+/** The setup as one of the cars drives it (feelOf in carPhysics.ts). */
+export const partOf = (setup: DerivedSetup, car: FeelId = "tc"): DerivedSetup => (car === "tc" ? setup : setup[car] ?? setup);
 
 function physical(setup: CarSetup, car: CarId) {
   const size = CARS[car];
@@ -1840,23 +1847,28 @@ function physical(setup: CarSetup, car: CarId) {
   // rear droop and front bottoming.
   const pitchUpMax = Math.min(droopF / 1000 / a, Math.max(0.5, setup.rear.rideHeight - 1.5) / 1000 / b);
   const pitchDownMax = Math.min(droopR / 1000 / b, Math.max(0.5, setup.front.rideHeight - 1.5) / 1000 / a);
-  return { wheel, tyre, long, wide, ahead, shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
+  return { feel: FEELS[car], wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
 }
 
 const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
 // The F1 car. The kingpin springs hold nearly all its roll, so its front tyres
 // lose most to leaning: they're the grippier for it. Its one brake is the
 // motor, on the back wheels: full strength is more than they can hold.
-const F1_GRIP = { front: 0.06, frontOn: -0.08, frontOff: -0.08, rear: 0.06, rearOn: 0.05, rearOff: 0.08 };
-const F1_MASS = 1.1; // kg (BODIES in carPhysics.ts)
+// How much more the back of a touring car holds off the power (lifting and braking), so
+// it goes in straight, and the frontie (the MTC keeps the one above).
+const TC_REAR_OFF = 0.1;
+const FWD_REAR_OFF = 0.035;
+const F1_GRIP = { front: 0.06, frontOn: -0.045, frontOff: -0.045, rear: 0.06, rearOn: 0.05, rearOff: 0.08 };
+const F1_REAR = 1.04; // and its back tyres hold this much more
 const SPRINGS = { soft: 0, medium: 1, hard: 2 } as const;
-const F1_BRAKES = 20; // m/s², at 100%
+const F1_BRAKES = 18; // m/s², at 100%
 // The Formula Classic: the same kind of car, a little looser and lazier.
 const CLASSIC_GRIP = { front: 0.05, frontOn: -0.1, frontOff: -0.07, rear: 0.06, rearOn: 0.03, rearOff: 0.07 };
-const CLASSIC_MASS = 1.2; // kg (BODIES in carPhysics.ts)
+const CLASSIC_BRAKES = 16;
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
-  return { ...derive(setup, "tc"), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup) };
+  const tc = derive(setup, "tc");
+  return { ...tc, pro: alsoPro(tc), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup) };
 }
 
 function derive(setup: CarSetup, car: CarId): DerivedSetup {
@@ -1984,7 +1996,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     rearLock,
     maxSpeedFactor: speedFactor * motor.revs,
     driveFactor: motor.pull / speedFactor,
-    punchRate: 2 + s.punch * 1.6,
+    punchRate: (2 + s.punch * 1.6) * (size.punch ?? 1),
     brakeDecel: 12 * (s.brakeStrength / 100),
     dragDecel: 12 * (s.dragBrake / 100),
     steerRate: s.steeringRate / 100,
@@ -1999,8 +2011,8 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
       : { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
     gripR: own
-      ? { mid: clampGrip(own.rear + sum(rMid)), on: own.rearOn + sum(rOn), off: own.rearOff + sum(rOff) }
-      : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: 0.025 + sum(rOff) },
+      ? { mid: clampGrip(own.rear + sum(rMid)), on: own.rearOn + sum(rOn), off: (car === "fwd" ? FWD_REAR_OFF : own.rearOff) + sum(rOff) }
+      : { mid: clampGrip(0.025 + sum(rMid)), on: 0.04 + sum(rOn), off: TC_REAR_OFF + sum(rOff) },
     rearBrakeGrip,
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
     toeDrag: 0.035 * Math.max(0, s.rear.toe),
@@ -2071,7 +2083,7 @@ function derivePan(setup: CarSetup): DerivedSetup {
   const cSide = 0.05 * Math.sqrt(s.sideOil / 12000);
   const sideGap = s.sidePreload / 1000;
   // The springs only push: past where they go slack there's no more droop.
-  const weight = F1_MASS * 9.81 / L / 2;
+  const weight = FEELS.f1.mass * 9.81 / L / 2;
   const droopF = Math.min(Math.max(0.2, s.frontDroop) / 1000, 0.98 * weight * b / kWheelF);
   const droopR = Math.min(Math.max(0.2, s.rearDroop) / 1000, 0.98 * weight * a / kWheelR);
   const rollCamberF = 1;
@@ -2143,20 +2155,20 @@ function derivePan(setup: CarSetup): DerivedSetup {
 
   const mu = 2.5 * TRACK_GRIP[setup.trackGrip] * size.grip;
   const gripF = { mid: clampGrip(F1_GRIP.front + fMid) * TYRE_GRIP[s.frontTyre], on: F1_GRIP.frontOn + fOn, off: F1_GRIP.frontOff + fOff };
-  const gripR = { mid: clampGrip(F1_GRIP.rear + rMid) * TYRE_GRIP[s.rearTyre], on: F1_GRIP.rearOn + rOn, off: F1_GRIP.rearOff + rOff };
-  const cornerF = 112 * Math.min(1.4, Math.max(0.65, 1 + response)) * size.bite;
-  const cornerR = 100 * size.bite;
+  const gripR = { mid: clampGrip(F1_GRIP.rear + rMid) * TYRE_GRIP[s.rearTyre] * F1_REAR, on: F1_GRIP.rearOn + rOn, off: F1_GRIP.rearOff + rOff };
+  const cornerF = 117.6 * Math.min(1.4, Math.max(0.65, 1 + response)) * size.bite;
+  const cornerR = 94 * size.bite;
   const yawDamping = 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw;
   const speedFactor = d.ratio / s.ratio;
   const motor = motorOf("21.5T", s.timing);
   const maxSpeedFactor = speedFactor * motor.revs;
   const driveFactor = motor.pull / speedFactor;
-  const punchRate = 2 + setup.punch * 1.6;
+  const punchRate = (2 + setup.punch * 1.6) * (size.punch ?? 1);
   const brakeDecel = F1_BRAKES * s.rearBrake / 100;
-  const dragDecel = 12 * s.rearDrag / 100;
+  const dragDecel = 9.6 * s.rearDrag / 100;
   const steerRate = setup.steeringRate / 100;
   return {
-    pan, a, b, L, h, tf, tr, hrf, hrr, shift, wheel, tyre, long, wide, ahead, rideF, rideR, kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideGap, droopF, droopR, rollCamberF, rollCamberR, antiDiveFactor, camberF, camberR, caster, rearLock, mu, gripF, gripR, cornerF, cornerR, yawDamping, maxSpeedFactor, driveFactor, punchRate, brakeDecel, dragDecel, steerRate,
+    pan, a, b, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.f1, wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, rideF, rideR, kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideGap, droopF, droopR, rollCamberF, rollCamberR, antiDiveFactor, camberF, camberR, caster, rearLock, mu, gripF, gripR, cornerF, cornerR, yawDamping, maxSpeedFactor, driveFactor, punchRate, brakeDecel, dragDecel, steerRate,
     sideArm: 0.05,
     // What it hasn't got.
     rub: 0,
@@ -2166,7 +2178,8 @@ function derivePan(setup: CarSetup): DerivedSetup {
 
 export const DEFAULT_DERIVED = deriveSetup(DEFAULT_SETUP);
 
-import type { CarId, SpeedClass } from "./carPhysics";
+import { FEELS, alsoPro, type CarId, type Feel, type FeelId } from "./carFeel";
+import type { SpeedClass } from "./carPhysics";
 
 /**
  * The Formula Classic: like the F1 car, each front wheel slides on its kingpin on
@@ -2212,7 +2225,7 @@ function deriveClassic(setup: CarSetup): DerivedSetup {
   const cSide = 0.012;
   const sideGap = 0.05; // (always touching)
   const rub = [0.012, 0.03, 0.05][nut] * [0.7, 1, 1.35][grease];
-  const weight = CLASSIC_MASS * 9.81 / L / 2;
+  const weight = FEELS.classic.mass * 9.81 / L / 2;
   const droopF = Math.min(0.001, 0.98 * weight * b / kWheelF);
   const droopR = Math.min((1.6 - 0.3 * s.shockPreload) / 1000, 0.98 * weight * a / kWheelR);
 
@@ -2242,7 +2255,7 @@ function deriveClassic(setup: CarSetup): DerivedSetup {
   const mu = 2.5 * TRACK_GRIP[setup.trackGrip] * size.grip * (rubber ? 0.91 : 1);
   const speedFactor = s.pinion / d.pinion;
   return {
-    pan: true, a, b, L, h, tf, tr, hrf, hrr, shift, wheel: size.wheel, tyre: size.tyre, long: size.long, wide: size.wide, ahead: size.ahead, rideF, rideR,
+    pan: true, a, b, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.classic, wheel: size.wheel, wheelBack: size.wheelBack ?? size.wheel, tyre: size.tyre, long: size.long, wide: size.wide, ahead: size.ahead, rideF, rideR,
     kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideArm: 0.05, sideGap, rub, droopF, droopR, rollCamberF: 1, rollCamberR: 0, antiDiveFactor: 1,
     camberF: -1.5, camberR: 0, caster: 4, rearLock, mu,
     gripF: { mid: clampGrip(CLASSIC_GRIP.front + fMid) * TYRE_GRIP[s.frontFoam], on: CLASSIC_GRIP.frontOn + fOn, off: CLASSIC_GRIP.frontOff + fOff },
@@ -2252,8 +2265,8 @@ function deriveClassic(setup: CarSetup): DerivedSetup {
     yawDamping: 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw,
     maxSpeedFactor: speedFactor,
     driveFactor: (1 - 0.06 * slip) / speedFactor,
-    punchRate: 2 + setup.punch * 1.6,
-    brakeDecel: F1_BRAKES * s.classicBrake / 100,
+    punchRate: (2 + setup.punch * 1.6) * (size.punch ?? 1),
+    brakeDecel: CLASSIC_BRAKES * s.classicBrake / 100,
     dragDecel: 12 * s.classicDrag / 100,
     steerRate: setup.steeringRate / 100,
     // What it hasn't got.

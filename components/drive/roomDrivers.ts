@@ -6,7 +6,7 @@
 // meeting. The Godot game's scripts/online/room_drivers.gd does the same.
 
 import { createDriver, type AiDriver } from "./aiDriver";
-import { collideCars, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
+import { aheadOf, collideCars, stepCar, updateTipped, type CarState, type SpeedClass } from "./carPhysics";
 import { baselineFor, deriveSetup, heldTo, type DerivedSetup } from "./carSetup";
 import type { CarPose, OnlineRace } from "./onlineRace";
 import type { RacingLine } from "./racingLine";
@@ -161,9 +161,12 @@ export class RoomDrivers {
     const online = this.online!;
     const due = now - this.sent >= SEND_MS;
     if (due) this.sent = now;
+    // (its weight may not be where its model has it)
+    const ahead = aheadOf(this.cls, this.derived!);
+    const moved = (p: CarPose) => ({ ...p, x: p.x + Math.cos(p.heading) * ahead, y: p.y + Math.sin(p.heading) * ahead });
     for (const r of this.racers) {
       const p = poseOf(r.d.car);
-      if (due) online.sendComputer(r.id, p, { laps: r.laps, lastCross: r.cross });
+      if (due) online.sendComputer(r.id, moved(p), { laps: r.laps, lastCross: r.cross });
       // Drawn between its last two steps, as the other cars are.
       const w = r.was;
       if (Math.hypot(p.x - w.x, p.y - w.y) < 0.1) {
@@ -174,7 +177,7 @@ export class RoomDrivers {
         p.roll = turn(w.roll, p.roll, alpha);
         p.pitch = w.pitch + (p.pitch - w.pitch) * alpha;
       }
-      online.live.set(r.id, p);
+      online.live.set(r.id, moved(p));
     }
   }
 }

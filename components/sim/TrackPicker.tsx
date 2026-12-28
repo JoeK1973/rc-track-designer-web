@@ -19,7 +19,7 @@ import LapTimes from "@/components/drive/LapTimes";
 import Leaderboard from "@/components/drive/Leaderboard";
 import { cleanGrid, cleanStartLine, type DriveDirectionArrow, type DriveGridPosition, type DrivePiece, type DriveStartLine, type RostrumSide } from "@/components/drive/trackGeometry";
 import type { SpeedClass } from "@/components/drive/carPhysics";
-import { SKILL_CHOICES, loadSimPrefs, saveSimPrefs, type DriveMode, type RaceSetup } from "@/components/drive/simPrefs";
+import { CAR_TYPES, SKILL_CHOICES, loadSimPrefs, saveSimPrefs, typeOf, type DriveMode, type RaceSetup } from "@/components/drive/simPrefs";
 import type { Replay } from "@/components/drive/replay";
 import sample from "@/components/drive/sampleTrack.json";
 import styles from "./SimHome.module.css";
@@ -55,6 +55,7 @@ export type Drive = { track: SimTrack; timedMinutes?: number; computerRace?: Rac
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
   ["beginner", "Beginner (2300kV)"],
   ["club", "Club (3450kV)"],
+  ["pro", "Pro 17.5T"],
   ["modified", "Modified (5000kV)"],
   ["frontie", "Frontie (17.5T)"],
   ["mtc", "MTC (21.5T/17.5T)"],
@@ -204,6 +205,13 @@ export default function TrackPicker({
   const [speedClass, setSpeedClass] = useState<SpeedClass>(() =>
     SPEED_CHOICES.some(([k]) => k === prefs.speedClass) ? (prefs.speedClass as SpeedClass) : "club"
   );
+  // A type of car: the class of it that was picked last, or the usual one.
+  const [lastClass, setLastClass] = useState<Record<string, SpeedClass>>(() => ({ [typeOf(speedClass).name]: speedClass }));
+  const pickClass = (cls: SpeedClass) => {
+    setLastClass({ ...lastClass, [typeOf(cls).name]: cls });
+    setSpeedClass(cls);
+  };
+  const pickType = ({ name, classes }: (typeof CAR_TYPES)[number]) => pickClass(lastClass[name] ?? (classes.includes("club") ? "club" : classes[0]));
 
   const wanted = source === "mine" ? "mine" : source === "sample" ? null : "public";
   useEffect(() => {
@@ -366,13 +374,25 @@ export default function TrackPicker({
         </p>
       )}
       <div className={styles.row}>
-        <span className={styles.label}>Car class</span>
-        {SPEED_CHOICES.map(([key, label]) => (
-          <button key={key} type="button" className={`${styles.button} ${speedClass === key ? styles.on : ""}`} onClick={() => setSpeedClass(key)}>
-            {label}
+        <span className={styles.label}>Car</span>
+        {CAR_TYPES.map((type) => (
+          <button key={type.name} type="button" className={`${styles.button} ${typeOf(speedClass) === type ? styles.on : ""}`} onClick={() => pickType(type)}>
+            {type.name}
           </button>
         ))}
       </div>
+      {typeOf(speedClass).classes.length > 1 && (
+        <div className={styles.row}>
+          <span className={styles.label}>Class</span>
+          <select className={styles.select} value={speedClass} onChange={(event) => pickClass(event.target.value as SpeedClass)} aria-label="Car class">
+            {SPEED_CHOICES.filter(([key]) => typeOf(speedClass).classes.includes(key)).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className={styles.row}>
         <button
           type="button"

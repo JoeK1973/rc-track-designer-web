@@ -57,7 +57,7 @@ function connection(id, role) {
     idAt: (n) => [...at].find(([, i]) => i === n)?.[0],
     sendControl(message, to) {
       const m = JSON.parse(JSON.stringify(message));
-      if (m.t === "hello" && id === oldVersion) delete m.meeting;
+      if (m.t === "hello" && id === oldVersion) (delete m.meeting, delete m.classes);
       for (const [p, r] of Object.entries(rooms)) {
         if (p === id || (role === "guest" && p !== "h") || (to !== undefined && to !== p)) continue;
         r.connection.got.push(m.t);
@@ -83,6 +83,16 @@ h.speedClass = "frontie";
 h.createEvent();
 check("a meeting is for the class the host's driving", RE.LEVELS && ev(h).config.classes.join() === "frontie", ev(h).config.classes);
 check("an older version isn't in it, or sent it", ev(h).entries.map((e) => e.id).join() === "h,g" && ev(o) === null && !o.connection.got.includes("event"));
+check("no Pro 17.5T while someone here hasn't got it", !h.classChoices().includes("pro") && !h.knowsMeetings("o"));
+h.meetingOf.delete("o"); // (as if they'd left)
+check("... and there is once everyone has", h.classChoices().includes("pro"));
+h.setEventConfig({ classes: ["frontie", "pro"] });
+h.meetingOf.set("n", { version: 2, classes: [] });
+check("someone who joins without it can only watch, and it stays in the meeting", !h.knowsMeetings("n") && h.knowsMeetings("g") && h.classChoices().includes("pro"));
+h.setEventConfig({ classes: ["frontie"] });
+check("without it, they can race", h.knowsMeetings("n") && !h.classChoices().includes("pro"));
+h.meetingOf.delete("n");
+h.meetingOf.set("o", { version: 0, classes: [] });
 check("no 1:5 cars", !h.classChoices().includes("tc5") && h.classChoices().includes("f1"));
 h.setEventConfig({ classes: ["club", "frontie", "tc5"], limits: { frontie: { minFdr: 6.5 } }, fill: true, rounds: 1, gapSeconds: 30, heatMinutes: 1, finalMinutes: 1, finalSize: 4 });
 check("two classes, no 1:5", ev(g).config.classes.join() === "club,frontie", ev(g).config.classes);
