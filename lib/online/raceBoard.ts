@@ -22,17 +22,21 @@ export type BoardState = {
  * The number a race is known by: the heat, or for finals the order they run
  * in (with five finals the E final is 1 and the A final 5).
  */
-export const raceNumber = (ev: RE.RaceEvent, race: RE.EventRace) =>
-  race.kind === "final" ? ev.finals.length - RE.LETTERS.indexOf(race.letter) : race.heat;
+export function raceNumber(ev: RE.RaceEvent, race: RE.EventRace) {
+  if (race.kind !== "final") return race.heat;
+  const order = [...new Set(RE.finalPlan(ev).map(([i]) => i))]; // (an A final's legs share a number)
+  return order.findIndex((i) => ev.finals[i].cls === race.cls && ev.finals[i].letter === race.letter) + 1;
+}
 
 /** The round; for finals, the leg. */
 export const roundNumber = (race: RE.EventRace) => (race.kind === "final" ? race.leg : race.round);
 
 /** What the announcer calls a race. */
 export function spokenName(race: RE.EventRace) {
-  if (race.kind === "seed") return `Seeding Heat ${race.heat}`;
-  if (race.kind === "qual") return `Heat ${race.heat}`;
-  return `${race.letter} Final${(race.legs ?? 1) > 1 ? `, leg ${race.leg}` : ""}`;
+  const tag = race.tag ? `, ${race.tag}` : "";
+  if (race.kind === "seed") return `Seeding Heat ${race.heat}${tag}`;
+  if (race.kind === "qual") return `Heat ${race.heat}${tag}`;
+  return `${race.tag ? `${race.tag} ` : ""}${race.letter} Final${(race.legs ?? 1) > 1 ? `, leg ${race.leg}` : ""}`;
 }
 
 /** A driver's car number in a race: their place in its list. */
@@ -44,7 +48,7 @@ export const carNumber = (race: RE.EventRace, id: string) => race.drivers.indexO
  */
 export function startOrder(ev: RE.RaceEvent, race: RE.EventRace): string[] {
   if (race.kind !== "qual" || race.round <= 1) return [...race.drivers];
-  return RE.qualifyingTable(ev)
+  return RE.qualifyingTable(ev, race.cls)
     .map((r) => r.id)
     .filter((id) => race.drivers.includes(id));
 }
@@ -75,7 +79,7 @@ export function place(ev: RE.RaceEvent, index: number, results: Results, id: str
   const best = new Map<string, RE.RaceResult>();
   for (const [driver, r] of Object.entries(results)) best.set(driver, { id: driver, laps: r.laps, time: r.time });
   ev.races.forEach((r, i) => {
-    if (i === index || r.kind !== race.kind || !r.results || (!split && r.round !== race.round)) return;
+    if (i === index || r.kind !== race.kind || r.cls !== race.cls || !r.results || (!split && r.round !== race.round)) return;
     for (const x of r.results) {
       const now = best.get(x.id);
       if (x.laps > 0 && (!now || RE.better(x, now))) best.set(x.id, x);

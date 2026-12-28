@@ -50,7 +50,7 @@ import {
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
-import { deriveSetup, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
+import { SETUP_CLASSES, deriveSetup, heldTo, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -64,10 +64,11 @@ import { normalisePitTables } from "@/lib/pitTables";
 import { normaliseViewPoints } from "@/lib/viewPoints";
 import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { FINAL_BEEPS_END_MS, FINAL_PAUSE_MS, OnlineRace, type OnlineSnapshot } from "./onlineRace";
+import { RoomDrivers } from "./roomDrivers";
 import { createOpponents, MOST_OPPONENTS, nearestOnLine, type AiDriver } from "./aiDriver";
 import { gridPoses, queuePoses, RELEASE_MS, type Pose } from "./startSpots";
 import { saveEvent } from "@/lib/online/raceEventStore";
-import { formatResult, raceTitle } from "@/lib/online/raceEvent";
+import { formatResult, limitsFor, raceTitle, type Limits } from "@/lib/online/raceEvent";
 import {
   LIVERY_KEY,
   SKILL_CHOICES,
@@ -520,6 +521,7 @@ function createVrMenu() {
 
 /** Timed practice is run like a heat, and a race against the computer like a final: held on the line for the last 30 seconds. */
 const PRACTICE_HOLD_MS = 30000;
+const NO_LIMITS: Limits = {};
 
 /** A race against the computer, when it's over. */
 type RaceResult = {
@@ -689,7 +691,10 @@ function SimOnTrack({
   // Each class's own setup, and the one in use.
   const [carSetups, setCarSetups] = useState<CarSetups>(() => loadCurrentSetups());
   const carSetup = carSetups[speedClass] ?? carSetups.club;
-  const derivedNow = useMemo(() => deriveSetup(carSetup), [carSetup]);
+  // (in a race meeting, held to the host's rules)
+  const meeting = onlineSnap?.event && onlineSnap.event.stage !== "done" ? onlineSnap.event : null;
+  const { minFdr, tyres } = meeting ? limitsFor(meeting, speedClass) : NO_LIMITS;
+  const derivedNow = useMemo(() => deriveSetup(heldTo(carSetup, speedClass, { minFdr, tyres })), [carSetup, speedClass, minFdr, tyres]);
   const derivedRef = useRef(derivedNow);
   derivedRef.current = derivedNow;
   // (the MTC's says which motor it has)
@@ -798,6 +803,25 @@ function SimOnTrack({
     online?.setLivery(livery);
   }, [online, livery]);
 
+  // In a race meeting the car is the one for the class we're racing next; our
+  // own is back when we leave the room.
+  const ownClassRef = useRef<SpeedClass | null>(null);
+  const meetingClass = online && onlineSnap ? online.meetingClass() : "";
+  useEffect(() => {
+    if (!online) {
+      if (ownClassRef.current) setSpeedClass(ownClassRef.current);
+      ownClassRef.current = null;
+      return;
+    }
+    if (!(meetingClass in SPEED_CLASSES) || meetingClass === speedClass) return;
+    ownClassRef.current ??= speedClass;
+    setSpeedClass(meetingClass as SpeedClass);
+    const now = online.getSnapshot().phase;
+    if (now === "countdown" || now === "racing") return;
+    resetRef.current();
+    setToast(`You're in the ${SETUP_CLASSES[meetingClass as SpeedClass]} car now`);
+  }, [online, meetingClass, speedClass]);
+
   // Show the results when a race ends.
   const phase = onlineSnap?.phase;
   useEffect(() => {
@@ -854,6 +878,7 @@ function SimOnTrack({
         .then(() => setToast(ev.stage === "done" ? "Results saved" : "Qualifying results saved"))
         .catch((error) => setToast(`Couldn't save the results: ${error instanceof Error ? error.message : String(error)}`));
     };
+    race.speedClass = settingsRef.current.speedClass;
     setOnline(race);
   };
 
@@ -2254,6 +2279,8 @@ function SimOnTrack({
     type RemoteCar = { model: ReturnType<typeof buildCarModel>; livery: LiveryId; tag: ReturnType<typeof makeNameTag>; lastSeen: number; wheels: [number, number] };
     const remotes = new Map<string, RemoteCar>();
     const remoteStates: CarState[] = [];
+    let remotePeople: CarState[] = []; // (those of them that people drive)
+    const roomDrivers = new RoomDrivers(track, racingLine, { side: lineSide, within: withinLine });
     const disposeRemote = (id: string) => {
       const remote = remotes.get(id);
       if (!remote) return;
@@ -2275,6 +2302,7 @@ function SimOnTrack({
     };
     const updateRemotes = (wallNow: number) => {
       remoteStates.length = 0;
+      remotePeople = [];
       const online = onlineRef.current;
       if (!online) {
         for (const id of [...remotes.keys()]) disposeRemote(id);
@@ -2311,6 +2339,7 @@ function SimOnTrack({
         otherCar.vy = p.vy;
         otherCar.yawRate = p.yawRate;
         remoteStates.push(otherCar);
+        if (!online.live.has(other.id)) remotePeople.push(otherCar);
       }
       for (const [id, remote] of remotes) {
         if (remote.lastSeen !== wallNow) remote.model.root.visible = false;
@@ -2509,6 +2538,8 @@ function SimOnTrack({
         const room = onlineRef.current;
         const rolling = !!room?.rolling && !!track.startLine;
         practice.active = false;
+        if (room && room.computers().length > 0 && !roomDrivers.begin(room, startSpots(Math.max(room.gridSize, 1), rolling), startAtLocal, performance.now()))
+          toastRef.current("The computer drivers can't find their way round this track");
         race.minutes = raceMinutes;
         race.timeUp = false;
         race.watching = slot < 0;
@@ -2763,7 +2794,7 @@ function SimOnTrack({
           out.places = session.rows.map((r) => ({ id: r.id, car: online.carNumber(r.id), name: r.name, laps: r.best.toFixed(2), finished: false, you: r.id === online.selfId }));
         }
         // (while a practice runs, nobody's asked until the host wants the race)
-        if ((snap.players.length > 1 && (!online.practiceOn || snap.waiting)) || snap.event) {
+        if ((online.sortedPlayers().length > 1 && (!online.practiceOn || snap.waiting)) || snap.event) {
           const due = online.dueDrivers();
           out.ready = (snap.phase === "lobby" && (!session || snap.waiting)) || snap.event
             ? snap.players.filter((p) => due.includes(p.id)).map((p) => ({ id: p.id, name: p.name, ready: p.ready ?? null, you: p.id === online.selfId }))
@@ -2821,6 +2852,7 @@ function SimOnTrack({
         };
       }
       if (now) voice.play(announcer.tick(now), settingsRef.current.soundOn);
+      online?.announcing(voice.busy());
     };
 
     // Recording the session, for its replay ------------------------------
@@ -3291,6 +3323,8 @@ function SimOnTrack({
         accumulator = 0;
       }
       carModel.root.visible = !watching && !player.rec;
+      if (online) roomDrivers.step(dt, wallNow, watching ? remotePeople : [...remotePeople, car]);
+      else roomDrivers.stop();
       updateRemotes(wallNow);
       const colliders = track.circles;
 
@@ -3300,7 +3334,10 @@ function SimOnTrack({
       const speedClassNow = settingsRef.current.speedClass;
       carModel.setCar(carOf(speedClassNow));
       ghostState.model?.setCar(carOf(speedClassNow));
-      if (online) online.car = carOf(speedClassNow);
+      if (online) {
+        online.car = carOf(speedClassNow);
+        online.speedClass = speedClassNow;
+      }
 
       car.impact = 0;
       if (!watching && !paused) accumulator += dt;
@@ -3682,8 +3719,8 @@ function SimOnTrack({
             className={styles.select}
             value={speedClass}
             onChange={(event) => setSpeedClass(event.target.value as SpeedClass)}
-            disabled={racingComputer}
-            title={racingComputer ? "You can change the car class when the race is over" : undefined}
+            disabled={racingComputer || meetingClass !== ""}
+            title={racingComputer ? "You can change the car class when the race is over" : meetingClass ? "The race meeting says which class you're driving" : undefined}
             aria-label="Car speed class"
           >
             {(Object.keys(SPEED_CLASSES) as SpeedClass[]).map((key) => (
@@ -3944,7 +3981,7 @@ function SimOnTrack({
       )}
 
       {setupOpen && (
-        <SetupSheet key={speedClass} setup={carSetup} speedClass={speedClass} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
+        <SetupSheet key={speedClass} setup={carSetup} speedClass={speedClass} limits={{ minFdr, tyres }} onChange={updateSetup} onClose={() => setSetupOpen(false)} />
       )}
 
       {lapTimesOpen && <LapTimes onClose={() => setLapTimesOpen(false)} />}

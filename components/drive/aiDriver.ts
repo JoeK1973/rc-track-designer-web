@@ -275,6 +275,13 @@ export class AiDriver {
   }
 }
 
+/** Most of the motor's no-load speed, as a car really reaches on a straight. */
+const topSpeedOf = (speedClass: SpeedClass, derived: DerivedSetup) => SPEED_CLASSES[speedClass].maxSpeed * partOf(derived, carOf(speedClass)).maxSpeedFactor * 0.92;
+
+/** One of a race meeting's computer drivers (roomDrivers.ts). ability: 0 to 1 within its level. */
+export const createDriver = (name: string, line: RacingLine, skill: Skill, ability: number, speedClass: SpeedClass, derived: DerivedSetup, pose: Pose) =>
+  new AiDriver(name, "blaze", line, LEVELS[skill], ability, topSpeedOf(speedClass, derived), pose, Math.random, CARS[carOf(speedClass)]);
+
 /** The computer's cars on these grid places: a spread of abilities, weakest to best, in a random order. */
 export function createOpponents(
   line: RacingLine,
@@ -284,8 +291,7 @@ export function createOpponents(
   poses: Pose[],
   random: () => number = Math.random
 ): AiDriver[] {
-  // Most of the motor's no-load speed, as a car really reaches on a straight.
-  const top = SPEED_CLASSES[speedClass].maxSpeed * partOf(derived, carOf(speedClass)).maxSpeedFactor * 0.92;
+  const top = topSpeedOf(speedClass, derived);
   const abilities = poses.map((_, i) => (i + random()) / poses.length);
   for (let i = abilities.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));

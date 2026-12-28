@@ -92,7 +92,7 @@ export function createRaceVoice(choice: string) {
           if (soundOn) beep(e.beep);
           continue;
         }
-        if (e.now || e.next) waiting = [];
+        if (e.now) waiting = [];
         if (e.now) speak(soundOn ? e.say : "", choice, true, volume);
         else if (soundOn) waiting.push(e.say);
       }
@@ -107,6 +107,11 @@ export function createRaceVoice(choice: string) {
     /** 0 to 1, for what's said and beeped from now on. */
     setVolume(next: number) {
       volume = next;
+    },
+    /** Something's being said, or waiting to be. */
+    busy() {
+      const synth = speech();
+      return !!synth && (waiting.length > 0 || synth.speaking || synth.pending);
     },
     quiet,
     dispose() {

@@ -8,7 +8,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const STUBS = {
   "@/lib/online/room": "export class RoomConnection {}",
-  "./carModel": 'export const LIVERIES = { blaze: {}, venom: {}, silver: {}, scarlet: {}, sunburst: {} };',
+  "./carModel": 'export const LIVERIES = { blaze: {}, venom: {}, silver: {}, scarlet: {}, sunburst: {} };\nexport const liveriesFor = () => Object.keys(LIVERIES);',
 };
 
 export async function resolve(specifier, context, next) {

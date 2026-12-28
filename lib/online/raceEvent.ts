@@ -7,9 +7,49 @@
 // Stages: setup -> (seeding) -> qualifying -> break -> finals -> done.
 // A result is laps completed and the race time (s) of the crossing that
 // finished them; a driver who didn't run has no result.
+//
+// A meeting has one or more car classes (config.classes), each with its own
+// heats, table and finals; a driver can be in several. Every round runs all the
+// classes' heats; the finals go lowest letter first, the A finals last. tag: the
+// class's name, only when there's more than one.
+//
+// With config.fill, computer drivers (entries with an "ai" level, each in one
+// class) fill every heat up to config.heatSize while the meeting is set up. They
+// then race it like anyone else; the host drives them. A race that only has
+// computer drivers isn't run (see paperResults).
+//
+// config.limits: the host's rules for a class's cars: {minFdr} or {tyres}.
+//
+// Events from before classes (saved ones, or an older host's) are brought up to
+// date by upgradeEvent(): their one class is "".
 
 export const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-export const MAX_HEAT = 6;
+export const MAX_HEAT = 8;
+export const CLASS_NAMES: Record<string, string> = {
+  beginner: "Beginner",
+  club: "Club",
+  modified: "Modified",
+  frontie: "Frontie",
+  mtc: "MTC",
+  f1: "F1 Modern",
+  classic: "Formula Classic",
+  tc5: "1:5 Touring",
+};
+/** The classes whose gearing (FDR) can be limited, and between what. */
+export const GEARED = ["beginner", "club", "modified", "frontie", "mtc"];
+export const FDR_LEAST = 3.5;
+export const FDR_MOST = 9.0;
+/** The ones that can be held to one kind of tyre. */
+export const TYRED = ["classic"];
+export const LEVELS = ["easy", "medium", "hard"] as const;
+export type Level = (typeof LEVELS)[number];
+// prettier-ignore
+const COMPUTER_NAMES = ["Max", "Lena", "Ravi", "Sofia", "Tom", "Ella", "Kenji", "Nina", "Oscar", "Maya", "Hugo", "Ines",
+  "Leo", "Zara", "Finn", "Clara", "Marco", "Aisha", "Noah", "Freya", "Diego", "Petra", "Sean", "Yuki",
+  "Bruno", "Alma", "Karl", "Tess", "Omar", "Greta", "Luca", "Edie"];
+
+/** The host's rules for a class's cars. */
+export type Limits = { minFdr?: number; tyres?: "foam" | "rubber" };
 
 export type EventConfig = {
   rounds: number;
@@ -28,12 +68,24 @@ export type EventConfig = {
   breakMinutes: number;
   /** From the end of a race to the start of the next. */
   gapSeconds: number;
+  /** The most in a heat. */
+  heatSize: number;
+  /** Computer drivers in the empty places, and how good a new one is. */
+  fill: boolean;
+  fillLevel: Level;
+  classes: string[];
+  limits: Record<string, Limits>;
 };
+
+export type Entry = { id: string; name: string; classes: string[]; ai?: Level };
+export type Heat = { cls: string; drivers: string[] };
 
 export type RaceResult = { id: string; laps: number; time: number };
 
 export type EventRace = {
   kind: "seed" | "qual" | "final";
+  cls: string;
+  tag: string;
   round: number;
   heat: number;
   letter: string;
@@ -50,11 +102,11 @@ export type RaceEvent = {
   id?: string;
   trackName?: string;
   config: EventConfig;
-  entries: Array<{ id: string; name: string }>;
+  entries: Entry[];
   stage: EventStage;
-  heats: string[][];
+  heats: Heat[];
   races: EventRace[];
-  finals: Array<{ letter: string; drivers: string[] }>;
+  finals: Array<{ cls: string; letter: string; drivers: string[] }>;
   current: number;
 };
 
@@ -65,7 +117,7 @@ export const DEFAULT_CONFIG: EventConfig = {
   countBest: 2,
   seeding: false,
   seedMinutes: 2,
-  finalSize: 6,
+  finalSize: 8,
   finalMinutes: 5,
   bumpUps: false,
   bumpCount: 2,
@@ -74,6 +126,11 @@ export const DEFAULT_CONFIG: EventConfig = {
   breakOn: false,
   breakMinutes: 10,
   gapSeconds: 120,
+  heatSize: 8,
+  fill: false,
+  fillLevel: "medium",
+  classes: ["club"],
+  limits: {},
 };
 
 const clampInt = (v: unknown, lo: number, hi: number, fallback: number) => {
@@ -87,6 +144,17 @@ export function cleanConfig(c: Partial<Record<keyof EventConfig, unknown>> = {})
   const rounds = clampInt(c.rounds ?? d.rounds, 1, 10, d.rounds);
   const finalSize = clampInt(c.finalSize ?? d.finalSize, 2, MAX_HEAT, d.finalSize);
   const aLegs = clampInt(c.aLegs ?? d.aLegs, 1, 5, d.aLegs);
+  // (in the order the game lists them, whichever way they were ticked)
+  const wanted: unknown[] = Array.isArray(c.classes) ? c.classes : [];
+  let classes = wanted.length === 1 && wanted[0] === "" ? [""] : Object.keys(CLASS_NAMES).filter((k) => wanted.includes(k));
+  if (classes.length === 0) classes = [...d.classes];
+  const limits: Record<string, Limits> = {};
+  for (const cls of classes) {
+    const given = (c.limits as Record<string, Limits> | undefined)?.[cls];
+    if (!given || typeof given !== "object") continue;
+    if (GEARED.includes(cls) && typeof given.minFdr === "number" && given.minFdr > FDR_LEAST) limits[cls] = { minFdr: Math.round(Math.min(given.minFdr, FDR_MOST) * 10) / 10 };
+    else if (TYRED.includes(cls) && (given.tyres === "foam" || given.tyres === "rubber")) limits[cls] = { tyres: given.tyres };
+  }
   return {
     rounds,
     heatMinutes: clampInt(c.heatMinutes ?? d.heatMinutes, 1, 30, d.heatMinutes),
@@ -103,44 +171,98 @@ export function cleanConfig(c: Partial<Record<keyof EventConfig, unknown>> = {})
     breakOn: c.breakOn === true,
     breakMinutes: clampInt(c.breakMinutes ?? d.breakMinutes, 1, 60, d.breakMinutes),
     gapSeconds: Math.min(600, Math.max(30, Math.round((Number(c.gapSeconds ?? d.gapSeconds) || d.gapSeconds) / 30) * 30)),
+    heatSize: clampInt(c.heatSize ?? d.heatSize, 2, MAX_HEAT, d.heatSize),
+    fill: c.fill === true,
+    fillLevel: LEVELS.includes(c.fillLevel as Level) ? (c.fillLevel as Level) : "medium",
+    classes,
+    limits,
   };
 }
 
-export function newEvent(entries: Array<{ id: string; name?: string }>, config: Partial<EventConfig> = {}): RaceEvent {
+/** entries without classes go into the first one. */
+export function newEvent(entries: Array<{ id: string; name?: string; classes?: string[] }>, config: Partial<EventConfig> = {}): RaceEvent {
+  const cfg = cleanConfig(config);
   const ev: RaceEvent = {
-    config: cleanConfig(config),
-    entries: entries.map((e) => ({ id: String(e.id), name: String(e.name ?? "Driver") })),
+    config: cfg,
+    entries: entries.map((e) => ({
+      id: String(e.id),
+      name: String(e.name ?? "Driver"),
+      classes: Array.isArray(e.classes) ? cfg.classes.filter((c) => e.classes!.includes(c)) : [cfg.classes[0]],
+    })),
     stage: "setup",
     heats: [],
     races: [],
     finals: [],
     current: 0,
   };
-  allocate(ev, ev.entries.map((e) => e.id));
+  allocate(ev, people(ev));
   return ev;
 }
 
-export function entryName(ev: RaceEvent, id: string) {
-  return ev.entries.find((e) => e.id === id)?.name ?? "Driver";
+/** An event as it's kept or sent now, from one of any age. */
+export function upgradeEvent(ev: RaceEvent): RaceEvent {
+  if (!Array.isArray(ev.config.classes)) {
+    ev.config = { ...ev.config, classes: [""], limits: {}, heatSize: 6, fill: false, fillLevel: "medium" };
+    for (const e of ev.entries) e.classes = [""];
+  }
+  ev.heats = (ev.heats as unknown[]).map((h) =>
+    Array.isArray(h) ? { cls: "", drivers: h as string[] } : { cls: String((h as Heat)?.cls ?? ""), drivers: (h as Heat)?.drivers ?? [] }
+  );
+  for (const r of [...ev.races, ...ev.finals]) r.cls ??= "";
+  for (const r of ev.races) r.tag ??= "";
+  return ev;
 }
 
-/** Heats for drivers in order fastest first: as even as possible, at most 6 each, the fastest in the last heat. */
-export function heatsFromOrder(order: string[]): string[][] {
+/** The host's rules for a class's cars ({} when there aren't any). */
+export const limitsFor = (ev: RaceEvent, cls: string): Limits => ev.config.limits?.[cls] ?? {};
+
+/** They're said the same way everywhere: "FDR 4.5 or higher". */
+export function limitsText(limits: Limits): string {
+  if (limits.minFdr !== undefined) return `FDR ${limits.minFdr.toFixed(1)} or higher`;
+  return limits.tyres ? `${limits.tyres} tyres only` : "";
+}
+
+export const classNameOf = (cls: string) => CLASS_NAMES[cls] ?? "";
+export const entryOf = (ev: RaceEvent, id: string) => ev.entries.find((e) => e.id === id) ?? null;
+export const isComputer = (ev: RaceEvent, id: string) => entryOf(ev, id)?.ai !== undefined;
+
+/** The ids of the people entered (not the computer's drivers). */
+export const people = (ev: RaceEvent) => ev.entries.filter((e) => !e.ai).map((e) => e.id);
+
+/** Everyone in a class. */
+const inClass = (ev: RaceEvent, cls: string) => ev.entries.filter((e) => e.classes.includes(cls));
+
+export function entryName(ev: RaceEvent, id: string) {
+  return entryOf(ev, id)?.name ?? "Driver";
+}
+
+/** Heats for drivers in order fastest first: as even as possible, at most `size` each, the fastest in the last heat. */
+export function heatsFromOrder(order: string[], size = MAX_HEAT): string[][] {
   const n = order.length;
   if (n === 0) return [];
-  const count = Math.ceil(n / MAX_HEAT);
+  const count = Math.ceil(n / size);
   const heats: string[][] = [];
   let at = 0;
   for (let h = 0; h < count; h++) {
-    const size = Math.floor(n / count) + (h < n % count ? 1 : 0);
-    heats.push(order.slice(at, at + size));
-    at += size;
+    const take = Math.floor(n / count) + (h < n % count ? 1 : 0);
+    heats.push(order.slice(at, at + take));
+    at += take;
   }
   return heats.reverse();
 }
 
+/** Sets the qualifying heats from an order: each class takes its own drivers from it. */
 export function allocate(ev: RaceEvent, order: string[]) {
-  ev.heats = heatsFromOrder(order);
+  ev.heats = [];
+  for (const cls of ev.config.classes) {
+    const ids = inClass(ev, cls).map((e) => e.id);
+    addHeats(ev, cls, order.filter((id) => ids.includes(id)));
+  }
+  fillHeats(ev);
+}
+
+function addHeats(ev: RaceEvent, cls: string, order: string[]) {
+  for (const drivers of heatsFromOrder(order, ev.config.heatSize)) ev.heats.push({ cls, drivers });
 }
 
 function shuffle<T>(a: T[], random: () => number) {
@@ -151,10 +273,127 @@ function shuffle<T>(a: T[], random: () => number) {
 }
 
 export function allocateRandom(ev: RaceEvent, random: () => number = Math.random) {
-  const ids = ev.entries.map((e) => e.id);
+  const ids = ev.stage === "setup" ? people(ev) : ev.entries.map((e) => e.id);
   shuffle(ids, random);
   allocate(ev, ids);
   rebuildQualifying(ev);
+}
+
+/**
+ * While setting up: computer drivers in the empty places of every heat with
+ * somebody in it (or none, if they're not wanted). One that's there already
+ * stays, or moves to another heat of its class, so its level is kept.
+ */
+function fillHeats(ev: RaceEvent) {
+  if (ev.stage !== "setup") return;
+  const { heatSize: size, fill } = ev.config;
+  const placed = new Set<string>();
+  for (const h of ev.heats) {
+    const them = h.drivers.filter((id) => !isComputer(ev, id));
+    const bots = h.drivers.filter((id) => isComputer(ev, id));
+    const room = fill && them.length > 0 ? Math.max(0, size - them.length) : 0;
+    h.drivers = [...them, ...bots.slice(0, room)];
+    for (const id of h.drivers) placed.add(id);
+  }
+  ev.heats = ev.heats.filter((h) => h.drivers.length > 0);
+  const spare = ev.entries.filter((e) => e.ai && !placed.has(e.id));
+  ev.entries = ev.entries.filter((e) => !e.ai || placed.has(e.id));
+  if (!fill) return;
+  for (const h of ev.heats) {
+    while (h.drivers.length < size) {
+      const own = spare.findIndex((e) => e.classes.length === 1 && e.classes[0] === h.cls);
+      const bot = own >= 0 ? spare.splice(own, 1)[0] : newComputer(ev, h.cls, spare);
+      ev.entries.push(bot);
+      h.drivers.push(bot.id);
+    }
+  }
+}
+
+function newComputer(ev: RaceEvent, cls: string, spare: Entry[]): Entry {
+  let n = 1;
+  while ([...ev.entries, ...spare].some((e) => e.id === `ai${n}`)) n += 1;
+  const again = Math.floor((n - 1) / COMPUTER_NAMES.length);
+  return { id: `ai${n}`, name: `${COMPUTER_NAMES[(n - 1) % COMPUTER_NAMES.length]}${again > 0 ? ` ${again + 1}` : ""} (AI)`, classes: [cls], ai: ev.config.fillLevel };
+}
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** New settings, while setting up. The heats stay as they are unless the classes or the size of a heat change. */
+export function setConfig(ev: RaceEvent, config: Partial<EventConfig>) {
+  if (ev.stage !== "setup") return;
+  const was = ev.config;
+  ev.config = cleanConfig(config);
+  if (ev.config.fillLevel !== was.fillLevel) setAllLevels(ev, ev.config.fillLevel);
+  if (sameList(ev.config.classes, was.classes) && ev.config.heatSize === was.heatSize) {
+    fillHeats(ev);
+    return;
+  }
+  for (const e of ev.entries) {
+    if (e.ai) continue;
+    const had = e.classes.length > 0;
+    e.classes = ev.config.classes.filter((c) => e.classes.includes(c));
+    if (had && e.classes.length === 0) e.classes = [ev.config.classes[0]];
+  }
+  allocate(ev, people(ev));
+}
+
+/** Someone new in the room while it's being set up: into the first class. */
+export function addPerson(ev: RaceEvent, id: string, name: string) {
+  if (ev.stage !== "setup" || entryOf(ev, id)) return;
+  ev.entries.push({ id, name, classes: [] });
+  enter(ev, id, ev.config.classes[0], true);
+}
+
+/** A driver goes in for a class, or comes out of it (while setting up). */
+export function enter(ev: RaceEvent, id: string, cls: string, on: boolean): boolean {
+  const who = entryOf(ev, id);
+  if (ev.stage !== "setup" || !who || who.ai || !ev.config.classes.includes(cls) || who.classes.includes(cls) === on) return false;
+  who.classes = ev.config.classes.filter((c) => (c === cls ? on : who.classes.includes(c)));
+  const own = ev.heats.filter((h) => h.cls === cls);
+  if (!on) {
+    for (const h of own) h.drivers = h.drivers.filter((d) => d !== id);
+    fillHeats(ev);
+    return true;
+  }
+  let best: Heat | null = null;
+  let fewest = ev.config.heatSize;
+  for (const h of own) {
+    const n = h.drivers.filter((d) => !isComputer(ev, d)).length;
+    if (n < fewest) {
+      fewest = n;
+      best = h;
+    }
+  }
+  if (best) best.drivers.splice(fewest, 0, id); // (after the people, before the computer's)
+  else {
+    // All full: one more heat, evened out.
+    const order: string[] = [];
+    for (const h of [...own].reverse()) order.push(...h.drivers.filter((d) => !isComputer(ev, d)));
+    order.push(id);
+    const all = ev.heats;
+    ev.heats = [];
+    for (const c of ev.config.classes) {
+      if (c === cls) addHeats(ev, cls, order);
+      else ev.heats.push(...all.filter((h) => h.cls === c));
+    }
+  }
+  fillHeats(ev);
+  return true;
+}
+
+/** How good a computer driver is (any time but while it's racing: the host sees to that). */
+export function setLevel(ev: RaceEvent, id: string, level: Level): boolean {
+  const who = entryOf(ev, id);
+  if (!who?.ai || !LEVELS.includes(level)) return false;
+  who.ai = level;
+  return true;
+}
+
+/** The level of all of them, and of any that come later. */
+export function setAllLevels(ev: RaceEvent, level: Level) {
+  if (!LEVELS.includes(level)) return;
+  ev.config.fillLevel = level;
+  for (const e of ev.entries) if (e.ai) e.ai = level;
 }
 
 export function canEditHeats(ev: RaceEvent) {
@@ -162,45 +401,74 @@ export function canEditHeats(ev: RaceEvent) {
   return ev.stage === "qualifying" && !ev.races.some((r) => r.kind === "qual" && r.results !== null);
 }
 
-/** Moves a driver to another heat; heat === heats.length makes a new heat. False if full. */
-export function moveDriver(ev: RaceEvent, id: string, heat: number) {
-  if (!canEditHeats(ev) || heat < 0 || heat > ev.heats.length) return false;
-  if (heat < ev.heats.length && ev.heats[heat].length >= MAX_HEAT) return false;
-  ev.heats = ev.heats.map((h) => h.filter((x) => x !== id));
-  if (heat === ev.heats.length) ev.heats.push([]);
-  ev.heats[heat].push(id);
-  ev.heats = ev.heats.filter((h) => h.length > 0);
+/**
+ * Moves a driver to another heat of the same class; heat === heats.length makes
+ * a new heat. from: the heat they're in (below 0: the first they're found in).
+ * False if it can't be done. A computer driver gives up its place to someone.
+ */
+export function moveDriver(ev: RaceEvent, id: string, heat: number, from = -1) {
+  if (from < 0) from = ev.heats.findIndex((h) => h.drivers.includes(id));
+  if (!canEditHeats(ev) || heat < 0 || heat > ev.heats.length || from < 0 || from >= ev.heats.length || from === heat) return false;
+  const old = ev.heats[from];
+  if (!old.drivers.includes(id) || isComputer(ev, id)) return false;
+  if (heat < ev.heats.length) {
+    const to = ev.heats[heat];
+    if (to.cls !== old.cls) return false;
+    if (to.drivers.length >= ev.config.heatSize) {
+      const bot = to.drivers.filter((d) => isComputer(ev, d)).at(-1);
+      if (bot === undefined) return false;
+      to.drivers = to.drivers.filter((d) => d !== bot);
+      old.drivers.push(bot);
+    }
+    to.drivers.push(id);
+  } else {
+    let after = from;
+    while (after + 1 < ev.heats.length && ev.heats[after + 1].cls === old.cls) after += 1;
+    ev.heats.splice(after + 1, 0, { cls: old.cls, drivers: [id] });
+  }
+  old.drivers = old.drivers.filter((d) => d !== id);
+  ev.heats = ev.heats.filter((h) => h.drivers.length > 0);
+  fillHeats(ev);
   rebuildQualifying(ev);
   return true;
 }
 
-function finalStarted(ev: RaceEvent, letter: string) {
-  return ev.races.some((r) => r.kind === "final" && r.letter === letter && r.results !== null);
-}
+const finalStarted = (ev: RaceEvent, f: RaceEvent["finals"][number]) =>
+  ev.races.some((r) => r.kind === "final" && r.cls === f.cls && r.letter === f.letter && r.results !== null);
 
 /** Drops a driver who left: out of the heats and any race not yet run. */
 export function removeDriver(ev: RaceEvent, id: string) {
   ev.entries = ev.entries.filter((e) => e.id !== id);
-  ev.heats = ev.heats.map((h) => h.filter((x) => x !== id)).filter((h) => h.length > 0);
+  ev.heats = ev.heats.map((h) => ({ ...h, drivers: h.drivers.filter((x) => x !== id) })).filter((h) => h.drivers.length > 0);
+  fillHeats(ev);
   for (let i = ev.current; i < ev.races.length; i++) ev.races[i].drivers = ev.races[i].drivers.filter((x) => x !== id);
   for (const f of ev.finals) {
-    if (ev.stage !== "finals" || !finalStarted(ev, f.letter)) f.drivers = f.drivers.filter((x) => x !== id);
+    if (ev.stage !== "finals" || !finalStarted(ev, f)) f.drivers = f.drivers.filter((x) => x !== id);
   }
 }
 
-function makeRace(kind: EventRace["kind"], round: number, heat: number, letter: string, leg: number, minutes: number, drivers: string[]): EventRace {
-  return { kind, round, heat, letter, leg, minutes, drivers: [...drivers], results: null };
+function makeRace(ev: RaceEvent, kind: EventRace["kind"], cls: string, round: number, heat: number, letter: string, leg: number, minutes: number, drivers: string[]): EventRace {
+  return { kind, cls, tag: ev.config.classes.length > 1 ? classNameOf(cls) : "", round, heat, letter, leg, minutes, drivers: [...drivers], results: null };
 }
 
 /** Starts the event: the seeding run or the first qualifying round. */
 export function startEvent(ev: RaceEvent, random: () => number = Math.random) {
-  if (ev.stage !== "setup" || ev.entries.length < 1) return;
+  if (ev.stage !== "setup" || ev.heats.length === 0) return;
   ev.races = [];
   ev.current = 0;
   if (ev.config.seeding) {
-    const ids = ev.entries.map((e) => e.id);
-    shuffle(ids, random);
-    heatsFromOrder(ids).forEach((heat, i) => ev.races.push(makeRace("seed", 1, i + 1, "", 1, ev.config.seedMinutes, heat)));
+    let h = 1;
+    for (const cls of ev.config.classes) {
+      // Dealt out, people first, so there's somebody in every heat.
+      const them = inClass(ev, cls).filter((e) => !e.ai).map((e) => e.id);
+      const bots = inClass(ev, cls).filter((e) => e.ai).map((e) => e.id);
+      shuffle(them, random);
+      shuffle(bots, random);
+      const all = [...them, ...bots];
+      const heats: string[][] = Array.from({ length: Math.ceil(all.length / ev.config.heatSize) }, () => []);
+      all.forEach((id, i) => heats[i % heats.length].push(id));
+      for (const heat of heats) ev.races.push(makeRace(ev, "seed", cls, 1, h++, "", 1, ev.config.seedMinutes, heat));
+    }
     ev.stage = "seeding";
   } else {
     ev.stage = "qualifying";
@@ -213,7 +481,7 @@ export function rebuildQualifying(ev: RaceEvent) {
   if (ev.stage !== "qualifying") return;
   ev.races = ev.races.filter((r) => r.kind !== "qual");
   for (let round = 1; round <= ev.config.rounds; round++) {
-    ev.heats.forEach((heat, i) => ev.races.push(makeRace("qual", round, i + 1, "", 1, ev.config.heatMinutes, heat)));
+    ev.heats.forEach((heat, i) => ev.races.push(makeRace(ev, "qual", heat.cls, round, i + 1, "", 1, ev.config.heatMinutes, heat.drivers)));
   }
 }
 
@@ -222,9 +490,10 @@ export function nextRace(ev: RaceEvent): EventRace | null {
 }
 
 export function raceTitle(race: EventRace) {
-  if (race.kind === "seed") return `Seeding · Heat ${race.heat}`;
-  if (race.kind === "qual") return `Qualifying round ${race.round} · Heat ${race.heat}`;
-  return `${race.letter} Final` + ((race.legs ?? 1) > 1 ? ` · Leg ${race.leg}` : "");
+  const tag = race.tag ? ` · ${race.tag}` : "";
+  if (race.kind === "seed") return `Seeding · Heat ${race.heat}${tag}`;
+  if (race.kind === "qual") return `Qualifying round ${race.round} · Heat ${race.heat}${tag}`;
+  return `${race.tag ? `${race.tag} ` : ""}${race.letter} Final` + ((race.legs ?? 1) > 1 ? ` · Leg ${race.leg}` : "");
 }
 
 /** a before b: more laps, then the earlier time (exact ties: by driver id). */
@@ -263,24 +532,26 @@ export function record(ev: RaceEvent, results: RaceResult[]) {
   ev.current += 1;
   if (ev.current < ev.races.length) return;
   if (ev.stage === "seeding") {
-    ev.heats = heatsFromOrder(seedingOrder(ev));
+    ev.heats = [];
+    for (const cls of ev.config.classes) addHeats(ev, cls, seedingOrder(ev, cls));
     ev.stage = "qualifying";
     rebuildQualifying(ev);
   } else if (ev.stage === "qualifying") {
-    ev.finals = finalSplit(
-      qualifyingTable(ev).map((r) => r.id),
-      ev.config
-    );
+    ev.finals = [];
+    for (const cls of ev.config.classes) {
+      const ids = qualifyingTable(ev, cls).map((r) => r.id);
+      if (ids.length > 0) ev.finals.push(...finalSplit(ids, ev.config).map((f) => ({ cls, ...f })));
+    }
     ev.stage = "break";
   } else if (ev.stage === "finals") {
     nextFinal(ev, race);
   }
 }
 
-export function seedingOrder(ev: RaceEvent) {
-  const rows = ev.entries.map((e) => {
+export function seedingOrder(ev: RaceEvent, cls = ev.config.classes[0]) {
+  const rows = inClass(ev, cls).map((e) => {
     let best: RaceResult | null = null;
-    for (const race of ev.races) if (race.kind === "seed") best = resultIn(race, e.id) ?? best;
+    for (const race of ev.races) if (race.kind === "seed" && race.cls === cls) best = resultIn(race, e.id) ?? best;
     return { ...none(best), id: e.id };
   });
   return rows.sort(order(better)).map((r) => r.id);
@@ -296,11 +567,12 @@ export type QualifyingRow = {
   counted: number[];
 };
 
-/** The qualifying table, best first. */
-export function qualifyingTable(ev: RaceEvent): QualifyingRow[] {
+/** A class's qualifying table, best first. */
+export function qualifyingTable(ev: RaceEvent, cls = ev.config.classes[0]): QualifyingRow[] {
   const cfg = ev.config;
-  const n = ev.entries.length;
-  const rows: QualifyingRow[] = ev.entries.map((e) => ({
+  const entered = inClass(ev, cls);
+  const n = entered.length;
+  const rows: QualifyingRow[] = entered.map((e) => ({
     id: e.id,
     name: e.name,
     results: Array(cfg.rounds).fill(null),
@@ -311,7 +583,7 @@ export function qualifyingTable(ev: RaceEvent): QualifyingRow[] {
   }));
   for (let round = 1; round <= cfg.rounds; round++) {
     const all: RaceResult[] = [];
-    for (const race of ev.races) if (race.kind === "qual" && race.round === round && race.results) all.push(...race.results);
+    for (const race of ev.races) if (race.kind === "qual" && race.cls === cls && race.round === round && race.results) all.push(...race.results);
     all.sort(order(better));
     all.forEach((r, i) => {
       const row = rows.find((x) => x.id === r.id);
@@ -364,7 +636,7 @@ export function finalSplit(order_: string[], cfg: EventConfig) {
   const direct = size - (cfg.bumpUps ? cfg.bumpCount : 0);
   let count = n <= size ? 1 : 1 + Math.ceil((n - size) / direct);
   count = Math.min(count, LETTERS.length);
-  const finals: RaceEvent["finals"] = [];
+  const finals: Array<{ letter: string; drivers: string[] }> = [];
   let at = 0;
   for (let i = 0; i < count; i++) {
     const take = i < count - 1 ? direct : n - at;
@@ -378,27 +650,65 @@ export function finalSplit(order_: string[], cfg: EventConfig) {
 export function startFinals(ev: RaceEvent) {
   if (ev.stage !== "break" || ev.finals.length === 0) return;
   ev.stage = "finals";
-  addFinal(ev, ev.finals.length - 1, 1);
+  addFinal(ev);
 }
 
-function addFinal(ev: RaceEvent, index: number, leg: number) {
-  const f = ev.finals[index];
-  const race = makeRace("final", 0, 0, f.letter, leg, ev.config.finalMinutes, f.drivers);
-  race.legs = index === 0 ? ev.config.aLegs : 1;
+/**
+ * The order the finals run in: [its place in ev.finals, leg]. Lowest letter
+ * first, the classes in turn; then the A finals, a leg of each at a time.
+ */
+export function finalPlan(ev: RaceEvent): Array<[number, number]> {
+  const plan: Array<[number, number]> = [];
+  for (let letter = LETTERS.length - 1; letter > 0; letter--) {
+    ev.finals.forEach((f, i) => {
+      if (f.letter === LETTERS[letter]) plan.push([i, 1]);
+    });
+  }
+  for (let leg = 1; leg <= ev.config.aLegs; leg++) {
+    ev.finals.forEach((f, i) => {
+      if (f.letter === "A") plan.push([i, leg]);
+    });
+  }
+  return plan;
+}
+
+/** The next final of the plan, or the end of the event. */
+function addFinal(ev: RaceEvent) {
+  const turn = finalPlan(ev)[ev.races.filter((r) => r.kind === "final").length];
+  if (!turn) {
+    ev.stage = "done";
+    return;
+  }
+  const f = ev.finals[turn[0]];
+  const race = makeRace(ev, "final", f.cls, 0, 0, f.letter, turn[1], ev.config.finalMinutes, f.drivers);
+  race.legs = f.letter === "A" ? ev.config.aLegs : 1;
   ev.races.push(race);
 }
 
 function nextFinal(ev: RaceEvent, done: EventRace) {
   const index = LETTERS.indexOf(done.letter);
-  if (index === 0) {
-    if (done.leg < ev.config.aLegs) addFinal(ev, 0, done.leg + 1);
-    else ev.stage = "done";
-    return;
+  if (index > 0 && ev.config.bumpUps) {
+    const up = ev.finals.find((f) => f.cls === done.cls && f.letter === LETTERS[index - 1]);
+    for (const r of (done.results ?? []).slice(0, ev.config.bumpCount)) up?.drivers.push(r.id);
   }
-  if (ev.config.bumpUps) {
-    for (const r of (done.results ?? []).slice(0, ev.config.bumpCount)) ev.finals[index - 1].drivers.push(r.id);
-  }
-  addFinal(ev, index - 1, 1);
+  addFinal(ev);
+}
+
+/** Is it a race with nobody but computer drivers in it? */
+export const onlyComputers = (ev: RaceEvent, race: EventRace) => race.drivers.length > 0 && race.drivers.every((id) => isComputer(ev, id));
+
+/** Results for a race with nobody but computer drivers in it, which isn't run: each does as well as in its best run so far. */
+export function paperResults(ev: RaceEvent, race: EventRace): RaceResult[] {
+  return race.drivers.map((id) => {
+    let best = Infinity; // s a lap
+    for (const r of ev.races) {
+      const x = r.cls === race.cls ? resultIn(r, id) : null;
+      if (x && x.laps > 0) best = Math.min(best, x.time / x.laps);
+    }
+    if (best === Infinity) return { id, laps: 0, time: 0 };
+    const laps = Math.ceil((race.minutes * 60) / best - 1e-9);
+    return { id, laps, time: Math.round(laps * best * 1000) / 1000 };
+  });
 }
 
 export type FinalRow = {
@@ -413,9 +723,9 @@ export type FinalRow = {
 };
 
 /** A final's table, best first. Several legs: position points, the best aCountBest count, ties by the best single leg. */
-export function finalTable(ev: RaceEvent, letter: string): FinalRow[] {
-  const legs = ev.races.filter((r) => r.kind === "final" && r.letter === letter);
-  const drivers = ev.finals.find((f) => f.letter === letter)?.drivers ?? [];
+export function finalTable(ev: RaceEvent, letter: string, cls = ev.config.classes[0]): FinalRow[] {
+  const legs = ev.races.filter((r) => r.kind === "final" && r.cls === cls && r.letter === letter);
+  const drivers = ev.finals.find((f) => f.cls === cls && f.letter === letter)?.drivers ?? [];
   const n = drivers.length;
   const count = letter === "A" ? ev.config.aCountBest : 1;
   const rows: FinalRow[] = drivers.map((id) => {
@@ -452,12 +762,13 @@ export function finalTable(ev: RaceEvent, letter: string): FinalRow[] {
   );
 }
 
-/** Everyone's overall position: the A final, then the B final (less anyone bumped up), and so on. */
-export function overall(ev: RaceEvent) {
+/** A class's overall positions: the A final, then the B final (less anyone bumped up), and so on. */
+export function overall(ev: RaceEvent, cls = ev.config.classes[0]) {
   const out: Array<{ id: string; name: string; position: number; letter: string }> = [];
   const placed = new Set<string>();
   for (const f of ev.finals) {
-    for (const row of finalTable(ev, f.letter)) {
+    if (f.cls !== cls) continue;
+    for (const row of finalTable(ev, f.letter, cls)) {
       if (placed.has(row.id)) continue;
       placed.add(row.id);
       out.push({ id: row.id, name: row.name, position: out.length + 1, letter: f.letter });
@@ -480,19 +791,22 @@ export function formatResult(r: RaceResult | null | undefined) {
   return `${r.laps} lap${r.laps === 1 ? "" : "s"} in ${m}:${(r.time - m * 60).toFixed(2).padStart(5, "0")}`;
 }
 
-/** A stored event (raceEvents: heats as [{drivers}]) back in this shape. */
+/** A stored event (raceEvents) back in this shape. */
 export function eventFromDoc(doc: Record<string, unknown>): RaceEvent & Record<string, unknown> {
-  const heats = Array.isArray(doc.heats) ? doc.heats : [];
-  return {
+  const list = <T,>(v: unknown) => (Array.isArray(v) ? (v as T[]) : []);
+  const ev = {
     ...doc,
-    config: cleanConfig((doc.config as Partial<EventConfig>) ?? {}),
-    entries: Array.isArray(doc.entries) ? (doc.entries as RaceEvent["entries"]) : [],
+    config: ((doc.config && typeof doc.config === "object" ? doc.config : {}) as EventConfig),
+    entries: list<Entry>(doc.entries),
     stage: (doc.stage as EventStage) ?? "setup",
-    heats: heats.map((h) => (Array.isArray((h as { drivers?: string[] })?.drivers) ? (h as { drivers: string[] }).drivers : [])),
-    races: Array.isArray(doc.races) ? (doc.races as EventRace[]) : [],
-    finals: Array.isArray(doc.finals) ? (doc.finals as RaceEvent["finals"]) : [],
+    heats: list<Heat>(doc.heats),
+    races: list<EventRace>(doc.races),
+    finals: list<RaceEvent["finals"][number]>(doc.finals),
     current: Number(doc.current) || 0,
   };
+  upgradeEvent(ev);
+  ev.config = cleanConfig(ev.config);
+  return ev;
 }
 
 /** The event as raceEvents stores it (Firestore can't hold arrays of arrays). */
@@ -505,7 +819,7 @@ export function eventToDoc(ev: RaceEvent) {
     finals: ev.finals,
     current: ev.current,
     trackName: ev.trackName ?? "",
-    heats: ev.heats.map((drivers) => ({ drivers })),
-    drivers: ev.entries.map((e) => e.id),
+    heats: ev.heats,
+    drivers: people(ev),
   };
 }

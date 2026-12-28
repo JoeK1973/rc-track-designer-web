@@ -227,6 +227,13 @@ export class RoomConnection {
     return this.indexOf.get(peerId)!;
   }
 
+  /** Host: that number's free again (a computer driver who isn't in the next race). */
+  freeIndex(peerId: string) {
+    const index = this.indexOf.get(peerId);
+    if (index !== undefined) this.idAt.delete(index);
+    this.indexOf.delete(peerId);
+  }
+
   setIndices(entries: Array<{ id: string; index: number }>) {
     this.indexOf.clear();
     this.idAt.clear();

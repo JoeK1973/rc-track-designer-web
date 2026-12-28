@@ -8,7 +8,7 @@ import Link from "next/link";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { listEvents, type StoredEvent } from "@/lib/online/raceEventStore";
-import { overall } from "@/lib/online/raceEvent";
+import { classNameOf, overall, people } from "@/lib/online/raceEvent";
 import { EventTables } from "@/components/drive/EventPanel";
 import styles from "./results.module.css";
 
@@ -78,7 +78,7 @@ export default function ResultsPage() {
           <section className={styles.card}>
             <h2>{open.trackName || "Unnamed track"}</h2>
             <p className={styles.meta} style={{ color: "#aeb9c2" }}>
-              {dateText(open.updatedAt)} · hosted by {open.hostName || "?"} · {open.entries.length} drivers ·{" "}
+              {dateText(open.updatedAt)} · hosted by {open.hostName || "?"} · {people(open).length} drivers ·{" "}
               {open.stage === "done" ? "Finished" : "Qualifying done"}
             </p>
             <EventTables ev={open} selfId={user.uid} />
@@ -89,17 +89,20 @@ export default function ResultsPage() {
       ) : (
         <div className={styles.list}>
           {events.map((ev) => {
-            const winner = ev.stage === "done" ? overall(ev)[0]?.name : "";
+            const won = ev.stage !== "done" ? [] : ev.config.classes.flatMap((cls) => {
+              const first = overall(ev, cls)[0];
+              return first ? [first.name + (ev.config.classes.length > 1 ? ` (${classNameOf(cls)})` : "")] : [];
+            });
             return (
               <button key={ev.id} type="button" className={styles.item} onClick={() => show(ev)}>
                 <span>
                   <strong>{ev.trackName || "Unnamed track"}</strong>
                   <br />
                   <span className={styles.meta}>
-                    {dateText(ev.updatedAt)} · hosted by {ev.hostName || "?"} · {ev.entries.length} drivers
+                    {dateText(ev.updatedAt)} · hosted by {ev.hostName || "?"} · {people(ev).length} drivers
                   </span>
                 </span>
-                <span className={styles.meta}>{ev.stage === "done" ? (winner ? `Winner: ${winner}` : "Finished") : "Qualifying done"}</span>
+                <span className={styles.meta}>{ev.stage === "done" ? (won.length > 0 ? `Winner${won.length === 1 ? "" : "s"}: ${won.join(", ")}` : "Finished") : "Qualifying done"}</span>
               </button>
             );
           })}

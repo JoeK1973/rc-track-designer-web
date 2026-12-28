@@ -27,7 +27,7 @@ export type Announcement = {
 };
 
 /** say: now drops what's still being said, next only what's waiting to be said. */
-export type VoiceEvent = { say: string; now: boolean; next?: boolean } | { beep: "tick" | "start" };
+export type VoiceEvent = { say: string; now: boolean } | { beep: "tick" | "start" };
 
 /** "2 minutes", "1 minute 30 seconds" */
 export function duration(seconds: number) {
@@ -53,7 +53,7 @@ export class Announcer {
     if (i.over && i.over.id === this.id && this.over !== this.id) {
       this.over = this.id;
       // (straight away: the finishing order says the rest)
-      out.push({ say: `Race over${i.over.order.length ? `. The finishing order was ${i.over.order.join(", ")}` : ""}`, now: false, next: true });
+      out.push({ say: `Race over${i.over.order.length ? `. The finishing order was ${i.over.order.join(", ")}` : ""}`, now: false });
     }
     if (i.id !== this.id) {
       this.id = i.id;

@@ -17,7 +17,7 @@ export default function ReadyPanel({ race, snapshot, selfId }: { race: OnlineRac
   const place = (p: Player) => (times.findIndex((r) => r.id === p.id) + times.length + 1) % (times.length + 1); // (no time: last)
   const shown = snapshot.event
     ? snapshot.players.filter((p) => due.includes(p.id))
-    : [...snapshot.players].sort((a, b) => place(a) - place(b));
+    : snapshot.players.filter((p) => !p.ai).sort((a, b) => place(a) - place(b));
   const lapOf = (p: Player) => {
     const row = times.find((r) => r.id === p.id);
     return row ? `${row.best.toFixed(3)} (${row.laps} lap${row.laps === 1 ? "" : "s"})` : "no time";

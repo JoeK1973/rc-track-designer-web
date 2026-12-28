@@ -5,6 +5,8 @@
 			"aLegs": 3,
 			"bumpCount": 2,
 			"bumpUps": true,
+			"finalSize": 6,
+			"heatSize": 6,
 			"ranking": "split",
 			"rounds": 3
 		},
@@ -45,6 +47,7 @@
 		"expect": {
 			"finals": [
 				{
+					"cls": "club",
 					"drivers": [
 						"d8",
 						"d7",
@@ -56,6 +59,7 @@
 					"letter": "A"
 				},
 				{
+					"cls": "club",
 					"drivers": [
 						"d4",
 						"d3",
@@ -470,6 +474,7 @@
 		"expect": {
 			"finals": [
 				{
+					"cls": "club",
 					"drivers": [
 						"d5",
 						"d4",
@@ -648,5 +653,4693 @@
 			}
 		],
 		"name": "round by round"
+	},
+	{
+		"config": {
+			"aLegs": 2,
+			"bumpCount": 1,
+			"bumpUps": true,
+			"classes": [
+				"frontie",
+				"club"
+			],
+			"finalSize": 3,
+			"heatSize": 4,
+			"limits": {
+				"classic": {
+					"tyres": "rubber"
+				},
+				"club": {
+					"minFdr": 3.0
+				},
+				"f1": {
+					"tyres": "foam"
+				},
+				"frontie": {
+					"minFdr": 4.52
+				}
+			},
+			"rounds": 2
+		},
+		"entries": [
+			{
+				"classes": [
+					"club",
+					"frontie"
+				],
+				"id": "d1",
+				"name": "Driver 1"
+			},
+			{
+				"classes": [
+					"club",
+					"frontie"
+				],
+				"id": "d2",
+				"name": "Driver 2"
+			},
+			{
+				"classes": [
+					"club",
+					"frontie"
+				],
+				"id": "d3",
+				"name": "Driver 3"
+			},
+			{
+				"classes": [
+					"club"
+				],
+				"id": "d4",
+				"name": "Driver 4"
+			},
+			{
+				"classes": [
+					"club"
+				],
+				"id": "d5",
+				"name": "Driver 5"
+			},
+			{
+				"classes": [
+					"club"
+				],
+				"id": "d6",
+				"name": "Driver 6"
+			},
+			{
+				"classes": [
+					"frontie"
+				],
+				"id": "d7",
+				"name": "Driver 7"
+			}
+		],
+		"expect": {
+			"finals": [
+				{
+					"cls": "club",
+					"drivers": [
+						"d6",
+						"d4",
+						"d5"
+					],
+					"letter": "A"
+				},
+				{
+					"cls": "club",
+					"drivers": [
+						"d5",
+						"d3",
+						"d1"
+					],
+					"letter": "B"
+				},
+				{
+					"cls": "club",
+					"drivers": [
+						"d2",
+						"d1"
+					],
+					"letter": "C"
+				},
+				{
+					"cls": "frontie",
+					"drivers": [
+						"d7",
+						"d3",
+						"d1"
+					],
+					"letter": "A"
+				},
+				{
+					"cls": "frontie",
+					"drivers": [
+						"d2",
+						"d1"
+					],
+					"letter": "B"
+				}
+			],
+			"order": [
+				"Qualifying round 1 · Heat 1 · Club",
+				"Qualifying round 1 · Heat 2 · Club",
+				"Qualifying round 1 · Heat 3 · Frontie",
+				"Qualifying round 2 · Heat 1 · Club",
+				"Qualifying round 2 · Heat 2 · Club",
+				"Qualifying round 2 · Heat 3 · Frontie",
+				"Club C Final",
+				"Club B Final",
+				"Frontie B Final",
+				"Club A Final · Leg 1",
+				"Frontie A Final · Leg 1",
+				"Club A Final · Leg 2",
+				"Frontie A Final · Leg 2"
+			],
+			"overall": [
+				"d6",
+				"d5",
+				"d4",
+				"d3",
+				"d1",
+				"d2"
+			],
+			"qualifying": [
+				"d6",
+				"d4",
+				"d5",
+				"d3",
+				"d2",
+				"d1"
+			]
+		},
+		"expect2": {
+			"cls": "frontie",
+			"overall": [
+				"d7",
+				"d3",
+				"d1",
+				"d2"
+			],
+			"qualifying": [
+				"d7",
+				"d3",
+				"d2",
+				"d1"
+			]
+		},
+		"log": [
+			{
+				"drivers": [
+					"d4",
+					"d5",
+					"d6"
+				],
+				"results": [
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.0
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 307.1
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 305.4
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 311.1
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 309.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.7
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d7"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 311.1
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 309.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.7
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 303.7
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d4",
+					"d5",
+					"d6"
+				],
+				"results": [
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 308.1
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 306.4
+					},
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.7
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 310.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d1",
+					"d2",
+					"d3",
+					"d7"
+				],
+				"results": [
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 310.4
+					},
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 308.7
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 307.0
+					},
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 303.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d2",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 310.1
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d5",
+					"d3",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.0
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 308.4
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d2",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d2",
+						"laps": 10,
+						"time": 310.1
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d6",
+					"d4",
+					"d5"
+				],
+				"results": [
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 306.1
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 306.7
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d7",
+					"d3",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 304.4
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 308.4
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.0
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d6",
+					"d4",
+					"d5"
+				],
+				"results": [
+					{
+						"id": "d6",
+						"laps": 12,
+						"time": 304.0
+					},
+					{
+						"id": "d4",
+						"laps": 11,
+						"time": 307.4
+					},
+					{
+						"id": "d5",
+						"laps": 11,
+						"time": 305.7
+					}
+				]
+			},
+			{
+				"drivers": [
+					"d7",
+					"d3",
+					"d1"
+				],
+				"results": [
+					{
+						"id": "d7",
+						"laps": 12,
+						"time": 305.1
+					},
+					{
+						"id": "d3",
+						"laps": 11,
+						"time": 309.1
+					},
+					{
+						"id": "d1",
+						"laps": 10,
+						"time": 309.7
+					}
+				]
+			}
+		],
+		"name": "two classes"
+	},
+	{
+		"name": "from before classes",
+		"old": {
+			"config": {
+				"aCountBest": 1,
+				"aLegs": 1,
+				"bumpUps": false,
+				"countBest": 1,
+				"finalSize": 6,
+				"heatMinutes": 5,
+				"ranking": "split",
+				"rounds": 1
+			},
+			"current": 2,
+			"entries": [
+				{
+					"id": "a",
+					"name": "A"
+				},
+				{
+					"id": "b",
+					"name": "B"
+				}
+			],
+			"finals": [
+				{
+					"drivers": [
+						"b",
+						"a"
+					],
+					"letter": "A"
+				}
+			],
+			"heats": [
+				[
+					"a",
+					"b"
+				]
+			],
+			"races": [
+				{
+					"drivers": [
+						"a",
+						"b"
+					],
+					"heat": 1,
+					"kind": "qual",
+					"leg": 1,
+					"letter": "",
+					"minutes": 5,
+					"results": [
+						{
+							"id": "b",
+							"laps": 9,
+							"time": 301.0
+						},
+						{
+							"id": "a",
+							"laps": 8,
+							"time": 301.0
+						}
+					],
+					"round": 1
+				},
+				{
+					"drivers": [
+						"b",
+						"a"
+					],
+					"heat": 0,
+					"kind": "final",
+					"leg": 1,
+					"legs": 1,
+					"letter": "A",
+					"minutes": 5,
+					"results": [
+						{
+							"id": "a",
+							"laps": 9,
+							"time": 300.5
+						},
+						{
+							"id": "b",
+							"laps": 9,
+							"time": 301.0
+						}
+					],
+					"round": 0
+				}
+			],
+			"stage": "done"
+		},
+		"upgraded": {
+			"config": {
+				"aCountBest": 1,
+				"aLegs": 1,
+				"bumpUps": false,
+				"classes": [
+					""
+				],
+				"countBest": 1,
+				"fill": false,
+				"fillLevel": "medium",
+				"finalSize": 6,
+				"heatMinutes": 5,
+				"heatSize": 6,
+				"limits": {},
+				"ranking": "split",
+				"rounds": 1
+			},
+			"current": 2,
+			"entries": [
+				{
+					"classes": [
+						""
+					],
+					"id": "a",
+					"name": "A"
+				},
+				{
+					"classes": [
+						""
+					],
+					"id": "b",
+					"name": "B"
+				}
+			],
+			"finals": [
+				{
+					"cls": "",
+					"drivers": [
+						"b",
+						"a"
+					],
+					"letter": "A"
+				}
+			],
+			"heats": [
+				{
+					"cls": "",
+					"drivers": [
+						"a",
+						"b"
+					]
+				}
+			],
+			"races": [
+				{
+					"cls": "",
+					"drivers": [
+						"a",
+						"b"
+					],
+					"heat": 1,
+					"kind": "qual",
+					"leg": 1,
+					"letter": "",
+					"minutes": 5,
+					"results": [
+						{
+							"id": "b",
+							"laps": 9,
+							"time": 301.0
+						},
+						{
+							"id": "a",
+							"laps": 8,
+							"time": 301.0
+						}
+					],
+					"round": 1,
+					"tag": ""
+				},
+				{
+					"cls": "",
+					"drivers": [
+						"b",
+						"a"
+					],
+					"heat": 0,
+					"kind": "final",
+					"leg": 1,
+					"legs": 1,
+					"letter": "A",
+					"minutes": 5,
+					"results": [
+						{
+							"id": "a",
+							"laps": 9,
+							"time": 300.5
+						},
+						{
+							"id": "b",
+							"laps": 9,
+							"time": 301.0
+						}
+					],
+					"round": 0,
+					"tag": ""
+				}
+			],
+			"stage": "done"
+		}
+	},
+	{
+		"name": "setting up",
+		"start": [
+			{
+				"id": "d1",
+				"name": "Driver 1"
+			},
+			{
+				"id": "d2",
+				"name": "Driver 2"
+			},
+			{
+				"id": "d3",
+				"name": "Driver 3"
+			}
+		],
+		"steps": [
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"ai1",
+							"ai2",
+							"ai3",
+							"ai4",
+							"ai5"
+						]
+					}
+				],
+				"op": "",
+				"with": null
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"ai1",
+							"ai2",
+							"ai3",
+							"ai4"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d4",
+					"Driver 4"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai1",
+							"ai2",
+							"ai3"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d5",
+					"Driver 5"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"d6",
+							"ai1",
+							"ai2"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d6",
+					"Driver 6"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"d6",
+							"d7",
+							"ai1"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d7",
+					"Driver 7"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"d6",
+							"d7",
+							"d8"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d8",
+					"Driver 8"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"ai1",
+							"ai2",
+							"ai3",
+							"ai4"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai5",
+							"ai6",
+							"ai7"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d9",
+					"Driver 9"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1",
+							"ai2",
+							"ai3"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai5",
+							"ai6",
+							"ai7"
+						]
+					}
+				],
+				"op": "add",
+				"with": [
+					"d10",
+					"Driver 10"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 8,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1",
+							"ai2",
+							"ai3"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai5",
+							"ai6",
+							"ai7"
+						]
+					}
+				],
+				"op": "level",
+				"with": [
+					"ai2",
+					"hard"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2"
+						]
+					}
+				],
+				"op": "config",
+				"with": {
+					"heatSize": 6
+				}
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"d2"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d3",
+							"d4",
+							"d5",
+							"ai2",
+							"ai1"
+						]
+					}
+				],
+				"op": "move",
+				"with": [
+					"d2",
+					0,
+					-1
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d10",
+							"d2",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d3",
+							"d4",
+							"d5",
+							"d9",
+							"ai2"
+						]
+					}
+				],
+				"op": "move",
+				"with": [
+					"d9",
+					1,
+					-1
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d10",
+							"d2",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d3",
+							"d4",
+							"d5",
+							"d9",
+							"ai2"
+						]
+					}
+				],
+				"op": "move",
+				"with": [
+					"d9",
+					9,
+					0
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2"
+						]
+					}
+				],
+				"op": "config",
+				"with": {
+					"classes": [
+						"frontie",
+						"club"
+					],
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					}
+				}
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6",
+							"ai7"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d1",
+					"frontie",
+					true
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d5",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d5",
+					"frontie",
+					true
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d5",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6"
+						]
+					}
+				],
+				"op": "level",
+				"with": [
+					"ai9",
+					"easy"
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "medium",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "medium",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2",
+							"ai7"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d5",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d1",
+					"club",
+					false
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "hard",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d5",
+						"name": "Driver 5"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4",
+							"d5",
+							"ai2",
+							"ai7"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d5",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6"
+						]
+					}
+				],
+				"op": "levels",
+				"with": "hard"
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "hard",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 6,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai5",
+						"name": "Tom (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai6",
+						"name": "Ella (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai7",
+						"name": "Kenji (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"club"
+						],
+						"id": "ai8",
+						"name": "Nina (AI)"
+					},
+					{
+						"ai": "hard",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai9",
+						"name": "Oscar (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8",
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4",
+							"ai2",
+							"ai7",
+							"ai8"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"ai3",
+							"ai4",
+							"ai5",
+							"ai6",
+							"ai9"
+						]
+					}
+				],
+				"op": "remove",
+				"with": "d5"
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai4",
+						"name": "Sofia (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"ai3",
+							"ai4"
+						]
+					}
+				],
+				"op": "config",
+				"with": {
+					"fillLevel": "easy",
+					"heatSize": 3
+				}
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d2",
+							"ai3"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d2",
+					"frontie",
+					true
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d3",
+					"frontie",
+					true
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"club",
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"club",
+							"frontie"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"club"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"club"
+						],
+						"id": "ai1",
+						"name": "Max (AI)"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai2",
+						"name": "Lena (AI)"
+					},
+					{
+						"ai": "easy",
+						"classes": [
+							"frontie"
+						],
+						"id": "ai3",
+						"name": "Ravi (AI)"
+					}
+				],
+				"heats": [
+					{
+						"cls": "club",
+						"drivers": [
+							"d9",
+							"d10",
+							"ai1"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d6",
+							"d7",
+							"d8"
+						]
+					},
+					{
+						"cls": "club",
+						"drivers": [
+							"d2",
+							"d3",
+							"d4"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d3",
+							"d4",
+							"ai2"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d2",
+							"ai3"
+						]
+					}
+				],
+				"op": "enter",
+				"with": [
+					"d4",
+					"frontie",
+					true
+				]
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": true,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					}
+				],
+				"heats": [
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d8",
+							"d9",
+							"d10"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d4",
+							"d6",
+							"d7"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3"
+						]
+					}
+				],
+				"op": "config",
+				"with": {
+					"classes": [
+						"frontie"
+					]
+				}
+			},
+			{
+				"config": {
+					"aCountBest": 1,
+					"aLegs": 1,
+					"breakMinutes": 10,
+					"breakOn": false,
+					"bumpCount": 2,
+					"bumpUps": false,
+					"classes": [
+						"frontie"
+					],
+					"countBest": 2,
+					"fill": false,
+					"fillLevel": "easy",
+					"finalMinutes": 5,
+					"finalSize": 8,
+					"gapSeconds": 120,
+					"heatMinutes": 5,
+					"heatSize": 3,
+					"limits": {
+						"frontie": {
+							"minFdr": 4.5
+						}
+					},
+					"ranking": "split",
+					"rounds": 3,
+					"seedMinutes": 2,
+					"seeding": false
+				},
+				"entries": [
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d1",
+						"name": "Driver 1"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d2",
+						"name": "Driver 2"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d3",
+						"name": "Driver 3"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d4",
+						"name": "Driver 4"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d6",
+						"name": "Driver 6"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d7",
+						"name": "Driver 7"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d8",
+						"name": "Driver 8"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d9",
+						"name": "Driver 9"
+					},
+					{
+						"classes": [
+							"frontie"
+						],
+						"id": "d10",
+						"name": "Driver 10"
+					}
+				],
+				"heats": [
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d8",
+							"d9",
+							"d10"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d4",
+							"d6",
+							"d7"
+						]
+					},
+					{
+						"cls": "frontie",
+						"drivers": [
+							"d1",
+							"d2",
+							"d3"
+						]
+					}
+				],
+				"op": "config",
+				"with": {
+					"fill": false
+				}
+			}
+		]
 	}
 ]

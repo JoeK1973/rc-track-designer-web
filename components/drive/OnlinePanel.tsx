@@ -161,9 +161,9 @@ export default function OnlinePanel({
               <ReadyPanel race={race} snapshot={snapshot} selfId={selfId} />
             ) : (
               <>
-                <h3 className={styles.onlineHeading}>In the room ({snapshot.players.length})</h3>
+                <h3 className={styles.onlineHeading}>In the room ({snapshot.players.filter((p) => !p.ai).length})</h3>
                 <ul className={styles.playerList}>
-                  {snapshot.players.map((player) => (
+                  {snapshot.players.filter((p) => !p.ai).map((player) => (
                     <li key={player.id}>
                       <span>{player.name}</span>
                       {player.index === 0 && <small>host</small>}

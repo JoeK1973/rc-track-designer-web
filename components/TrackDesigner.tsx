@@ -130,7 +130,7 @@ function orientStartLine(a: CanvasPoint, b: CanvasPoint, arrow: { rotation: numb
   return dir.x * Math.cos(heading) + dir.y * Math.sin(heading) < 0 ? { a: line.b, b: line.a } : line;
 }
 
-/** Where a heat's six cars line up behind a start line (two rows of three, 10 cm apart), as the sim places them on a straight. */
+/** Where a heat's eight cars line up behind a start line (rows of three, 10 cm apart), as the sim places them on a straight. */
 function startLineCarBoxes(line: DriveStartLine): Array<Array<{ x: number; y: number }>> {
   const dir = startLineDirection(line);
   const u = { x: dir.y, y: -dir.x };
@@ -138,9 +138,9 @@ function startLineCarBoxes(line: DriveStartLine): Array<Array<{ x: number; y: nu
   const carLength = 0.41;
   const carWidth = 0.19;
   const boxes: Array<Array<{ x: number; y: number }>> = [];
-  for (let row = 0; row < 2; row += 1) {
+  for (let row = 0; row < 3; row += 1) {
     const back = 0.1 + carLength / 2 + row * (carLength + 0.1);
-    for (const across of [-1, 0, 1]) {
+    for (const across of row < 2 ? [-1, 0, 1] : [-1, 0]) {
       const c = { x: mid.x - dir.x * back + u.x * across * 0.26, y: mid.y - dir.y * back + u.y * across * 0.26 };
       boxes.push(
         [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([l, w]) => ({
@@ -5718,7 +5718,7 @@ className={`placed-piece ${piece.type} ${
 
 {(() => {
   // The start line (and the one being drawn): chequered, the race direction
-  // across it, and where a heat's six cars line up behind it.
+  // across it, and where a heat's eight cars line up behind it.
   const drawing =
     startLineMode && measurementStart && measurementCurrent && distanceBetween(measurementStart, measurementCurrent) >= 0.2
       ? orientStartLine(measurementStart, measurementCurrent, directionArrow)

@@ -18,6 +18,12 @@
 // "practice" }: everyone goes to the start, a clock runs, and each driver's
 // laps ({ t: "lap" }) make a list of best ones). Older versions don't know the
 // message and just carry on driving.
+//
+// Race meetings have classes ({ t: "enter" }: a guest goes in for one, or comes
+// out) and computer drivers. The host drives those (roomDrivers.ts): for their
+// race they're in the roster like everyone else (ai: true), and their packets
+// come from the host. A version from before that (no "meeting" in its hello)
+// isn't entered and isn't sent the event: it watches.
 
 import { END_WINDOW } from "@/lib/raceEnd";
 import { needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
@@ -25,8 +31,8 @@ import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/ro
 import * as RE from "@/lib/online/raceEvent";
 import * as RB from "@/lib/online/raceBoard";
 import type { Announcement } from "@/lib/online/announcer";
-import { LIVERIES, type LiveryId } from "./carModel";
-import type { CarId } from "./carPhysics";
+import { LIVERIES, liveriesFor, type LiveryId } from "./carModel";
+import { SPEED_CLASSES, carOf, type CarId, type SpeedClass } from "./carPhysics";
 
 /** The packet's car byte: older versions know only the frontie, and draw the rest as touring cars. */
 const CAR_IDS: CarId[] = ["tc", "fwd", "mtc", "f1", "classic"];
@@ -44,6 +50,8 @@ export type Player = {
   out?: boolean;
   /** How many of the host's track changes they've followed (not a number: their version can't). */
   at?: number | null;
+  /** One of a race meeting's computer drivers. */
+  ai?: boolean;
 };
 export type Phase = "lobby" | "countdown" | "racing" | "results";
 export type Standing = {
@@ -144,16 +152,22 @@ const LOCK_MS = 30000;
 /** Finals: the beeps stop this long before the countdown ends, then the start comes after a random pause. */
 export const FINAL_BEEPS_END_MS = 3000;
 /**
- * The gap to the next race starts when the announcer has finished with the
- * last one: the last car, "race over" and the finishing order.
+ * The gap to the next race (or the comfort break) starts this long after the
+ * announcer has finished with the last one: who's finished, "race over" and
+ * the finishing order. The host's own announcer says when that is; with it off,
+ * it's about this long.
  */
+const AFTER_TALK_MS = 5000;
 const RACE_OVER_MS = 5500;
 const RACE_OVER_CAR_MS = 550;
+const MOST_TALK_MS = 45000;
 export const FINAL_PAUSE_MS = [3000, 5000];
 /** Rolling starts: the gap between cars leaving the queue, and time allowed for the last one to reach the line. */
 const RELEASE_MS = 1000;
 const ROLL_IN_MS = 15000;
 const PACKET_FLOATS = 14;
+/** What race meetings have in them, as of this version: 2, classes and computer drivers. */
+const MEETING = 2;
 
 export class OnlineRace {
   readonly connection: RoomConnection;
@@ -209,6 +223,16 @@ export class OnlineRace {
   rolling = false;
   /** Cars in the current race. */
   gridSize = 0;
+  /**
+   * The class being driven (a new meeting is for that one), and in a meeting's
+   * set-up, the one of ours we'd like to try.
+   */
+  speedClass: SpeedClass = "club";
+  private trying = "";
+  /** Host: the computer drivers' cars as they are now (roomDrivers.ts). */
+  readonly live = new Map<string, CarPose>();
+  /** Host: who has classes and computer drivers in their version's meetings. */
+  private meetingOf = new Map<string, number>();
 
   /** Called when the host starts a race: grid slot (-1: watching), local start time (ms since page load), laps (0 when timed), minutes (0 for laps). */
   get selfId() {
@@ -310,7 +334,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, web: true });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, meeting: MEETING, web: true });
       this.ping();
     }
     void peerId;
@@ -323,6 +347,7 @@ export class OnlineRace {
     }
     this.players.delete(peerId);
     this.samples.delete(peerId);
+    this.meetingOf.delete(peerId);
     this.publishRoster();
     const ev = this.eventState;
     if (ev) {
@@ -361,6 +386,7 @@ export class OnlineRace {
     switch (message.t) {
       case "hello":
         if (!host) return;
+        this.meetingOf.set(fromId, typeof message.meeting === "number" ? message.meeting : 0);
         this.players.set(fromId, {
           id: fromId,
           name: String(message.name ?? "Driver").slice(0, 24),
@@ -375,6 +401,7 @@ export class OnlineRace {
         if (this.eventState) {
           this.syncEntries();
           this.publishEvent();
+          if (!this.knowsMeetings(fromId)) this.emit({ message: `${this.players.get(fromId)!.name} can only watch: they need the latest version for race meetings.` });
         }
         if (this.snapshot.practice) this.publishPractice(fromId);
         // Someone joining mid-race watches from the lobby until the next one.
@@ -400,6 +427,9 @@ export class OnlineRace {
       }
       case "ready":
         if (host) this.markReady(fromId, message.on === true);
+        break;
+      case "enter":
+        if (host && this.eventState && RE.enter(this.eventState, fromId, String(message.cls ?? ""), message.on === true)) this.publishEvent();
         break;
       case "practice":
         if (!host) this.practiceNews(message);
@@ -458,7 +488,7 @@ export class OnlineRace {
       case "event": {
         if (host) return;
         const left = Number(message.breakLeft);
-        this.eventState = message.event && typeof message.event === "object" ? (message.event as RE.RaceEvent) : null;
+        this.eventState = message.event && typeof message.event === "object" ? RE.upgradeEvent(message.event as RE.RaceEvent) : null;
         this.breakEndsAt = left > 0 ? performance.now() + left : 0;
         const gap = typeof message.nextLeft === "number" ? message.nextLeft : null;
         this.nextAt = gap !== null && message.nextHeld !== true ? performance.now() + gap : 0;
@@ -601,8 +631,9 @@ export class OnlineRace {
     this.runRace(this.gridOrder(this.sortedPlayers().filter((p) => !p.out).map((p) => p.id)));
   }
 
-  private sortedPlayers() {
-    return [...this.players.values()].sort((a, b) => a.index - b.index);
+  /** The people in the room, in car order (not the computer's drivers). */
+  sortedPlayers() {
+    return [...this.players.values()].filter((p) => !p.ai).sort((a, b) => a.index - b.index);
   }
 
   private runRace(grid: string[]) {
@@ -742,7 +773,7 @@ export class OnlineRace {
   /** The drivers in the next race, as far as it's known who they are (empty: no race to get ready for). */
   dueDrivers(): string[] {
     if (this.busy) return [];
-    if (this.eventState) return (this.nextDue()?.drivers ?? []).filter((id) => this.players.has(id));
+    if (this.eventState) return (this.nextDue()?.drivers ?? []).filter((id) => this.players.has(id) && !this.players.get(id)!.ai);
     return [...this.players.values()].sort((a, b) => a.index - b.index).filter((p) => !p.out).map((p) => p.id);
   }
 
@@ -860,13 +891,14 @@ export class OnlineRace {
     if (this.connection.role !== "host" || !ev || this.snapshot.phase === "countdown" || this.snapshot.phase === "racing") return;
     const next = RE.nextRace(ev);
     if (!next) return;
-    const grid = RB.startOrder(ev, next).filter((id) => this.players.has(id));
-    if (grid.length === 0) {
+    const grid = RB.startOrder(ev, next).filter((id) => this.players.has(id) || RE.isComputer(ev, id));
+    if (grid.every((id) => RE.isComputer(ev, id))) {
       // Nobody in this race is still here: it counts as run.
-      RE.record(ev, []);
+      RE.record(ev, RE.paperResults(ev, next).filter((r) => grid.includes(r.id)));
       this.afterEventRace();
       return;
     }
+    this.seatComputers(grid.filter((id) => RE.isComputer(ev, id)), carOf(next.cls as SpeedClass));
     const countTo = Math.max(this.nextAt, performance.now() + LOCK_MS);
     const [least, most] = FINAL_PAUSE_MS;
     const startAt = next.kind === "final" ? countTo - FINAL_BEEPS_END_MS + least + Math.random() * (most - least) : countTo;
@@ -876,6 +908,58 @@ export class OnlineRace {
     const rolling = next.kind === "seed" || next.kind === "qual";
     this.connection.sendControl({ t: "start", startAt, laps: 0, grid, drivers: grid, minutes: next.minutes, title, rolling, countTo });
     this.beginRace(startAt, 0, grid, next.minutes, grid, title, rolling, countTo);
+  }
+
+  /** Host: these computer drivers are the ones in the room now. */
+  private seatComputers(ids: string[], car: CarId = "tc") {
+    const before = this.players.size;
+    for (const p of [...this.players.values()]) {
+      if (!p.ai) continue;
+      this.players.delete(p.id);
+      this.samples.delete(p.id);
+      this.connection.freeIndex(p.id);
+    }
+    this.live.clear();
+    // (the plain blue one last: that's what most people have)
+    const paints: LiveryId[] = [...liveriesFor(car).filter((l) => l !== "blaze"), "blaze"];
+    for (const id of ids) {
+      this.players.set(id, {
+        id,
+        name: RE.entryName(this.eventState!, id),
+        livery: paints[(Number(id.slice(2)) - 1) % paints.length],
+        car,
+        index: this.connection.assignIndex(id),
+        ready: null,
+        out: false,
+        at: this.snapshot.trackNo,
+        ai: true,
+      });
+    }
+    if (before !== this.players.size || ids.length > 0) this.publishRoster();
+  }
+
+  /** Host: the current race's computer drivers, in grid order. */
+  computers(): Array<{ id: string; slot: number; level: RE.Level; name: string }> {
+    const ev = this.eventState;
+    if (this.connection.role !== "host" || !ev || !this.busy) return [];
+    return this.snapshot.drivers.flatMap((id, slot) => {
+      const who = RE.entryOf(ev, id);
+      return who?.ai && this.players.has(id) ? [{ id, slot, level: who.ai, name: who.name }] : [];
+    });
+  }
+
+  /** Host: where a computer driver's car is, and its race: to everyone, and to ourselves as if it were another player's. */
+  sendComputer(id: string, pose: CarPose, race: { laps: number; lastCross: number }) {
+    const p = this.players.get(id);
+    if (!p) return;
+    const packet = this.packet(id, pose, race, p.livery, p.car ?? "tc");
+    this.connection.sendState(packet);
+    this.handleState(id, packet);
+  }
+
+  /** Host: a computer driver has finished. */
+  computerFinish(id: string, time: number, laps: number) {
+    if (this.connection.role === "host" && this.busy && this.players.has(id)) this.recordFinish(id, time, laps);
   }
 
   backToLobby() {
@@ -938,7 +1022,7 @@ export class OnlineRace {
 
   /** Who's racing and still in the room. */
   private racers() {
-    return [...this.players.keys()].filter((id) => this.isRacing(id));
+    return [...this.players.values()].filter((p) => (p.ai ? this.snapshot.drivers.includes(p.id) : this.isRacing(p.id))).map((p) => p.id);
   }
 
   private recordFinish(id: string, time: number, laps = -1) {
@@ -1050,6 +1134,31 @@ export class OnlineRace {
     this.connection.sendControl({ t: "ping", t0: performance.now() });
   }
 
+  private packet(id: string, pose: CarPose, race: { laps: number; lastCross: number }, livery: LiveryId, car: CarId) {
+    const buffer = new ArrayBuffer(4 + PACKET_FLOATS * 4);
+    const header = new Uint8Array(buffer, 0, 4);
+    header[0] = this.connection.indexFor(id) ?? 0;
+    header[1] = Math.max(0, LIVERY_IDS.indexOf(livery));
+    header[2] = Math.max(0, CAR_IDS.indexOf(car));
+    new Float32Array(buffer, 4, PACKET_FLOATS).set([
+      pose.x,
+      pose.y,
+      pose.heading,
+      pose.vx,
+      pose.vy,
+      pose.yawRate,
+      pose.steer,
+      pose.wheelSpin,
+      race.laps,
+      race.lastCross,
+      this.finishTimes.get(id) ?? -1,
+      pose.z,
+      pose.roll,
+      pose.pitch,
+    ]);
+    return buffer;
+  }
+
   /** Every frame: send this car's state (30 a second), keep the clock synced, update standings. */
   update(now: number, pose: CarPose, race: { laps: number; lastCross: number }) {
     const running = this.snapshot.practice;
@@ -1060,28 +1169,7 @@ export class OnlineRace {
     if (home !== undefined) race = { laps: home, lastCross: this.finishTimes.get(this.self.id)! };
     if (now - this.lastSent >= SEND_INTERVAL_MS) {
       this.lastSent = now;
-      const buffer = new ArrayBuffer(4 + PACKET_FLOATS * 4);
-      const header = new Uint8Array(buffer, 0, 4);
-      header[0] = this.connection.indexFor(this.self.id) ?? 0;
-      header[1] = Math.max(0, LIVERY_IDS.indexOf(this.self.livery));
-      header[2] = Math.max(0, CAR_IDS.indexOf(this.car));
-      new Float32Array(buffer, 4, PACKET_FLOATS).set([
-        pose.x,
-        pose.y,
-        pose.heading,
-        pose.vx,
-        pose.vy,
-        pose.yawRate,
-        pose.steer,
-        pose.wheelSpin,
-        race.laps,
-        race.lastCross,
-        this.finishTimes.get(this.self.id) ?? -1,
-        pose.z,
-        pose.roll,
-        pose.pitch,
-      ]);
-      this.connection.sendState(buffer);
+      this.connection.sendState(this.packet(this.self.id, pose, race, this.self.livery, this.car));
       this.selfRace = race;
       this.logLaps();
       if (this.snapshot.phase === "racing" || this.snapshot.phase === "countdown") {
@@ -1185,7 +1273,7 @@ export class OnlineRace {
 
   // --- what the boards and the announcer show and say ------------------------------
 
-  /** Seconds to the event's next race, or null. (Never more than the gap, which waits for the announcer: see RACE_OVER_MS.) */
+  /** Seconds to the event's next race, or null. (Never more than the gap, which waits for the announcer: see AFTER_TALK_MS.) */
   nextLeft(): number | null {
     const left = this.nextMs();
     return left === null ? null : Math.min(left / 1000, this.mostGap());
@@ -1328,7 +1416,11 @@ export class OnlineRace {
     if (this.connection.role !== "host" || this.eventState || this.snapshot.changingTrack) return;
     this.endPractice();
     this.emit({ practice: null });
-    const ev = RE.newEvent([...this.players.values()].sort((a, b) => a.index - b.index).map((p) => ({ id: p.id, name: p.name })));
+    this.trying = "";
+    const ev = RE.newEvent(
+      this.sortedPlayers().filter((p) => this.knowsMeetings(p.id)).map((p) => ({ id: p.id, name: p.name })),
+      { classes: [this.classChoices().includes(this.speedClass) ? this.speedClass : "club"] }
+    );
     ev.id = newEventId();
     ev.trackName = this.track.name ?? "";
     this.eventState = ev;
@@ -1338,8 +1430,77 @@ export class OnlineRace {
   setEventConfig(config: Partial<RE.EventConfig>) {
     const ev = this.eventState;
     if (this.connection.role !== "host" || !ev || ev.stage !== "setup") return;
-    ev.config = RE.cleanConfig({ ...ev.config, ...config });
+    const next = { ...ev.config, ...config };
+    next.classes = next.classes.filter((c) => this.classChoices().includes(c));
+    RE.setConfig(ev, next);
     this.publishEvent();
+  }
+
+  /** The classes a meeting here can have (rooms on the website are indoors: no 1:5 cars). */
+  classChoices(): string[] {
+    return Object.keys(RE.CLASS_NAMES).filter((c) => c in SPEED_CLASSES);
+  }
+
+  /** Has this player's version got classes and computer drivers in its meetings? */
+  knowsMeetings(id: string) {
+    return id === this.self.id || (this.meetingOf.get(id) ?? 0) >= MEETING;
+  }
+
+  /** We go in for a class, or come out of it (while it's being set up). */
+  eventEnter(cls: string, on: boolean) {
+    const ev = this.eventState;
+    if (!ev || ev.stage !== "setup") return;
+    if (on) this.trying = cls;
+    if (this.connection.role !== "host") this.connection.sendControl({ t: "enter", cls, on });
+    else if (RE.enter(ev, this.self.id, cls, on)) this.publishEvent();
+  }
+
+  /** Host: puts another driver in for a class, or takes them out of it. */
+  eventEnterFor(id: string, cls: string, on: boolean) {
+    const ev = this.eventState;
+    if (this.connection.role === "host" && ev && RE.enter(ev, id, cls, on)) this.publishEvent();
+  }
+
+  /** Set-up: the class of ours to drive meanwhile. */
+  tryClass(cls: string) {
+    this.trying = cls;
+    this.emit({});
+  }
+
+  /** Host: how good a computer driver is, between its races. */
+  eventLevel(id: string, level: RE.Level) {
+    const ev = this.eventState;
+    if (this.connection.role === "host" && ev && this.canSetLevel(id) && RE.setLevel(ev, id, level)) this.publishEvent();
+  }
+
+  eventAllLevels(level: RE.Level) {
+    const ev = this.eventState;
+    if (this.connection.role !== "host" || !ev || this.busy) return;
+    RE.setAllLevels(ev, level);
+    this.publishEvent();
+  }
+
+  canSetLevel(id: string) {
+    return !(this.busy && this.eventRace && this.snapshot.drivers.includes(id));
+  }
+
+  /** The class everyone's car is for the meeting's race now, or ours is for our next one ("": whatever it is already). */
+  meetingClass(): string {
+    const ev = this.eventState;
+    if (!ev) return "";
+    if (this.busy) return ev.races[this.raceIndex]?.cls ?? "";
+    if (ev.stage === "setup") {
+      const mine = RE.entryOf(ev, this.self.id)?.classes ?? [];
+      return mine.includes(this.trying) ? this.trying : mine[0] ?? "";
+    }
+    const next = this.nextDue();
+    return next?.drivers.includes(this.self.id) ? next.cls : "";
+  }
+
+  /** The host's rules for a class's cars, while the meeting's on. */
+  limits(cls: string): RE.Limits {
+    const ev = this.eventState;
+    return ev && ev.stage !== "done" ? RE.limitsFor(ev, cls) : {};
   }
 
   eventAllocateRandom() {
@@ -1350,16 +1511,42 @@ export class OnlineRace {
     }
   }
 
-  eventMove(id: string, heat: number) {
+  eventMove(id: string, heat: number, from = -1) {
     const ev = this.eventState;
-    if (this.connection.role === "host" && ev && RE.moveDriver(ev, id, heat)) this.publishEvent();
+    if (this.connection.role === "host" && ev && RE.moveDriver(ev, id, heat, from)) this.publishEvent();
   }
 
   eventStart() {
     const ev = this.eventState;
     if (this.connection.role !== "host" || !ev || ev.stage !== "setup") return;
     RE.startEvent(ev);
+    if ((ev.stage as RE.EventStage) === "setup") return; // (nobody's in it)
     this.scheduleNext();
+    this.publishEvent();
+  }
+
+  /** Host: when the last race ended, while its announcements go on (0: they're done), and whether any were heard. */
+  private overAt = 0;
+  private talked = false;
+
+  /** Host, every frame: whether its announcer's talking. After a race, what's next waits until it has finished, and AFTER_TALK_MS more. */
+  announcing(on: boolean) {
+    const ev = this.eventState;
+    if (!this.overAt || !ev) return;
+    const now = performance.now();
+    if (on) this.talked = true;
+    else if (now - this.overAt < 1500) return; // (it takes a moment to start)
+    const done = !on || now - this.overAt > MOST_TALK_MS;
+    if (done) {
+      this.overAt = 0;
+      if (!this.talked) return; // (it's off)
+    }
+    const next = now + AFTER_TALK_MS + ev.config.gapSeconds * 1000;
+    const ends = now + AFTER_TALK_MS + ev.config.breakMinutes * 60000;
+    const late = Math.max(this.nextAt ? next - this.nextAt : 0, this.breakEndsAt ? ends - this.breakEndsAt : 0);
+    if (!done && late < 1000) return; // (told to everyone a second at a time)
+    if (this.nextAt) this.nextAt = next;
+    if (this.breakEndsAt) this.breakEndsAt = ends;
     this.publishEvent();
   }
 
@@ -1367,6 +1554,7 @@ export class OnlineRace {
   private scheduleNext(seconds = 0, afterMs = 0) {
     const ev = this.eventState;
     this.nextHeld = -1;
+    this.overAt = 0;
     this.nextAt =
       ev && ["seeding", "qualifying", "finals"].includes(ev.stage) && RE.nextRace(ev)
         ? performance.now() + (seconds || ev.config.gapSeconds) * 1000 + afterMs
@@ -1376,6 +1564,7 @@ export class OnlineRace {
   /** Host: stops the countdown to the next race, or carries on with it. */
   eventHold(on: boolean) {
     if (this.connection.role !== "host" || !this.eventState || this.busy || this.waiting) return;
+    this.overAt = 0;
     if (on && this.nextAt) {
       this.nextHeld = Math.max(LOCK_MS, this.nextAt - performance.now());
       this.nextAt = 0;
@@ -1391,6 +1580,7 @@ export class OnlineRace {
     if (this.connection.role !== "host" || !this.eventState || this.busy) return;
     const me = this.players.get(this.self.id);
     if (me && this.dueDrivers().includes(me.id)) me.ready = true;
+    this.overAt = 0;
     this.nextAt = performance.now() + LOCK_MS;
     this.nextHeld = -1;
     this.readyOrHold();
@@ -1416,6 +1606,8 @@ export class OnlineRace {
     if (this.connection.role !== "host" || !ev || ev.stage !== "break") return;
     this.breakEndsAt = 0;
     RE.startFinals(ev);
+    this.paperRaces();
+    if ((ev.stage as RE.EventStage) === "done") this.onEventSave(ev);
     this.scheduleNext(seconds);
     this.publishEvent();
   }
@@ -1424,11 +1616,14 @@ export class OnlineRace {
     if (this.connection.role !== "host" || !this.eventState) return;
     this.eventState = null;
     this.breakEndsAt = 0;
+    this.overAt = 0;
     this.nextAt = 0;
     this.nextHeld = -1;
     this.raceIndex = -1;
     this.eventRace = false;
     this.waiting = false;
+    this.trying = "";
+    this.seatComputers([]);
     this.connection.sendControl({ t: "event", event: null });
     this.emit({ event: null, breakEndsAt: 0, nextAt: 0, nextHeld: -1 });
     this.publishRoster();
@@ -1438,26 +1633,36 @@ export class OnlineRace {
   private afterEventRace(cars = -1) {
     const ev = this.eventState;
     if (!ev) return;
+    this.paperRaces();
+    const talk = cars >= 0 ? RACE_OVER_MS + RACE_OVER_CAR_MS * cars + AFTER_TALK_MS : 0;
     if (ev.stage === "break") {
-      if (ev.config.breakOn) this.breakEndsAt = performance.now() + ev.config.breakMinutes * 60000;
+      if (ev.config.breakOn) this.breakEndsAt = performance.now() + ev.config.breakMinutes * 60000 + talk;
       this.onEventSave(ev);
     } else if (ev.stage === "done") this.onEventSave(ev);
-    this.scheduleNext(0, cars >= 0 ? RACE_OVER_MS + RACE_OVER_CAR_MS * cars : 0);
+    this.scheduleNext(0, talk);
+    if (cars >= 0) {
+      this.overAt = performance.now();
+      this.talked = false;
+    }
     this.publishEvent();
+  }
+
+  /** Races with only computer drivers in them aren't run. */
+  private paperRaces() {
+    const ev = this.eventState;
+    while (ev && ["seeding", "qualifying", "finals"].includes(ev.stage)) {
+      const next = RE.nextRace(ev);
+      if (!next || !RE.onlyComputers(ev, next)) return;
+      RE.record(ev, RE.paperResults(ev, next));
+    }
   }
 
   /** In setup the entries follow who's in the room. */
   private syncEntries() {
     const ev = this.eventState;
     if (!ev || ev.stage !== "setup") return;
-    for (const e of [...ev.entries]) if (!this.players.has(e.id)) RE.removeDriver(ev, e.id);
-    for (const p of [...this.players.values()].sort((a, b) => a.index - b.index)) {
-      if (ev.entries.some((e) => e.id === p.id)) continue;
-      ev.entries.push({ id: p.id, name: p.name });
-      const heat = ev.heats.find((h) => h.length < RE.MAX_HEAT);
-      if (heat) heat.push(p.id);
-      else ev.heats.push([p.id]);
-    }
+    for (const id of RE.people(ev)) if (!this.players.has(id)) RE.removeDriver(ev, id);
+    for (const p of this.sortedPlayers()) if (this.knowsMeetings(p.id)) RE.addPerson(ev, p.id, p.name);
   }
 
   private publishEvent() {
@@ -1469,7 +1674,7 @@ export class OnlineRace {
       message.nextLeft = gap;
       message.nextHeld = this.nextHeld >= 0;
     }
-    this.connection.sendControl(message);
+    for (const p of this.sortedPlayers()) if (p.id !== this.self.id && this.knowsMeetings(p.id)) this.connection.sendControl(message, p.id);
     // A copy, so the page sees each change.
     this.emit({
       event: ev ? (JSON.parse(JSON.stringify(ev)) as RE.RaceEvent) : null,
@@ -1493,7 +1698,9 @@ export class OnlineRace {
       if (!player || list.length === 0 || now - list[list.length - 1].at > 3000) continue;
       let pose: CarPose;
       const after = list.findIndex((s) => s.at >= renderAt);
-      if (after > 0) {
+      const ours = this.live.get(id); // (one we're driving: just where it is)
+      if (ours) pose = ours;
+      else if (after > 0) {
         const a = list[after - 1];
         const b = list[after];
         const t = (renderAt - a.at) / Math.max(1, b.at - a.at);

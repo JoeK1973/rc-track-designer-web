@@ -705,6 +705,7 @@ input.sheetInput::-webkit-inner-spin-button {
 }
 .setupControl {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -747,6 +748,12 @@ input.sheetInput::-webkit-inner-spin-button {
 }
 .eventChip button {
   padding: 2px 6px;
+}
+.eventComputer {
+  color: #aeb9c2;
+}
+.eventRow small {
+  color: #98a0ad;
 }
 .eventNext {
   font-size: 17px;

@@ -1583,6 +1583,14 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   return s;
 }
 
+/** A setup as a race meeting's rules let it be raced (raceEvent.ts): the sheet itself isn't changed. The game's held_to is the same. */
+export function heldTo(setup: CarSetup, cls: SpeedClass, limits: { minFdr?: number; tyres?: "foam" | "rubber" }): CarSetup {
+  let s = setup;
+  if (limits.minFdr !== undefined && !isPan(cls) && s.fdr < limits.minFdr) s = { ...s, fdr: limits.minFdr };
+  if (cls === "classic" && limits.tyres && s.classic.tyreKind !== limits.tyres) s = { ...s, classic: { ...s.classic, tyreKind: limits.tyres } };
+  return s;
+}
+
 /**
  * What a new touring car starts with, against DEFAULT_SETUP (Joe's, 26 Dec
  * 2026). The physics' numbers are measured from DEFAULT_SETUP, so that stays as

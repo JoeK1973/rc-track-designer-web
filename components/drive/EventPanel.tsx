@@ -27,13 +27,28 @@ const clock = (seconds: number) => {
 };
 
 /** The set-up's tabs (the game's event_page.gd has the same). */
-const TABS = ["Qualifying", "Finals", "Breaks", "Heats"] as const;
+const TABS = ["Classes", "Qualifying", "Finals", "Breaks", "Heats"] as const;
+
+const LEVEL_NAMES: Record<RE.Level, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
+/** What a class's name goes in front of (only with more than one class). */
+const tagged = (ev: RE.RaceEvent, cls: string, text: string) => (ev.config.classes.length > 1 ? `${RE.classNameOf(cls)} · ${text}` : text);
+
+/** "3 drivers and 5 computer drivers" */
+export function driversText(ev: RE.RaceEvent) {
+  const people = RE.people(ev).length;
+  const bots = ev.entries.length - people;
+  return `${people} driver${people === 1 ? "" : "s"}${bots > 0 ? ` and ${bots} computer driver${bots === 1 ? "" : "s"}` : ""}`;
+}
 
 /** The whole set-up in a line (the game's summary() has the same words). */
 function setupSummary(cfg: RE.EventConfig) {
   const parts: string[] = [];
+  if (!cfg.classes.includes(""))
+    parts.push(cfg.classes.map((c) => RE.classNameOf(c) + (cfg.limits[c] ? ` (${RE.limitsText(cfg.limits[c])})` : "")).join(" + "));
   if (cfg.seeding) parts.push(`${cfg.seedMinutes} min seeding run`);
   parts.push(`${cfg.rounds} round${cfg.rounds === 1 ? "" : "s"} of ${cfg.heatMinutes} min`);
+  if (cfg.fill) parts.push(`heats made up to ${cfg.heatSize} with computer drivers`);
   parts.push(`${cfg.finalMinutes} min finals of up to ${cfg.finalSize}${cfg.bumpUps ? `, ${cfg.bumpCount} bumped up` : ""}`);
   if (cfg.aLegs > 1) parts.push(`A final of ${cfg.aLegs} legs`);
   if (cfg.gapSeconds !== undefined) parts.push(`${clock(cfg.gapSeconds)} between races`);
@@ -56,7 +71,7 @@ export default function EventPanel({
   const ev = snapshot.event;
   const host = snapshot.role === "host";
   const busy = snapshot.phase === "countdown" || snapshot.phase === "racing";
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Qualifying");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Classes");
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (!snapshot.breakEndsAt && !snapshot.nextAt) return;
@@ -140,31 +155,188 @@ export default function EventPanel({
       )
     );
 
+  /** A driver's name; a computer driver's has its level, and for the host changes it when pressed. */
+  const driver = (id: string) => {
+    const e = RE.entryOf(ev, id);
+    if (!e?.ai) return <span>{name(id)}</span>;
+    const text = `${e.name} · ${LEVEL_NAMES[e.ai]}`;
+    if (!host || !race.canSetLevel(id)) return <span className={styles.eventComputer}>{text}</span>;
+    const next = RE.LEVELS[(RE.LEVELS.indexOf(e.ai) + 1) % RE.LEVELS.length];
+    return (
+      <button type="button" className={`${styles.button} ${styles.eventComputer}`} title="Press to change how good this driver is" onClick={() => race.eventLevel(id, next)}>
+        {text}
+      </button>
+    );
+  };
+
   const heats = () => {
     const edit = host && RE.canEditHeats(ev);
     return (
       <>
-        {ev.heats.map((heat, h) => (
-          <div className={styles.eventRow} key={h}>
-            <span>Heat {h + 1}</span>
-            {heat.map((id) => (
-              <span className={styles.eventChip} key={id}>
-                {edit && h > 0 && (
-                  <button type="button" className={styles.button} onClick={() => race.eventMove(id, h - 1)}>
-                    ◀
-                  </button>
-                )}
-                {name(id)}
-                {edit && (
-                  <button type="button" className={styles.button} onClick={() => race.eventMove(id, h + 1)}>
-                    ▶
-                  </button>
-                )}
+        {ev.heats.map((heat, h) => {
+          const before = ev.heats[h - 1]?.cls === heat.cls;
+          const after = ev.heats[h + 1]?.cls === heat.cls;
+          return (
+            <div className={styles.eventRow} key={h}>
+              <span>
+                Heat {h + 1}
+                {cfg.classes.length > 1 && <small> {RE.classNameOf(heat.cls)}</small>}
               </span>
-            ))}
+              {heat.drivers.map((id) => {
+                const person = !RE.isComputer(ev, id);
+                return (
+                  <span className={styles.eventChip} key={id}>
+                    {edit && person && before && (
+                      <button type="button" className={styles.button} aria-label={`${name(id)}: to the heat before`} onClick={() => race.eventMove(id, h - 1, h)}>
+                        ◀
+                      </button>
+                    )}
+                    {driver(id)}
+                    {edit && person && (
+                      <button
+                        type="button"
+                        className={styles.button}
+                        aria-label={`${name(id)}: to the heat after`}
+                        onClick={() => race.eventMove(id, after ? h + 1 : ev.heats.length, h)}
+                      >
+                        ▶
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          );
+        })}
+        {edit && <p className={styles.modalHint}>◀ ▶ move a driver to the heat before or after (past the last heat makes a new one). Up to {cfg.heatSize} a heat.</p>}
+      </>
+    );
+  };
+
+  /** A button that's on or off. */
+  const tick = (key: string, text: string, on: boolean, able: boolean, press: () => void) => (
+    <button key={key} type="button" className={`${styles.button} ${styles.eventChoice}`} aria-pressed={on} disabled={!able} onClick={press}>
+      {on ? "✓ " : ""}
+      {text}
+    </button>
+  );
+  const setLimit = (cls: string, limit: RE.Limits) => set({ limits: { ...cfg.limits, [cls]: limit } });
+
+  /** The classes in the meeting, the host's rules for their cars, and who's in what. */
+  const classes = () => {
+    const mine = RE.entryOf(ev, selfId)?.classes ?? [];
+    const people = ev.entries.filter((e) => !e.ai).sort((a, b) => Number(b.id === selfId) - Number(a.id === selfId));
+    const driving = race.meetingClass();
+    return (
+      <>
+        <p className={styles.modalHint}>Each class has its own heats, table and finals. A driver can be in more than one.</p>
+        {row(
+          "Car classes",
+          "",
+          (editable ? race.classChoices() : cfg.classes).map((cls) => {
+            const on = cfg.classes.includes(cls);
+            return tick(cls, RE.classNameOf(cls), on, editable && !(on && cfg.classes.length === 1), () =>
+              set({ classes: on ? cfg.classes.filter((c) => c !== cls) : [...cfg.classes, cls] })
+            );
+          })
+        )}
+        {cfg.classes.map((cls) => {
+          const rule = RE.limitsFor(ev, cls);
+          if (RE.GEARED.includes(cls)) {
+            const least = rule.minFdr ?? RE.FDR_LEAST;
+            const by = (d: number) => {
+              const to = Math.min(RE.FDR_MOST, Math.max(RE.FDR_LEAST, Math.round((least + d) * 10) / 10));
+              return (
+                editable && (
+                  <button key={d} type="button" className={styles.button} disabled={to === least} aria-label={`${RE.classNameOf(cls)} lowest FDR: ${Math.abs(d)} ${d < 0 ? "lower" : "higher"}`} onClick={() => setLimit(cls, { minFdr: to })}>
+                    {d < 0 ? "−" : "+"}
+                    {Math.abs(d)}
+                  </button>
+                )
+              );
+            };
+            return row(
+              `${RE.classNameOf(cls)}: lowest FDR`,
+              "A car geared lower than this on its setup sheet races at this",
+              <>
+                {by(-0.5)}
+                {by(-0.1)}
+                <span className={styles.eventValue}>{rule.minFdr === undefined ? "Any" : least.toFixed(1)}</span>
+                {by(0.1)}
+                {by(0.5)}
+              </>
+            );
+          }
+          if (!RE.TYRED.includes(cls)) return null;
+          const kinds: Array<[RE.Limits["tyres"], string]> = [
+            [undefined, "Any"],
+            ["foam", "Foam only"],
+            ["rubber", "Rubber only"],
+          ];
+          return row(
+            `${RE.classNameOf(cls)}: tyres`,
+            "Everyone in the class races on these",
+            editable ? (
+              kinds.map(([kind, text]) => tick(text, text, rule.tyres === kind, true, () => setLimit(cls, kind ? { tyres: kind } : {})))
+            ) : (
+              <span className={styles.eventValue}>{kinds.find(([kind]) => rule.tyres === kind)?.[1]}</span>
+            )
+          );
+        })}
+        <h3 className={styles.onlineHeading}>Who&apos;s in what</h3>
+        {people.map((e) => (
+          <div className={styles.setupRow} key={e.id}>
+            <div>
+              <strong>
+                {e.name}
+                {e.id === selfId ? " (you)" : ""}
+              </strong>
+            </div>
+            <div className={styles.setupControl}>
+              {cfg.classes.map((cls) => {
+                const on = e.classes.includes(cls);
+                return tick(cls, RE.classNameOf(cls), on, e.id === selfId || host, () => (e.id === selfId ? race.eventEnter(cls, !on) : race.eventEnterFor(e.id, cls, !on)));
+              })}
+            </div>
           </div>
         ))}
-        {edit && <p className={styles.modalHint}>◀ ▶ move a driver to the heat before or after (past the last heat makes a new one). Up to 6 a heat.</p>}
+        {mine.length > 1 &&
+          row(
+            "Your car now",
+            "To try, or set up, before the start. In the meeting it changes by itself for each race",
+            mine.map((cls) => tick(cls, RE.classNameOf(cls), driving === cls, true, () => race.tryClass(cls)))
+          )}
+        {host &&
+          race.sortedPlayers().filter((p) => !race.knowsMeetings(p.id)).map((p) => (
+            <p className={styles.modalHint} key={p.id}>
+              {p.name} can only watch: they need the latest version.
+            </p>
+          ))}
+      </>
+    );
+  };
+
+  /** The settings for the computer drivers. */
+  const computers = () => {
+    const bots = ev.entries.filter((e) => e.ai);
+    const level = bots.every((e) => e.ai === bots[0].ai) ? bots[0]?.ai : undefined;
+    return (
+      <>
+        {choice("Fill empty places with computer drivers", `Every heat is made up to ${cfg.heatSize}. When someone joins, they take a computer driver's place`, "fill", [
+          [false, "Off"],
+          [true, "On"],
+        ])}
+        {cfg.fill &&
+          bots.length > 0 &&
+          row(
+            "How good they all are",
+            host ? "Or press one of them in a heat below to change just that one" : "",
+            editable ? (
+              RE.LEVELS.map((l) => tick(l, LEVEL_NAMES[l], level === l, true, () => race.eventAllLevels(l)))
+            ) : (
+              <span className={styles.eventValue}>{level ? LEVEL_NAMES[level] : "Mixed"}</span>
+            )
+          )}
       </>
     );
   };
@@ -172,7 +344,7 @@ export default function EventPanel({
   return (
     <>
       <h3 className={styles.onlineHeading}>
-        Race event · {STAGES[ev.stage]} · {ev.entries.length} driver{ev.entries.length === 1 ? "" : "s"}
+        Race event · {STAGES[ev.stage]} · {driversText(ev)}
       </h3>
       {ev.stage === "setup" && (
         <>
@@ -184,10 +356,12 @@ export default function EventPanel({
             ))}
           </div>
           <div className={styles.setupPanel} role="tabpanel" id="event-setup" aria-labelledby={`event-tab-${tab}`}>
+            {tab === "Classes" && classes()}
             {tab === "Qualifying" && (
               <>
                 {stepper("Rounds", "How many times each heat runs", "rounds", 1, 10)}
                 {stepper("Heat length", "", "heatMinutes", 1, 30, " min")}
+                {stepper("Drivers in a heat", "At most", "heatSize", 2, RE.MAX_HEAT)}
                 {choice("Ranking", "Split: your best single run counts. Round by round: points for your place in each round", "ranking", [
                   ["split", "Split (laps + time)"],
                   ["rounds", "Round by round"],
@@ -202,7 +376,7 @@ export default function EventPanel({
             )}
             {tab === "Finals" && (
               <>
-                {stepper("Drivers per final", "Finals run from the lowest letter up; the A final is last", "finalSize", 2, 6)}
+                {stepper("Drivers per final", "Finals run from the lowest letter up; the A final is last", "finalSize", 2, RE.MAX_HEAT)}
                 {stepper("Final length", "", "finalMinutes", 1, 30, " min")}
                 {choice("Bump-ups", "The first home in each final also race in the next one up", "bumpUps", [
                   [false, "Off"],
@@ -233,10 +407,20 @@ export default function EventPanel({
                 {cfg.breakOn && stepper("Break length", "The host can still start them sooner", "breakMinutes", 1, 60, " min")}
               </>
             )}
+            {tab === "Heats" && computers()}
             {tab === "Heats" &&
               (cfg.seeding ? (
                 <>
-                  <p className={styles.modalText}>{ev.entries.map((e) => e.name).join(", ")}</p>
+                  {cfg.classes.map((cls) => (
+                    <div className={styles.eventRow} key={cls}>
+                      <span>{tagged(ev, cls, "Drivers")}</span>
+                      {ev.entries.filter((e) => e.classes.includes(cls)).map((e) => (
+                        <span className={styles.eventChip} key={e.id}>
+                          {driver(e.id)}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
                   <p className={styles.modalHint}>
                     The seeding run sets the qualifying heats, so there&apos;s nothing to do here. Turn it off under Qualifying to
                     set them yourself.
@@ -256,7 +440,7 @@ export default function EventPanel({
           <p className={styles.setupSummary}>{setupSummary(cfg)}</p>
           {host ? (
             <div className={styles.onlineActions}>
-              <button type="button" className={`${styles.button} ${styles.vrButton}`} disabled={busy || ev.entries.length === 0} onClick={() => race.eventStart()}>
+              <button type="button" className={`${styles.button} ${styles.vrButton}`} disabled={busy || ev.heats.length === 0} onClick={() => race.eventStart()}>
                 Start the event
               </button>
               <button type="button" className={styles.button} onClick={() => race.endEvent()}>
@@ -297,6 +481,7 @@ export default function EventPanel({
               </p>
               <p className={styles.modalHint}>
                 {next.drivers.map(name).join(", ")} · {next.minutes} min
+                {RE.limitsText(RE.limitsFor(ev, next.cls)) && ` · ${RE.limitsText(RE.limitsFor(ev, next.cls))}`}
               </p>
               {(snapshot.nextAt > 0 || held) && (
                 <p className={styles.eventNext}>
@@ -305,6 +490,16 @@ export default function EventPanel({
                 </p>
               )}
               {cfg.gapSeconds !== undefined && <ReadyPanel race={race} snapshot={snapshot} selfId={selfId} />}
+              {next.drivers.some((id) => RE.isComputer(ev, id)) && (
+                <div className={styles.eventRow}>
+                  <span>Computer drivers in it{host ? " (press one to change its level)" : ""}</span>
+                  {next.drivers.filter((id) => RE.isComputer(ev, id)).map((id) => (
+                    <span className={styles.eventChip} key={id}>
+                      {driver(id)}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className={styles.onlineActions}>
                 <button type="button" className={`${styles.button} ${styles.vrButton}`} onClick={onDrive}>
                   {race.canDrive() ? "Practise" : "Watch"}
@@ -324,7 +519,7 @@ export default function EventPanel({
           ) : null}
           {ev.stage === "qualifying" && RE.canEditHeats(ev) && (
             <>
-              <h3 className={styles.onlineHeading}>Qualifying heats (from the seeding run)</h3>
+              <h3 className={styles.onlineHeading}>Qualifying heats{cfg.seeding ? " (from the seeding run)" : ""}</h3>
               {heats()}
             </>
           )}
@@ -371,21 +566,32 @@ function Table({ head, rows, selfIndex }: { head: string[]; rows: string[][]; se
 
 /** Overall, finals, qualifying and seeding tables for an event (as far as it has got). */
 export function EventTables({ ev, selfId }: { ev: RE.RaceEvent; selfId: string }) {
+  return (
+    <>
+      {ev.config.classes.map((cls) => (
+        <ClassTables key={cls} ev={ev} cls={cls} selfId={selfId} />
+      ))}
+    </>
+  );
+}
+
+function ClassTables({ ev, cls, selfId }: { ev: RE.RaceEvent; cls: string; selfId: string }) {
+  const finals = ev.finals.filter((f) => f.cls === cls);
   const parts: React.ReactNode[] = [];
   if (ev.stage === "done") {
-    const all = RE.overall(ev);
+    const all = RE.overall(ev, cls);
     parts.push(
       <div key="overall">
-        <h3 className={styles.onlineHeading}>Overall</h3>
+        <h3 className={styles.onlineHeading}>{tagged(ev, cls, "Overall")}</h3>
         <Table head={["Pos", "Driver", "Final"]} rows={all.map((r) => [String(r.position), r.name, r.letter])} selfIndex={all.findIndex((r) => r.id === selfId)} />
       </div>
     );
   }
   if (ev.stage === "finals" || ev.stage === "done") {
-    for (const f of ev.finals) {
-      if (!ev.races.some((r) => r.kind === "final" && r.letter === f.letter && r.results)) continue;
+    for (const f of finals) {
+      if (!ev.races.some((r) => r.kind === "final" && r.cls === cls && r.letter === f.letter && r.results)) continue;
       const legs = f.letter === "A" ? ev.config.aLegs : 1;
-      const table = RE.finalTable(ev, f.letter);
+      const table = RE.finalTable(ev, f.letter, cls);
       const head = ["Pos", "Driver", ...(legs > 1 ? [...Array(legs).keys()].map((i) => `Leg ${i + 1}`).concat("Points") : ["Result"])];
       const rows = table.map((row, i) => {
         const cells = [String(i + 1), row.name];
@@ -401,18 +607,18 @@ export function EventTables({ ev, selfId }: { ev: RE.RaceEvent; selfId: string }
       parts.push(
         <div key={`final-${f.letter}`}>
           <h3 className={styles.onlineHeading}>
-            {f.letter} Final{legs > 1 ? ` · ${legs} legs, best ${ev.config.aCountBest} count` : ""}
+            {tagged(ev, cls, `${f.letter} Final`)}{legs > 1 ? ` · ${legs} legs, best ${ev.config.aCountBest} count` : ""}
           </h3>
           <Table head={head} rows={rows} selfIndex={table.findIndex((r) => r.id === selfId)} />
         </div>
       );
     }
   }
-  if (ev.stage === "break" || ev.stage === "finals" || ev.stage === "done") {
+  if (finals.length > 0 && (ev.stage === "break" || ev.stage === "finals" || ev.stage === "done")) {
     parts.push(
       <div key="finals">
-        <h3 className={styles.onlineHeading}>Finals</h3>
-        {ev.finals.map((f) => (
+        <h3 className={styles.onlineHeading}>{tagged(ev, cls, "Finals")}</h3>
+        {finals.map((f) => (
           <p className={styles.modalHint} key={f.letter}>
             {f.letter} Final: {f.drivers.map((id) => RE.entryName(ev, id)).join(", ")}
           </p>
@@ -420,9 +626,9 @@ export function EventTables({ ev, selfId }: { ev: RE.RaceEvent; selfId: string }
       </div>
     );
   }
-  if (ev.races.some((r) => r.kind === "qual" && r.results)) {
+  if (ev.races.some((r) => r.kind === "qual" && r.cls === cls && r.results)) {
     const rounds = ev.config.ranking === "rounds";
-    const table = RE.qualifyingTable(ev);
+    const table = RE.qualifyingTable(ev, cls);
     const head = ["Pos", "Driver", ...[...Array(ev.config.rounds).keys()].map((i) => `R${i + 1}`), rounds ? "Points" : "Best"];
     const rows = table.map((row, i) => [
       String(i + 1),
@@ -433,16 +639,16 @@ export function EventTables({ ev, selfId }: { ev: RE.RaceEvent; selfId: string }
     parts.push(
       <div key="qual">
         <h3 className={styles.onlineHeading}>
-          Qualifying · {rounds ? `round by round, best ${ev.config.countBest} of ${ev.config.rounds} count` : "split (best result)"}
+          {tagged(ev, cls, "Qualifying")} · {rounds ? `round by round, best ${ev.config.countBest} of ${ev.config.rounds} count` : "split (best result)"}
         </h3>
         <Table head={head} rows={rows} selfIndex={table.findIndex((r) => r.id === selfId)} />
       </div>
     );
   }
-  if (ev.races.some((r) => r.kind === "seed" && r.results)) {
-    const order = RE.seedingOrder(ev);
+  if (ev.races.some((r) => r.kind === "seed" && r.cls === cls && r.results)) {
+    const order = RE.seedingOrder(ev, cls);
     const resultOf = (id: string) => {
-      for (const r of ev.races) if (r.kind === "seed") {
+      for (const r of ev.races) if (r.kind === "seed" && r.cls === cls) {
         const found = r.results?.find((x) => x.id === id);
         if (found) return found;
       }
@@ -450,7 +656,7 @@ export function EventTables({ ev, selfId }: { ev: RE.RaceEvent; selfId: string }
     };
     parts.push(
       <div key="seed">
-        <h3 className={styles.onlineHeading}>Seeding run</h3>
+        <h3 className={styles.onlineHeading}>{tagged(ev, cls, "Seeding run")}</h3>
         <Table head={["Pos", "Driver", "Result"]} rows={order.map((id, i) => [String(i + 1), RE.entryName(ev, id), RE.shortResult(resultOf(id))])} selfIndex={order.indexOf(selfId)} />
       </div>
     );

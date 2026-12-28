@@ -21,13 +21,17 @@ import {
   type CarSetup,
   type FieldDef,
   type Part,
+  heldTo,
 } from "./carSetup";
+import { limitsText, type Limits } from "@/lib/online/raceEvent";
 import { SPEED_CLASSES, carOf, type SpeedClass } from "./carPhysics";
 
 type Props = {
   /** The setup of the class selected: the sheet is only ever for that one. */
   setup: CarSetup;
   speedClass: SpeedClass;
+  /** The race meeting's rules for the class, while we're in one. */
+  limits?: Limits;
   onChange: (setup: CarSetup) => void;
   onClose: () => void;
 };
@@ -71,7 +75,7 @@ function effectText(field: FieldDef, axle: Part, direction: "up" | "down") {
 const fixesFor = (fixes: string[], cls: SpeedClass) =>
   !frontDrive(cls) ? fixes : fixes.filter((fix) => !fix.includes("rear diff")).map((fix) => fix.replace(", or a gear diff instead of a solid axle", ""));
 
-export default function SetupSheet({ setup, speedClass, onChange: changed, onClose }: Props) {
+export default function SetupSheet({ setup, speedClass, limits = {}, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
   const has = (field: FieldDef) => hasField(field, setup, speedClass);
   const baseline = useMemo(() => baselineFor(speedClass), [speedClass]);
@@ -239,6 +243,7 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
     );
   };
 
+  const held = heldTo(setup, speedClass, limits);
   const info = selection ?? (lastChange ? { field: lastChange.field, axle: lastChange.axle } : null);
 
   return (
@@ -252,6 +257,17 @@ export default function SetupSheet({ setup, speedClass, onChange: changed, onClo
             Done
           </button>
         </div>
+
+        {limitsText(limits) && (
+          <p className={styles.modalHint} role="status">
+            This race meeting: {limitsText(limits)}.{" "}
+            {held.fdr !== setup.fdr
+              ? `Your sheet says ${setup.fdr.toFixed(1)}, so your car runs at ${held.fdr.toFixed(1)}.`
+              : held.classic.tyreKind !== setup.classic.tyreKind
+                ? `Your sheet says ${setup.classic.tyreKind}, so your car runs on ${held.classic.tyreKind}.`
+                : "Your setup is within it."}
+          </p>
+        )}
 
         <div className={styles.sheetToolbar}>
           <label className={styles.sheetName}>

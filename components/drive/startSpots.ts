@@ -1,7 +1,7 @@
 // Where cars start, as at a real club meeting (the same rules as the Godot
 // game's start_spots.gd):
 //   - Qualifying (and seeding), open practice and timed sessions: a heat
-//     (up to 6) lines up in rows of three behind the start line the track's
+//     (up to 8) lines up in rows of three behind the start line the track's
 //     designer drew (or, on older tracks with only an arrow, a release line
 //     at the exit of the corner before the timing line): the front row
 //     10 cm behind it, the next 10 cm behind them. Cars are sent off one at a time; each car's own run starts

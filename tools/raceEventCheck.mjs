@@ -12,7 +12,34 @@ const check = (what, ok, detail = "") => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+const sorted = (v) =>
+  Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
+const alike = (a, b) => same(sorted(a), sorted(b)); // (whatever order the keys are in)
+
 for (const c of cases) {
+  if (c.old) {
+    check(`${c.name}: brought up to date`, alike(RE.upgradeEvent(c.old), c.upgraded), c.old);
+    continue;
+  }
+  if (c.steps) {
+    const ev = RE.newEvent(c.start, { classes: ["club"], fill: true });
+    const does = {
+      "": () => undefined,
+      add: (a) => RE.addPerson(ev, ...a),
+      level: (a) => RE.setLevel(ev, ...a),
+      levels: (a) => RE.setAllLevels(ev, a),
+      config: (a) => RE.setConfig(ev, { ...ev.config, ...a }),
+      move: (a) => RE.moveDriver(ev, ...a),
+      enter: (a) => RE.enter(ev, ...a),
+      remove: (a) => RE.removeDriver(ev, a),
+    };
+    c.steps.forEach((s, i) => {
+      does[s.op](s.with);
+      const got = { entries: ev.entries, heats: ev.heats, config: ev.config };
+      check(`${c.name}, step ${i}: ${s.op} ${JSON.stringify(s.with)}`, alike(got, { entries: s.entries, heats: s.heats, config: s.config }), got);
+    });
+    continue;
+  }
   const ev = RE.newEvent(c.entries, c.config);
   RE.startEvent(ev);
   let ok = true;
@@ -28,10 +55,14 @@ for (const c of cases) {
   }
   check(`${c.name}: same races`, ok);
   check(`${c.name}: qualifying order`, same(RE.qualifyingTable(ev).map((r) => r.id), c.expect.qualifying), RE.qualifyingTable(ev).map((r) => r.id));
-  const finals = (list) => list.map((f) => [f.letter, f.drivers]);
+  const finals = (list) => list.map((f) => [f.cls, f.letter, f.drivers]);
   check(`${c.name}: finals`, same(finals(ev.finals), finals(c.expect.finals)), ev.finals);
   check(`${c.name}: race order`, same(ev.races.map(RE.raceTitle), c.expect.order), ev.races.map(RE.raceTitle));
   check(`${c.name}: overall`, same(RE.overall(ev).map((r) => r.id), c.expect.overall), RE.overall(ev).map((r) => r.id));
+  if (c.expect2) {
+    const { cls, qualifying, overall } = c.expect2;
+    check(`${c.name}: the other class`, same(RE.qualifyingTable(ev, cls).map((r) => r.id), qualifying) && same(RE.overall(ev, cls).map((r) => r.id), overall));
+  }
 }
 check("format", RE.formatResult({ id: "x", laps: 18, time: 303.45 }) === "18 laps in 5:03.45");
 console.log(`${failures} failure${failures === 1 ? "" : "s"}`);
