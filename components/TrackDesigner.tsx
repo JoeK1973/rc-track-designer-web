@@ -23,6 +23,7 @@ import {
   updateDoc,
   where,
   getDocs,
+  writeBatch,
 } from "firebase/firestore";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -49,7 +50,7 @@ import {
   type DriveStartLine,
 } from "@/components/drive/trackGeometry";
 import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gridPositions";
-import { isShared, offeredSets, setLabel } from "@/lib/trackSets";
+import { copiedSet, copyOf, isShared, offeredSets, setLabel } from "@/lib/trackSets";
 import jsPDF from "jspdf";
 import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
 import dynamic from "next/dynamic";
@@ -71,7 +72,7 @@ type InventoryConnector = {
   length: number;
   quantity?: number;
 };
-type TrackSet = { id: string; name: string; ownerId: string; ownerName?: string; ownerUsername?: string; officialClubTrackSet?: boolean; pieces: Array<Piece | InventoryConnector> };
+type TrackSet = { id: string; name: string; ownerId: string; ownerName?: string; ownerUsername?: string; officialClubTrackSet?: boolean; description?: string; copiedFrom?: string; pieces: Array<Piece | InventoryConnector> };
 type TrackVisibility = "private" | "public";
 type AngleSnapMode = "45" | "22.5" | "infinite";
 type Club = { id: string; name: string };
@@ -4094,6 +4095,15 @@ useEffect(() => {
   safeWidth,
 ]);
 
+/** Your username as it is now: it can be chosen while the designer is open,
+ *  and the rules refuse a track with any other. */
+async function currentUsername(currentUser: User) {
+  const profile = await ensureUserProfile(currentUser);
+  const name = profile.username ?? (currentUser.displayName?.trim() || "Racer");
+  setUserUsername(name);
+  return name;
+}
+
 async function copyPublicTrack() {
   if (!user || !readOnly || !trackId || copying) return;
 
@@ -4101,12 +4111,13 @@ async function copyPublicTrack() {
   setSaveMessage("");
 
   try {
+    const ownerUsername = await currentUsername(user);
     const copiedTrack = await addDoc(
       collection(db, "trackDesigns"),
       {
         ownerId: user.uid,
         ownerName: user.displayName || "",
-        ownerUsername: userUsername,
+        ownerUsername,
         name: `${designName.trim() || "Untitled Track"} (Copy)`,
         trackLength: safeLength,
         trackWidth: safeWidth,
@@ -4192,8 +4203,12 @@ async function saveTrackDesign() {
     return;
   }
 
-  if (!selectedSetId) {
-    setSaveMessage("Please select a track set before saving.");
+  if (!selectedSetId || !selectedSet) {
+    setSaveMessage(
+      loading
+        ? "Your track sets are still loading. Please try again in a moment."
+        : "Please select a track set before saving, under Available pieces: one of yours, or a public one."
+    );
     return;
   }
 
@@ -4224,10 +4239,29 @@ async function saveTrackDesign() {
   setSaveMessage("");
 
   try {
+    const ownerUsername = await currentUsername(user);
+    const batch = writeBatch(db); // the track and any copied set: both are saved, or neither
+
+    // Somebody else's track set: the track is saved with your own copy of it.
+    let trackSetId = selectedSetId;
+    let copiedSetName = "";
+    if (isShared(selectedSet, user.uid)) {
+      const mine = copyOf(selectedSet, trackSets, user.uid);
+      if (mine) {
+        trackSetId = mine.id;
+      } else {
+        const setRef = doc(collection(db, "trackSets"));
+        const copy = copiedSet(selectedSet, { uid: user.uid, name: user.displayName || "", username: ownerUsername }, () => crypto.randomUUID());
+        batch.set(setRef, { ...copy, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        trackSetId = setRef.id;
+        copiedSetName = copy.name;
+      }
+    }
+
     const trackData = {
       ownerId: user.uid,
       ownerName: user.displayName || "",
-      ownerUsername: userUsername,
+      ownerUsername,
       name: trimmedName,
       trackLength: safeLength,
       trackWidth: safeWidth,
@@ -4238,7 +4272,7 @@ async function saveTrackDesign() {
       ...(hallBoards ? { hallBoards } : {}),
       pitTables,
       viewPoints,
-      trackSetId: selectedSetId,
+      trackSetId,
       placedPieces,
       measurements,
       directionArrow,
@@ -4259,26 +4293,25 @@ async function saveTrackDesign() {
     };
 
     if (trackId) {
-      await updateDoc(
-        doc(db, "trackDesigns", trackId),
-        trackData
-      );
-
-      setSaveMessage("Track changes saved successfully.");
+      batch.update(doc(db, "trackDesigns", trackId), trackData);
+      await batch.commit();
     } else {
-      const newTrack = await addDoc(
-        collection(db, "trackDesigns"),
-        {
-          ...trackData,
-          createdAt: serverTimestamp(),
-        }
-      );
-
+      const newTrack = doc(collection(db, "trackDesigns"));
+      batch.set(newTrack, { ...trackData, createdAt: serverTimestamp() });
+      await batch.commit();
       setTrackId(newTrack.id);
-      setSaveMessage("Track design saved successfully.");
     }
+
+    setSelectedSetId(trackSetId);
+    setSavedTrackSetId(trackSetId);
+    setTrackSetFallbackNotice("");
+    setSaveMessage(
+      (trackId ? "Track changes saved successfully." : "Track design saved successfully.") +
+        (copiedSetName ? ` The track set was added to My Track Sets as "${copiedSetName}".` : "")
+    );
   } catch (saveError) {
     console.error(saveError);
+    setSelectedSetId(selectedSetId);
     setSaveMessage("Unable to save the track design. Please try again.");
   } finally {
     setSaving(false);

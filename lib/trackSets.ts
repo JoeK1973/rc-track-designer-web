@@ -50,3 +50,37 @@ export function offeredSets<T extends AnySet>(own: T[], shared: T[], uid: string
       .sort((a, b) => official(b) - official(a) || byName(a, b)),
   ];
 }
+
+const samePieces = (a: AnySet["pieces"], b: AnySet["pieces"]) => {
+  const list = (pieces: AnySet["pieces"]) =>
+    pieces.map((piece) => `${piece.type} ${piece.length ?? 0} ${piece.quantity ?? 1}`).sort().join("|");
+  return list(a) === list(b);
+};
+
+/** The copy you already have of somebody else's set, if it still has the same pieces. */
+export const copyOf = <T extends AnySet & { copiedFrom?: string }>(set: T, sets: T[], uid: string): T | undefined =>
+  sets.find((mine) => !isShared(mine, uid) && mine.copiedFrom === set.id && samePieces(mine.pieces, set.pieces));
+
+/** What to save as your own, private copy of somebody else's set (the times are added when it's saved). */
+export const copiedSet = (
+  set: AnySet & { description?: string },
+  me: { uid: string; name: string; username: string },
+  newId: () => string
+) => ({
+  name: `${set.name} (Copy)`,
+  description: typeof set.description === "string" ? set.description : "",
+  ownerId: me.uid,
+  ownerName: me.name,
+  ownerUsername: me.username,
+  copiedFrom: set.id,
+  pieces: set.pieces.map((piece) => ({
+    id: newId(),
+    type: piece.type,
+    length: piece.length ?? 0,
+    quantity: piece.quantity ?? 1,
+  })),
+  visibility: "private",
+  officialClubTrackSet: false,
+  officialClubTrackSetBy: null,
+  officialClubTrackSetAt: null,
+});
