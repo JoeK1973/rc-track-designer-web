@@ -714,7 +714,7 @@ export function buildEnvironment(
       floorMaterial.roughnessMap = arm;
       floorMaterial.roughness = 0.55;
       if (holbeach) floorMaterial.color.setRGB(1, 0.78, 0.46); // golden, not pale
-      else if (rug) floorMaterial.color.setRGB(0.95, 0.97, 0.98); // paler and greyer
+      else if (rug) floorMaterial.color.setRGB(2.1, 2.7, 3.6); // paler and greyer
       else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
     })

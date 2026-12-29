@@ -71,7 +71,14 @@ export function bakeGroundOcclusion(
     root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh || mesh.userData.noBake || !mesh.visible) return;
-      const proxy = new THREE.Mesh(mesh.geometry, depthMaterial);
+      // (something repeated, such as a rostrum's rods, has to be drawn in all its places)
+      const many = child as THREE.InstancedMesh;
+      let proxy = new THREE.Mesh(mesh.geometry, depthMaterial);
+      if (many.isInstancedMesh) {
+        const all = new THREE.InstancedMesh(mesh.geometry, depthMaterial, many.count);
+        all.instanceMatrix = many.instanceMatrix;
+        proxy = all;
+      }
       proxy.matrixAutoUpdate = false;
       proxy.matrix.copy(mesh.matrixWorld);
       proxy.matrixWorld.copy(mesh.matrixWorld);

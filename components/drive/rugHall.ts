@@ -157,8 +157,10 @@ export function buildRugHall(tools: ClubHallTools) {
     const flat: Pair[] = [[u0, y0], [u1, y0], [u1, y1], [u0, y1]];
     poly("wall", side, flat.map(([u, y]): Triple => [u, y, deep]), [0, 0, 1], 0xffffff, false, flat, [1, 0, 0, wallId[name]]);
     const edges: Array<[Pair, Pair, Triple]> = [[[u0, y0], [u0, y1], [-1, 0, 0]], [[u1, y0], [u1, y1], [1, 0, 0]], [[u0, y0], [u1, y0], [0, -1, 0]], [[u0, y1], [u1, y1], [0, 1, 0]]];
+    // (the wall's own shading can't do a face that looks straight up or down: it spoils all the hall's reflected light)
     for (const [p, q, normal] of edges)
-      poly("wall", side, [[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], deep], [p[0], p[1], deep]], normal, 0xffffff, false, [p, q, q, p], [1, 0.2, 0, wallId[name]]);
+      poly(normal[1] ? "matte" : "wall", side, [[p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], deep], [p[0], p[1], deep]], normal, normal[1] ? shade(CONCRETE, -0.2) : 0xffffff, false,
+        [p, q, q, p], [1, 0.2, 0, wallId[name]]);
   };
 
   /** The balcony let into the wall over the pits: blockwork round it, a black rail, round lamps, cupboards and doors. */
@@ -416,7 +418,7 @@ export function buildRugHall(tools: ClubHallTools) {
       const slack = Math.sin(wave) * 0.5 + 0.5;
       return {
         p: [lerp(u0, u1, s), lerp(high - 0.55 * hang, low, t), 0.14 + 0.09 * hang * slack],
-        n: [0.35 * Math.cos(s * Math.PI), 0.5 * Math.cos(wave) * hang, 1],
+        n: [0.35 * Math.cos(s * Math.PI), 0.15 * Math.cos(wave) * hang, 1],
         colour: shade(CANVAS, -0.05 - 0.1 * hang * (1 - slack)),
       };
     });
