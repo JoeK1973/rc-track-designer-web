@@ -32,6 +32,7 @@ import { Ghost, layoutKey } from "./ghost";
 import { createInfoBoard } from "./infoBoard";
 import { createLetters } from "./letters";
 import { createRaceTv } from "./raceTv";
+import { createTimingBoard } from "./timingBoard";
 import { createRaceVoice } from "./raceVoice";
 import { bakeGroundOcclusion, setGroundUv1 } from "./groundBake";
 import {
@@ -111,7 +112,7 @@ import { keepReplay, saveReplay } from "./replayStore";
 import ReplayBar, { REPLAY_SPEEDS, type ReplayView } from "./ReplayBar";
 
 import type { HallMargins } from "@/lib/hallMargins";
-import { BOARD_CENTRE, BOARD_KEYS, placeBoards, type HallBoards } from "@/lib/hallBoards";
+import { BOARD_CENTRE, BOARD_KEYS, cornerSpot, placeBoards, type HallBoards } from "@/lib/hallBoards";
 import type { PitTable } from "@/lib/pitTables";
 import { fitViewPoint, POINT_EYE, pointLabels, type ViewPoint } from "@/lib/viewPoints";
 import { lapLog, spokenLap } from "@/lib/lapLog";
@@ -1109,6 +1110,17 @@ function SimOnTrack({
       scene.add(board.group);
       boards.push(board);
     }
+    // The timing board in a corner, if the track has one, facing the drivers.
+    const corner = cornerSpot(hallBoards, rostrum, environment.bounds, environment.rostrum);
+    let timingStand: THREE.Object3D | null = null;
+    if (corner) {
+      const board = createTimingBoard(renderer.capabilities.getMaxAnisotropy());
+      board.group.position.set(corner.x, 0, corner.y);
+      board.group.rotation.y = Math.PI / 2 - corner.facing;
+      scene.add(board.group);
+      boards.push(board);
+      timingStand = board.group;
+    }
 
     // Soft contact shadows on the floor and carpet from everything standing
     // on them, baked on the GPU now and again once the detailed props load.
@@ -1116,7 +1128,7 @@ function SimOnTrack({
       try {
         const b = environment.bounds;
         const groundBounds = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
-        const occlusion = bakeGroundOcclusion(renderer, [environment.hall], groundBounds);
+        const occlusion = bakeGroundOcclusion(renderer, timingStand ? [environment.hall, timingStand] : [environment.hall], groundBounds);
         const previous = groundOcclusion;
         groundOcclusion = occlusion;
         for (const mesh of environment.ground) {

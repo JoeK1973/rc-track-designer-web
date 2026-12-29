@@ -74,6 +74,65 @@ export function rugBays(width: number) {
   return Array.from({ length: n + 1 }, (_, i) => (n === FRAMES.length - 1 ? (FRAMES[i] * width) / ACROSS : (width * i) / n));
 }
 
+/**
+ * The lamps' shades cut their light off about 72 degrees from straight down, so it
+ * stops in arcs on the walls a little below the lamps, with only what comes back up
+ * off the black carpet above (measured from the photos).
+ */
+const LAMP_CUT: Pair = [0.27, 0.35];
+/** What's above the lamps gets this much of the light, from here to there up. */
+const DIM = 0.2;
+const DIM_FROM = 6.3;
+const DIM_TO = 7.7;
+/** The roof's share of the light: it's all above the lamps. */
+export const RUG_ROOF = 0.55;
+const LIGHT_ROWS = 56;
+const LIGHT_STEP = 0.28;
+
+/** What the lamps give the walls: rows of points up walls a, b, c and d, 1 = what the floor gets on average (as the game's hall_light.gd). */
+export function rugLight(lamps: THREE.Vector3[], walls: Record<WallName, Frame>, length: number, width: number, ridge: number) {
+  const lit = (at: THREE.Vector3, normal: THREE.Vector3) => {
+    let sum = 0;
+    for (const lamp of lamps) {
+      const [x, y, z] = [lamp.x - at.x, lamp.y - at.y, lamp.z - at.z];
+      const facing = x * normal.x + y * normal.y + z * normal.z;
+      if (facing <= 0) continue;
+      const far2 = x * x + y * y + z * z + 0.1;
+      const far = Math.sqrt(far2);
+      if (y / far > LAMP_CUT[0]) sum += (THREE.MathUtils.smoothstep(y / far, ...LAMP_CUT) * facing) / (far2 * far);
+    }
+    return sum;
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  const at = new THREE.Vector3();
+  let mean = 0;
+  for (let j = 0; j < 20; j += 1)
+    for (let i = 0; i < 20; i += 1) mean += lit(at.set(((i + 0.5) / 20) * width, 0, ((j + 0.5) / 20) * length).applyMatrix4(walls.a), up) / 400;
+  const across = Math.min(256, Math.ceil(Math.max(width, length) / LIGHT_STEP));
+  const data = new Uint16Array(across * LIGHT_ROWS * 4);
+  (["a", "b", "c", "d"] as const).forEach((name, w) => {
+    const long = name === "a" || name === "c" ? width : length;
+    const normal = new THREE.Vector3(0, 0, 1).transformDirection(walls[name]);
+    for (let j = 0; j < LIGHT_ROWS; j += 1)
+      for (let i = 0; i < across; i += 1)
+        data[(w * LIGHT_ROWS + j) * across + i] = THREE.DataUtils.toHalfFloat(
+          lit(at.set(((i + 0.5) / across) * long, (j / (LIGHT_ROWS - 1)) * ridge, 0).applyMatrix4(walls[name]), normal) / mean
+        );
+  });
+  const texture = new THREE.DataTexture(data, across, LIGHT_ROWS * 4, THREE.RedFormat, THREE.HalfFloatType);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Everything on the walls up there is in the same gloom. */
+export function rugDim(positions: number[], colours: number[]) {
+  for (let i = 0; i < positions.length; i += 3) {
+    const k = THREE.MathUtils.lerp(1, DIM, THREE.MathUtils.smoothstep(positions[i + 1], DIM_FROM, DIM_TO));
+    for (let c = 0; c < 3; c += 1) colours[i + c] *= k;
+  }
+}
+
 /** Buff blocks, darker in the gables; plain concrete where vLintel is 1; vLight.x is how much in shadow. */
 export const RUG_WALL = `
   vec2 p = vAlong;
@@ -93,12 +152,15 @@ export const RUG_WALL = `
   float mid = texture2D(macroNoise, p / 1.3 + vec2(0.37, 0.71)).r;
 #endif
   vec3 base = mix(vec3(0.365, 0.300, 0.205), vec3(0.475, 0.400, 0.280), clamp(each * 0.8 + (big - 0.5) * 0.7 + 0.1, 0.0, 1.0));
-  base *= mix(vec3(1.0), vec3(0.52, 0.46, 0.41), step(${GABLE.toFixed(2)}, p.y));
+  base *= mix(vec3(1.0), vec3(0.74, 0.68, 0.62), step(${GABLE.toFixed(2)}, p.y));
   vec2 e = abs(fract(g) - 0.5) * 2.0;
   base *= (1.0 - 0.16 * smoothstep(0.55, 1.0, max(e.x, e.y)) * (1.0 - smoothstep(0.1, 0.5, w.x))) * (0.84 + 0.22 * mid);
   vec3 colour = mix(base, vec3(0.60, 0.53, 0.42), mortar);
   colour = mix(colour, vec3(0.43, 0.395, 0.335) * (0.80 + 0.22 * mid + 0.22 * big), step(0.5, vLintel));
   colour *= 1.0 - vLight.x;
+  float wallLong = mod(vWallId, 2.0) < 0.5 ? hallSize.x : hallSize.y;
+  float lampRow = (vWallId * ${LIGHT_ROWS}.0 + 0.5 + clamp(p.y / hallSize.z, 0.0, 1.0) * (${LIGHT_ROWS - 1}.0)) / (${LIGHT_ROWS}.0 * 4.0);
+  colour *= 0.09 + 1.75 * texture2D(lampMap, vec2(p.x / wallLong, lampRow)).r;
 #ifndef PLAIN
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
   colour *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
@@ -112,8 +174,9 @@ export const RUG_WALL = `
 
 type Hole = { u0: number; u1: number; y0: number; y1: number };
 
-/** Everything in it, into the hall's batches. */
-export function buildRugHall(tools: ClubHallTools) {
+/** Everything in it, into the hall's batches. Gives where its lamps are. */
+export function buildRugHall(tools: ClubHallTools): THREE.Vector3[] {
+  const lamps: THREE.Vector3[] = [];
   const { walls, length, width, ridge, bays, noBoards, batch, add, box, bar, disc, letters, shapes } = tools;
   const { poly, room, frameRound, exitBox } = hallFittings(tools, LEAF);
   const roofBox = (frame: Frame, colour: number, pos: Triple, dims: Triple) => box("roof", frame, colour, pos, dims, true);
@@ -299,6 +362,7 @@ export function buildRugHall(tools: ClubHallTools) {
 
   function pendant([x, y, z]: Triple) {
     const t = walls.a.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+    lamps.push(new THREE.Vector3().setFromMatrixPosition(t));
     for (const [up, radius, high, colour] of [[0.05, 0.24, 0.05, WHITE], [0.12, 0.17, 0.09, shade(WHITE, -0.08)], [0.24, 0.075, 0.16, RIBS]])
       add("roof", scaled(t, [radius, high, radius], [0, up, 0]), shapes.disc, colour, true);
     const drop = roofOver(z) - y;
@@ -544,6 +608,7 @@ export function buildRugHall(tools: ClubHallTools) {
   buildWallB();
   buildWallC();
   buildWallD();
+  return lamps;
 }
 
 // Beside the track ---------------------------------------------------------------

@@ -25,6 +25,11 @@ import {
   standardBoards,
   type BoardKey,
   type HallBoard,
+  cornerOf,
+  CORNERS,
+  cornerSpot,
+  TIMING_SIZE,
+  type Corner,
   type HallBoards,
 } from "@/lib/hallBoards";
 import {
@@ -74,6 +79,7 @@ type Props = {
 };
 
 const BOARD_COLOURS: Record<BoardKey, string> = { info: "#ff3b24", tv: "#1f8fff" };
+const TIMING_COLOUR = "#ffb01f";
 
 /**
  * Track settings: whether there's a gap between the track and the wall on
@@ -240,6 +246,31 @@ export default function HallMarginsFields({
             />
           </div>
         ))}
+        <div className={styles.boardRow}>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={walls.timing.on}
+              disabled={disabled}
+              onChange={(event) => onBoardsChange({ ...walls, timing: { ...walls.timing, on: event.target.checked } })}
+            />
+            <i className={styles.swatch} style={{ background: TIMING_COLOUR }} />
+            Timing board in a corner
+          </label>
+          <select
+            aria-label="Corner for the timing board"
+            title="Which corner, as on the plan. It turns to face the rostrum"
+            value={cornerOf(walls, rostrum)}
+            disabled={disabled || !walls.timing.on}
+            onChange={(event) => onBoardsChange({ ...walls, timing: { ...walls.timing, corner: event.target.value as Corner } })}
+          >
+            {CORNERS.map((corner) => (
+              <option key={corner} value={corner}>
+                {corner[0].toUpperCase() + corner.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       <div className={styles.tables}>
         <HallPlan
@@ -391,6 +422,7 @@ function HallPlan({
   const line = Math.max(w, h) / 80;
   const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own, hall);
   const spots = placeBoards(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, {});
+  const corner = cornerSpot(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, spot);
   const upright = rostrum === "left" || rostrum === "right";
   const [sw, sh] = upright ? [1.33, spot.span] : [spot.span, 1.33];
   // With the steps at its ends.
@@ -490,6 +522,16 @@ function HallPlan({
         const [bw, bh] = flat ? [BOARD_SIZES[key][0], line * 2] : [line * 2, BOARD_SIZES[key][0]];
         return <rect key={key} x={board.x - bw / 2} y={board.y - bh / 2} width={bw} height={bh} fill={BOARD_COLOURS[key]} />;
       })}
+      {corner && (
+        <rect
+          x={-TIMING_SIZE[0] / 2}
+          y={-line}
+          width={TIMING_SIZE[0]}
+          height={line * 2}
+          fill={TIMING_COLOUR}
+          transform={`translate(${corner.x} ${corner.y}) rotate(${(corner.facing * 180) / Math.PI + 90})`}
+        />
+      )}
       {points.map((p, i) => (
         <g
           key={`p${i}`}

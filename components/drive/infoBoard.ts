@@ -12,7 +12,7 @@ const COLUMNS = 32;
 const ROWS = 8;
 const COLON = 31;
 /** Segments a to g, as bits. */
-const DIGITS: Record<string, number> = { 0: 63, 1: 6, 2: 91, 3: 79, 4: 102, 5: 109, 6: 125, 7: 7, 8: 127, 9: 111, " ": 0 };
+export const DIGITS: Record<string, number> = { 0: 63, 1: 6, 2: 91, 3: 79, 4: 102, 5: 109, 6: 125, 7: 7, 8: 127, 9: 111, " ": 0 };
 
 const number = (n: number, width: number) => (n > 0 ? String(n).slice(-width).padStart(width) : " ".repeat(width));
 

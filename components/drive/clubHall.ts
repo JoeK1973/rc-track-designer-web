@@ -19,7 +19,7 @@
 import * as THREE from "three";
 import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
 import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
-import { buildRugHall, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
+import { buildRugHall, rugDim, rugLight, RUG_ROOF, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
 
@@ -334,13 +334,14 @@ float fine = texture2D(macroNoise, vec2(vAlong.x * 9.0 + wander * 0.5, vAlong.y 
 diffuseColor.rgb *= 0.72 + 0.34 * broad + 0.22 * fine;
 `;
 
-type Patch = { vertexHead: string; vertex: string; fragmentHead: string; colour: string; normal?: string; glow?: string };
+type Patch = { vertexHead: string; vertex: string; fragmentHead: string; colour: string; normal?: string; glow?: string; uniforms?: Record<string, THREE.IUniform>; key?: string };
 
 /** A standard material with bits of its own in its shader. */
 function patched(name: string, settings: THREE.MeshStandardMaterialParameters, noise: THREE.Texture, patch: Patch) {
   const material = new THREE.MeshStandardMaterial(settings);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.macroNoise = { value: noise };
+    Object.assign(shader.uniforms, patch.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${patch.vertexHead}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>\n${patch.vertex}`);
@@ -350,7 +351,7 @@ function patched(name: string, settings: THREE.MeshStandardMaterialParameters, n
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${patch.normal ?? ""}`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${patch.glow ?? ""}`);
   };
-  material.customProgramCacheKey = () => `club-hall-${name}`;
+  material.customProgramCacheKey = () => `club-hall-${name}${patch.key ?? ""}`;
   if (name === "roof") material.userData.glow = ROOF_GLOW; // (for headset.ts, which leaves `glow` out)
   return material;
 }
@@ -1258,10 +1259,12 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
 
   /** Bare concrete showing on the floor, as [x, z, x, z]. */
   let bare: Array<[number, number, number, number]> = [];
+  /** What the lamps give the walls (the Rug Racers' hall). */
+  let wallLight: THREE.DataTexture | null = null;
   if (kind) {
     const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, letters, shapes: { disc: discShape, ball: ballShape } };
     if (holbeach) buildHolbeachHall(tools, stage);
-    else if (rug) buildRugHall(tools);
+    else if (rug) wallLight = keep(rugLight(buildRugHall(tools), walls, length, width, ridge));
     else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
@@ -1281,16 +1284,18 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
+        uniforms: wallLight ? { lampMap: { value: wallLight }, hallSize: { value: new THREE.Vector3(width, length, ridge) } } : undefined,
       }),
     roof: () =>
       patched("roof", { vertexColors: true, roughness: 0.7 }, noise, {
         vertexHead: `attribute vec4 info;\nvarying float vKind;\n${along}`,
         vertex: "vKind = info.x;\nvAlong = uv;",
         fragmentHead: ROOF_FRAGMENT_HEAD,
-        colour: ROOF_FRAGMENT,
+        colour: rug ? `${ROOF_FRAGMENT}\ndiffuseColor.rgb *= ${RUG_ROOF.toFixed(2)};` : ROOF_FRAGMENT,
+        key: rug ? "-rug" : "",
         glow: "totalEmissiveRadiance += diffuseColor.rgb * " + ROOF_GLOW.toFixed(2) + ";",
       }),
     oak: () =>
@@ -1334,6 +1339,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   parent.add(roof);
   const backdrop: THREE.Mesh[] = [];
   for (const b of batches.values()) {
+    if (rug && !["wall", "roof", "glow", "sign"].includes(b.material)) rugDim(b.positions, b.colours);
     const geometry = keep(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3));

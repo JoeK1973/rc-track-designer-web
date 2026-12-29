@@ -4,13 +4,23 @@
 //   hallBoards: {info: {on: true, side: "right", at: 0.7}, tv: {...}}
 // side: the wall, as hallMargins; at: how far along it (0 to 1, along the
 // track's x or y). Tracks that don't say have both, on the drivers' right.
+//
+// A track can have a timing board as well, in a corner of the hall and turned to
+// face the rostrum:
+//   hallBoards: {..., timing: {on: true, corner: "top right"}}
+// Those that don't say have none, and older versions leave it out.
 
-import { effectiveMargins, HALL_SIDES, RIGHT_OF, WALL_DEPTH, type HallMargins, type HallSide } from "@/lib/hallMargins";
+import { effectiveMargins, HALL_SIDES, OPPOSITE, RIGHT_OF, WALL_DEPTH, type HallMargins, type HallSide } from "@/lib/hallMargins";
 
 export const BOARD_KEYS = ["info", "tv"] as const;
 export type BoardKey = (typeof BOARD_KEYS)[number];
 export type HallBoard = { on: boolean; side: HallSide; at: number };
-export type HallBoards = Record<BoardKey, HallBoard>;
+export const CORNERS = ["top left", "top right", "bottom left", "bottom right"] as const;
+export type Corner = (typeof CORNERS)[number];
+/** corner "": the usual one. */
+export type HallBoards = Record<BoardKey, HallBoard> & { timing: { on: boolean; corner: Corner | "" } };
+/** Where the timing board goes; facing: radians, towards the rostrum. */
+export type CornerSpot = { corner: Corner; x: number; y: number; facing: number };
 export type HallBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 /** Where a board really hangs; facing: radians, into the room. */
 export type BoardSpot = { side: HallSide; along: number; x: number; y: number; facing: number };
@@ -21,6 +31,11 @@ export const BOARD_LABELS: Record<BoardKey, string> = { info: "Race information 
 export const BOARD_SIZES: Record<BoardKey, [number, number]> = { info: [0.95, 1], tv: [1.7, 0.98] };
 /** Height of their centres: about head height. */
 export const BOARD_CENTRE = 1.8;
+/** The timing board's width and height, and how thick it is. */
+export const TIMING_SIZE: [number, number] = [0.95, 1.9];
+const TIMING_DEEP = 0.1;
+/** Its tripod's feet are this far out, so it stands at least this far from the walls. */
+export const TRIPOD = 0.5;
 /** Kept clear either side of them. */
 const SPARE = 0.08;
 
@@ -48,7 +63,32 @@ export function standardBoards(rostrum: HallSide, bounds: HallBounds): HallBoard
   const info = near ? 0.7 : 0.3;
   const apart = ((BOARD_SIZES.info[0] + BOARD_SIZES.tv[0]) / 2 + 0.3) / long;
   const tv = Math.round((near ? info - apart : info + apart) * 1000) / 1000;
-  return { info: { on: true, side, at: info }, tv: { on: true, side, at: Math.min(1, Math.max(0, tv)) } };
+  return { info: { on: true, side, at: info }, tv: { on: true, side, at: Math.min(1, Math.max(0, tv)) }, timing: { on: false, corner: "" } };
+}
+
+/** The timing board's corner: the drivers' far right unless the track says. */
+export function cornerOf(boards: HallBoards | null | undefined, rostrum: HallSide): Corner {
+  if (boards?.timing?.corner) return boards.timing.corner;
+  const sides = [OPPOSITE[rostrum], RIGHT_OF[rostrum]];
+  return `${sides.includes("top") ? "top" : "bottom"} ${sides.includes("left") ? "left" : "right"}`;
+}
+
+/**
+ * Where the timing board goes, null if the track has none: as near its corner as
+ * it can be and turned to face aim (the rostrum's middle).
+ */
+export function cornerSpot(boards: HallBoards | null | undefined, rostrum: HallSide, bounds: HallBounds, aim: { x: number; y: number }): CornerSpot | null {
+  if (!boards?.timing?.on) return null;
+  const corner = cornerOf(boards, rostrum);
+  const left = corner.endsWith("left");
+  const top = corner.startsWith("top");
+  const x = left ? bounds.minX : bounds.maxX;
+  const y = top ? bounds.minZ : bounds.maxZ;
+  const facing = Math.atan2(aim.y - y, aim.x - x);
+  const [sin, cos] = [Math.abs(Math.sin(facing)), Math.abs(Math.cos(facing))];
+  const awayX = Math.max(TRIPOD + 0.06, (TIMING_SIZE[0] * sin + TIMING_DEEP * cos) / 2 + 0.15);
+  const awayY = Math.max(TRIPOD + 0.06, (TIMING_SIZE[0] * cos + TIMING_DEEP * sin) / 2 + 0.15);
+  return { corner, x: x + (left ? awayX : -awayX), y: y + (top ? awayY : -awayY), facing };
 }
 
 /** A saved value tidied up, or null when there isn't one. */
@@ -62,7 +102,8 @@ export function normaliseBoards(value: unknown): HallBoards | null {
       at: typeof v.at === "number" && Number.isFinite(v.at) ? Math.min(1, Math.max(0, v.at)) : 0.5,
     };
   };
-  return { info: tidy("info"), tv: tidy("tv") };
+  const t = ((value as Record<string, unknown>).timing ?? {}) as Partial<HallBoards["timing"]>;
+  return { info: tidy("info"), tv: tidy("tv"), timing: { on: t.on === true, corner: CORNERS.includes(t.corner as Corner) ? (t.corner as Corner) : "" } };
 }
 
 const FACING: Record<HallSide, number> = { top: Math.PI / 2, bottom: -Math.PI / 2, left: 0, right: Math.PI };

@@ -50,5 +50,9 @@ for (const c of cases.announcer) {
   check(`announcer ${c.race.name}`, log, c.log);
 }
 for (const c of cases.boards) check(`boards ${c.rostrum}`, HB.placeBoards(HB.normaliseBoards(c.boards), c.rostrum, c.hall, c.clear), c.spots);
+for (const c of cases.corners) {
+  const spot = HB.cornerSpot(HB.normaliseBoards({ timing: { on: true, corner: c.corner } }), c.rostrum, c.hall, { x: c.aim[0], y: c.aim[1] });
+  check(`corner ${c.rostrum} ${c.corner}`, spot, c.spot);
+}
 console.log(`${cases.orders.length} races, ${cases.announcer.length} announcements, ${cases.boards.length} halls: ${failures} failure${failures === 1 ? "" : "s"}`);
 process.exit(failures ? 1 : 0);
