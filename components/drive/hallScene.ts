@@ -711,7 +711,7 @@ export function buildEnvironment(
       // Varnished: the texture's roughness (green channel), scaled down.
       floorMaterial.roughnessMap = arm;
       floorMaterial.roughness = 0.55;
-      if (holbeach) floorMaterial.color.setRGB(1, 0.72, 0.36); // golden, not pale
+      if (holbeach) floorMaterial.color.setRGB(1, 0.78, 0.46); // golden, not pale
       else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
     })
@@ -982,7 +982,8 @@ export function buildEnvironment(
       carpetMaterial.map = colour;
       carpetMaterial.normalMap = normal;
       carpetMaterial.normalScale.set(0.8, 0.8);
-      if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
+      if (holbeach) carpetMaterial.color.setRGB(1.85, 1.92, 2.05); // black
+      else if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
       else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;
       carpetMaterial.needsUpdate = true;
