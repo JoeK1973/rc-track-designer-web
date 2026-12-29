@@ -124,26 +124,87 @@ export function readBoundInput(pad: Gamepad, binding: ControllerBinding): BoundI
 }
 
 /**
+ * Moves the ends of a calibration out to a reading beyond them (the test page
+ * does this), so the furthest a control ever goes is its full travel.
+ */
+export function widenSteer(channels: number[], cal: SteerCalibration): SteerCalibration {
+  const v = channels[cal.channel] ?? cal.centre;
+  const offset = v - cal.centre;
+  const beyond = (end: number) =>
+    Math.sign(offset) === Math.sign(end - cal.centre) && Math.abs(offset) > Math.abs(end - cal.centre);
+  if (beyond(cal.left)) return { ...cal, left: v };
+  if (beyond(cal.right)) return { ...cal, right: v };
+  return cal;
+}
+
+export function widenOneWay<T extends OneWayCalibration | null | undefined>(channels: number[], cal: T): T {
+  if (!cal) return cal;
+  const v = channels[cal.channel] ?? cal.rest;
+  const offset = v - cal.rest;
+  const span = cal.full - cal.rest;
+  return Math.sign(offset) === Math.sign(span) && Math.abs(offset) > Math.abs(span) ? { ...cal, full: v } : cal;
+}
+
+/**
+ * The other way on a control already measured must be at least this part of
+ * it, not just the spring swinging past the middle.
+ */
+const OTHER_WAY = 0.2;
+
+/** Whether the detector may listen to a channel on this step. */
+export function listens(
+  step: "left" | "right" | "throttle" | "brake",
+  draft: { left?: OneWayCalibration; throttle?: OneWayCalibration },
+  channel: number,
+  offset: number
+): boolean {
+  const { left, throttle } = draft;
+  if (step === "left" || !left) return true;
+  if (step === "right") {
+    return channel === left.channel && Math.abs(offset) > OTHER_WAY * Math.abs(left.full - left.rest);
+  }
+  if (channel === left.channel) return false;
+  if (step === "brake" && throttle && channel === throttle.channel) {
+    // Same channel as throttle is fine (RC trigger), but only the other direction.
+    const span = throttle.full - throttle.rest;
+    return Math.sign(offset) !== Math.sign(span) && Math.abs(offset) > OTHER_WAY * Math.abs(span);
+  }
+  return true;
+}
+
+/** Less movement than this is only a reading's jitter. */
+const LEAST = 0.06;
+/** A movement this big is certainly meant. */
+const PLAIN = 0.35;
+/** Seconds back at rest before a movement counts; a small one waits, in case it was only a knock. */
+const REST_PLAIN = 0.2;
+const REST_SMALL = 0.8;
+
+/**
  * Watches for "move a control fully, then let go". Feed it channel readings
  * each frame; it returns the result once the control has returned to rest.
+ * However little the control moves, the most it reaches counts as full: some
+ * transmitters only use a small part of the range. The game's twin is in
+ * controller_config.gd (keep the same).
  */
 export class MovementDetector {
   private readonly baseline: number[];
   private peakChannel = -1;
   private peakOffset = 0;
+  private rested = 0;
 
   constructor(
     baseline: number[],
-    private readonly allowed: (channel: number, offset: number) => boolean,
-    private readonly threshold = 0.35
+    private readonly allowed: (channel: number, offset: number) => boolean
   ) {
     this.baseline = [...baseline];
   }
 
-  /** Strength of the current strongest movement, 0..1, for progress display. */
+  /** Where the control is now, as a part (0..1) of the most seen. */
   progress = 0;
 
-  update(channels: number[]): { channel: number; rest: number; full: number } | null {
+  /** delta: seconds since the last reading. */
+  update(channels: number[], delta: number): { channel: number; rest: number; full: number } | null {
     let bestChannel = -1;
     let bestOffset = 0;
     for (let i = 0; i < channels.length; i += 1) {
@@ -155,29 +216,35 @@ export class MovementDetector {
     }
 
     if (bestChannel >= 0 && Math.abs(bestOffset) > Math.abs(this.peakOffset)) {
-      if (this.peakChannel === -1 || bestChannel === this.peakChannel || Math.abs(bestOffset) > Math.abs(this.peakOffset) * 1.5) {
+      // Another control, or this one the other way, must go clearly further.
+      const same = bestChannel === this.peakChannel && Math.sign(bestOffset) === Math.sign(this.peakOffset);
+      if (this.peakChannel === -1 || same || Math.abs(bestOffset) > Math.abs(this.peakOffset) * 1.5) {
         this.peakChannel = bestChannel;
         this.peakOffset = bestOffset;
       }
     }
     if (this.peakChannel >= 0) {
-      const offset = channels[this.peakChannel] - this.baseline[this.peakChannel];
+      const offset = channels[this.peakChannel] - (this.baseline[this.peakChannel] ?? 0);
       if (Math.sign(offset) === Math.sign(this.peakOffset) && Math.abs(offset) > Math.abs(this.peakOffset)) {
         this.peakOffset = offset;
       }
     }
 
-    this.progress = Math.min(1, Math.abs(this.peakOffset) / this.threshold);
+    if (this.peakChannel < 0 || Math.abs(this.peakOffset) < LEAST) {
+      this.progress = 0;
+      return null;
+    }
+    const rest = this.baseline[this.peakChannel] ?? 0;
+    const current = channels[this.peakChannel] - rest;
+    this.progress = clamp(current / this.peakOffset, 0, 1);
+    if (Math.abs(current) > Math.abs(this.peakOffset) * 0.3) {
+      this.rested = 0;
+      return null; // still held
+    }
+    this.rested += delta;
+    if (this.rested < (Math.abs(this.peakOffset) >= PLAIN ? REST_PLAIN : REST_SMALL)) return null;
 
-    if (this.peakChannel < 0 || Math.abs(this.peakOffset) < this.threshold) return null;
-    const current = channels[this.peakChannel] - this.baseline[this.peakChannel];
-    if (Math.abs(current) > Math.abs(this.peakOffset) * 0.3) return null; // still held
-
-    return {
-      channel: this.peakChannel,
-      rest: this.baseline[this.peakChannel],
-      full: this.baseline[this.peakChannel] + this.peakOffset,
-    };
+    return { channel: this.peakChannel, rest, full: rest + this.peakOffset };
   }
 }
 
