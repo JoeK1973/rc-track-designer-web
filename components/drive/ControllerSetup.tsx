@@ -7,9 +7,12 @@ import {
   MovementDetector,
   channelLabel,
   deviceName,
+  listens,
   oneWayValue,
   readChannels,
   steerValue,
+  widenOneWay,
+  widenSteer,
   type BindingMap,
   type ControllerBinding,
   type OneWayCalibration,
@@ -33,7 +36,7 @@ type Draft = {
 const STEP_TEXT: Record<Exclude<Step, "pick" | "test">, { title: string; body: string; skippable: boolean }> = {
   left: {
     title: "Steering: full left",
-    body: "Turn the steering fully LEFT, then let it go back to centre. (Keep your hands off the controls until you've read each step.)",
+    body: "Turn the steering fully LEFT, then let it go back to centre. The furthest it goes counts as full. (Keep your hands off the controls until you've read each step.)",
     skippable: false,
   },
   right: {
@@ -112,8 +115,12 @@ export default function ControllerSetup({
   useEffect(() => {
     let frame = 0;
     let lastPadsKey = "";
+    let last = performance.now();
 
     const tick = () => {
+      const now = performance.now();
+      const delta = Math.min((now - last) / 1000, 0.1);
+      last = now;
       frame = requestAnimationFrame(tick);
       const all = connectedPads();
       const key = all.map((pad) => pad.id).join("|");
@@ -139,6 +146,9 @@ export default function ControllerSetup({
 
       if (current === "test") {
         const { invertSteer: invert, deadzone: dz } = settingsRef.current;
+        if (working.steer) working.steer = widenSteer(channels, working.steer);
+        working.throttle = widenOneWay(channels, working.throttle);
+        working.brake = widenOneWay(channels, working.brake);
         setLive({
           steer: working.steer ? steerValue(channels, working.steer, dz, invert) : 0,
           throttle: oneWayValue(channels, working.throttle ?? null),
@@ -168,23 +178,13 @@ export default function ControllerSetup({
       }
 
       if (!detectorRef.current) {
-        const steerChannel = working.left?.channel;
-        const throttle = working.throttle;
-        const allowed = (channel: number, offset: number) => {
-          if (current === "right") return channel === steerChannel;
-          if (current === "left") return true;
-          if (channel === steerChannel) return false;
-          if (current === "brake" && throttle && channel === throttle.channel) {
-            // Same channel as throttle is fine (RC trigger), but only the other direction.
-            return Math.sign(offset) !== Math.sign(throttle.full - throttle.rest);
-          }
-          return true;
-        };
-        detectorRef.current = new MovementDetector(working.rest, allowed);
+        detectorRef.current = new MovementDetector(working.rest, (channel, offset) =>
+          listens(current, working, channel, offset)
+        );
       }
 
       const detector = detectorRef.current as MovementDetector;
-      const result = detector.update(channels);
+      const result = detector.update(channels, delta);
       setProgress(detector.progress);
       if (!result) return;
 
@@ -361,6 +361,7 @@ export default function ControllerSetup({
           <>
             <p className={styles.stepCount}>{deviceName(draft.id)} · Test</p>
             <h3 className={styles.stepTitle}>Check it feels right</h3>
+            <p className={styles.modalText}>Move each control all the way: the bars should reach their ends.</p>
             <div className={styles.testGrid}>
               <span>Steering</span>
               {testTrack(live.steer, true)}
