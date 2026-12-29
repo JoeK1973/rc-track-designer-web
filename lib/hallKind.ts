@@ -1,13 +1,13 @@
 // Which hall an indoor track stands in (scripts/hall_kind.gd in the Godot game
-// is the same thing). Saved with a track as `hall: "fod"` or "holbeach"; without one it's the
+// is the same thing). Saved with a track as `hall: "fod"`, "holbeach" or "rugracers"; without one it's the
 // standard club hall, as it always was. Only what's seen and the walls' doors
 // differ: the hall's size is still the track's and its gaps (hallMargins).
 
-import { MAX_GAP, noMargins, OPPOSITE, RIGHT_OF, ROSTRUM_ROOM, type HallMargins, type HallSide, WALL_DEPTH } from "./hallMargins";
+import { MAX_GAP, noMargins, OPPOSITE, RIGHT_OF, ROSTRUM_ROOM, TABLE_ROOM, type HallMargins, type HallSide, WALL_DEPTH } from "./hallMargins";
 
-export const HALL_KINDS = ["", "fod", "holbeach"] as const;
+export const HALL_KINDS = ["", "fod", "holbeach", "rugracers"] as const;
 export type HallKind = (typeof HALL_KINDS)[number];
-export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach" };
+export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach", rugracers: "Rug Racers" };
 
 /** The Forest of Dean hall between the gaps' ends (m): stage to far wall, and across. Measured from photos, with the club's 22 m track for the scale. */
 const FOD_ROOM = { long: 29.2, across: 25.6 };
@@ -18,8 +18,17 @@ const FOD_RIGHT = 0.35;
 const HOLBEACH_ROOM = { long: 14.3, across: 25.77 };
 /** Its track is hard up to the rostrum, and to the plain end on the drivers' left. */
 const HOLBEACH_LEFT = 0.1;
+/**
+ * The Rug Racers' hall, the same way. The track (about 28 x 18 m) is hard up to the far wall and
+ * the end on the drivers' right, with the pits under the balcony and at the other end.
+ */
+const RUG_ROOM = { long: 25.44, across: 32.01 };
+const RUG_FAR = 0.4;
+const RUG_RIGHT = 0.25;
+/** The longest its rostrum is. */
+const RUG_SPAN = 8;
 /** How high each club's rostrum is (the standard hall's is the track's own choice). */
-export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8 };
+export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8, rugracers: 1.5 };
 
 export const normaliseHall = (value: unknown): HallKind => (HALL_KINDS.find((kind) => kind === value) ?? "");
 
@@ -62,9 +71,28 @@ function holbeachMargins(rostrum: HallSide, trackLength: number, trackWidth: num
   };
 }
 
+/** The same for the Rug Racers' hall, with pit tables where the club has its pits. */
+function rugMargins(rostrum: HallSide, trackLength: number, trackWidth: number): HallMargins {
+  const level = rostrum === "top" || rostrum === "bottom";
+  const long = RUG_ROOM.long - (level ? trackWidth : trackLength);
+  const across = RUG_ROOM.across - (level ? trackLength : trackWidth);
+  const tidy = (gap: number) => Math.round(Math.min(MAX_GAP, Math.max(0, gap)) * 100) / 100;
+  const behind = Math.min(MAX_GAP, Math.max(ROSTRUM_ROOM, long - RUG_FAR));
+  const pits = Math.min(MAX_GAP, Math.max(0, across - RUG_RIGHT));
+  const right = RIGHT_OF[rostrum];
+  return {
+    ...noMargins(),
+    [rostrum]: { gap: tidy(behind), pitTables: behind >= ROSTRUM_ROOM + TABLE_ROOM },
+    [OPPOSITE[rostrum]]: { gap: tidy(long - behind), pitTables: false },
+    [OPPOSITE[right]]: { gap: tidy(pits), pitTables: pits >= TABLE_ROOM },
+    [right]: { gap: tidy(across - pits), pitTables: false },
+  };
+}
+
+const MARGINS = { fod: fodMargins, holbeach: holbeachMargins, rugracers: rugMargins };
 /** The gaps for whichever real hall this is. */
 export const marginsFor = (kind: Exclude<HallKind, "">, rostrum: HallSide, trackLength: number, trackWidth: number) =>
-  (kind === "holbeach" ? holbeachMargins : fodMargins)(rostrum, trackLength, trackWidth);
+  MARGINS[kind](rostrum, trackLength, trackWidth);
 
 /**
  * Holbeach's heaters behind the drivers: how far along that wall their middles
@@ -80,6 +108,11 @@ export const HEATER_WIDE = 1.66;
  * gaps' ends; steps: the room its steps need.
  */
 export function rostrumSpot(kind: HallKind, shift: number, span: number, right: number, left: number, steps: number) {
+  if (kind === "rugracers") {
+    // Longer than the others', where the track is.
+    span = Math.max(0.9, Math.min(RUG_SPAN, (left + right) * 0.5, left + right - 2 * steps));
+    return { shift: Math.max(0, span / 2 + steps - right) - Math.max(0, span / 2 + steps - left), span };
+  }
   if (kind !== "holbeach") return { shift, span };
   const whole = left + right + 2 * WALL_DEPTH;
   const from = HOLBEACH_HEATERS[1] * whole;

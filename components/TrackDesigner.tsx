@@ -4823,7 +4823,7 @@ setSnapIndicator(null);
                 ))}
               </select>
             </label>
-            <label title="Which hall the track is in. The Forest of Dean and Holbeach ones come at their real size, with the track where the club puts it">
+            <label title="Which hall the track is in. The Forest of Dean, Holbeach and Rug Racers ones come at their real size, with the track where the club puts it">
               Hall
               <select value={hall} disabled={readOnly} onChange={(e) => changeHall(normaliseHall(e.target.value))}>
                 {HALL_KINDS.map((kind) => (

@@ -17,6 +17,7 @@ import {
 import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
 import { barnFloor, FOD_ROLLS, tapedCarpet } from "./fodHall";
 import { HOLBEACH_ROLLS } from "./holbeachHall";
+import { buildRugSide, RUG_ROLLS } from "./rugHall";
 import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
   effectiveMargins,
@@ -628,6 +629,7 @@ export function buildEnvironment(
 ) {
   const fod = hallKind === "fod";
   const holbeach = hallKind === "holbeach";
+  const rug = hallKind === "rugracers";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -712,6 +714,7 @@ export function buildEnvironment(
       floorMaterial.roughnessMap = arm;
       floorMaterial.roughness = 0.55;
       if (holbeach) floorMaterial.color.setRGB(1, 0.78, 0.46); // golden, not pale
+      else if (rug) floorMaterial.color.setRGB(0.95, 0.97, 0.98); // paler and greyer
       else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
     })
@@ -766,7 +769,7 @@ export function buildEnvironment(
       for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
-  if (!fod) {
+  if (!fod && !rug) {
     courtRect(0.9, lineMaterials[0], -0.002);
     if (!holbeach) courtRect(1.6, lineMaterials[1], -0.0021);
     if (!holbeach) courtRect(2.2, lineMaterials[2], -0.0022);
@@ -951,7 +954,7 @@ export function buildEnvironment(
       roughness: 0.9,
     })
   );
-  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : FOD_ROLLS);
+  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : FOD_ROLLS);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -982,7 +985,7 @@ export function buildEnvironment(
       carpetMaterial.map = colour;
       carpetMaterial.normalMap = normal;
       carpetMaterial.normalScale.set(0.8, 0.8);
-      if (holbeach) carpetMaterial.color.setRGB(1.85, 1.92, 2.05); // black
+      if (holbeach || rug) carpetMaterial.color.setRGB(1.85, 1.92, 2.05); // black
       else if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
       else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;
@@ -997,7 +1000,7 @@ export function buildEnvironment(
   const plastic = keep(new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.38 }));
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
-  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : "pipe_diff"], [wood, "pine_diff"]] as const) {
+  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : "pipe_diff"], [wood, "pine_diff"]] as const) {
     picture(`/textures/downpipe/${file}.jpg`, true)
       .then((map) => {
         material.map = map;
@@ -1387,6 +1390,7 @@ export function buildEnvironment(
   buildSteps(deckMaterial, aluminium);
   if (fod) hall.add(foldingStage());
   else if (holbeach) hall.add(trussStage());
+  else if (rug) buildRugSide({ keep, hall, picture, placement, side: rostrumSide, margins, bounds, trackLength, trackWidth, rostrumHeight, tables: ownTables });
   else hall.add(rostrum);
 
   /** The Forest of Dean club stands on a black folding stage, against the hall's own. */

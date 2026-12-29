@@ -19,6 +19,7 @@
 import * as THREE from "three";
 import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
 import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
+import { buildRugHall, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
 
@@ -67,7 +68,7 @@ const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
 export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
-  kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+  kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -383,7 +384,7 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
-  /** Which hall: the other clubs' walls and roofs are in fodHall.ts and holbeachHall.ts. */
+  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts and rugHall.ts. */
   kind?: HallKind;
   /** The rostrum: its middle, and how long it is. */
   stage: { x: number; z: number; long: number };
@@ -393,7 +394,7 @@ export type ClubHallOptions = {
   picture: (path: string, colour: boolean) => Promise<THREE.Texture>;
 };
 
-/** What fodHall.ts and holbeachHall.ts build with. */
+/** What fodHall.ts, holbeachHall.ts and rugHall.ts build with. */
 export type ClubHallTools = {
   walls: Record<WallName, Frame>;
   length: number;
@@ -409,13 +410,15 @@ export type ClubHallTools = {
   disc: (frame: Frame, colour: number, pos: Triple, radius: number, deep: number, material?: MaterialName) => void;
   runningMan: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
   arrow: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
-  shapes: { disc: THREE.BufferGeometry };
+  letters: (frame: Frame, text: string, colour: number, pos: Triple, height: number) => void;
+  shapes: { disc: THREE.BufferGeometry; ball: THREE.BufferGeometry };
 };
 
 export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubHallOptions) {
   const { bounds, facing, hoopFolded, track, trackLength, trackWidth, random, anisotropy, kind = "", stage, gaps, picture } = options;
   const fod = kind === "fod";
   const holbeach = kind === "holbeach";
+  const rug = kind === "rugracers";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -456,7 +459,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : [0];
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : [0];
   for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
@@ -1256,8 +1259,9 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   /** Bare concrete showing on the floor, as [x, z, x, z]. */
   let bare: Array<[number, number, number, number]> = [];
   if (kind) {
-    const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, shapes: { disc: discShape } };
+    const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, letters, shapes: { disc: discShape, ball: ballShape } };
     if (holbeach) buildHolbeachHall(tools, stage);
+    else if (rug) buildRugHall(tools);
     else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
@@ -1277,7 +1281,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${holbeach ? HOLBEACH_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
       }),
@@ -1307,7 +1311,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     view: () => viewMaterial(noise, holbeach ? HOLBEACH_VIEW : undefined),
     sign: () => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-      picture("/textures/banner/forest_oak_barn.png", true)
+      picture(rug ? RUG_SHEET : "/textures/banner/forest_oak_barn.png", true)
         .then((map) => {
           material.map = map;
           material.needsUpdate = true;
