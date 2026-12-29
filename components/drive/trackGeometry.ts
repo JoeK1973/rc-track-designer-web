@@ -7,6 +7,7 @@
 // The 3D scene maps x → world X and y → world Z (Y is up).
 
 import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins, type HallSide } from "@/lib/hallMargins";
+import { rostrumSpot, type HallKind } from "@/lib/hallKind";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
 import { arcPoints, cleanBend } from "@/lib/arcPiece";
 import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
@@ -138,7 +139,7 @@ export type BuiltTrack = {
   start: { x: number; y: number; heading: number };
   startLine: StartLine | null;
   /** The wall the crash mats are at, and where (null: no room). */
-  matsSide: HallSide;
+  matsSide: HallSide | null;
   mats: CrashMats | null;
   /** The finals grid placed in the designer, pole first (empty: startSpots finds one). */
   grid: Array<{ x: number; y: number; heading: number }>;
@@ -216,10 +217,12 @@ export function buildTrack(
   rostrum: RostrumSide = "bottom",
   ownLine: DriveStartLine | null = null,
   gridPositions: DriveGridPosition[] = [],
-  pitTables: PitTable[] = []
+  pitTables: PitTable[] = [],
+  /** Which hall it's in: only the club's has crash mats. */
+  hall: HallKind = ""
 ): BuiltTrack {
   const race = raceStart(ownLine, directionArrow, trackLength, trackWidth);
-  const wallOfMats = matsSide(rostrum, race?.dir ?? null);
+  const wallOfMats = matsSide(rostrum, race?.dir ?? null, hall);
   margins = marginsWithMats(margins, wallOfMats);
   const segments: SegmentCollider[] = [];
   const circles: CircleCollider[] = [];
@@ -351,8 +354,8 @@ export function buildTrack(
   }
 
   // The crash mats, as solid as the walls.
-  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, margins, pitTables);
-  const mats = placeMats(wallOfMats, race?.centre ?? null, margins, rostrum, trackLength, trackWidth, stand, pitTables, STEPS_RUN);
+  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, margins, pitTables, hall);
+  const mats = wallOfMats && placeMats(wallOfMats, race?.centre ?? null, margins, rostrum, trackLength, trackWidth, stand, pitTables, STEPS_RUN);
   if (mats) for (const wall of matsOutline(mats, margins, rostrum, trackLength, trackWidth, WALL_RADIUS)) segments.push({ ...wall, r: WALL_RADIUS });
 
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
@@ -369,7 +372,8 @@ export function rostrumPlacement(
   trackLength: number,
   trackWidth: number,
   margins: HallMargins | null = null,
-  tables: PitTable[] = []
+  tables: PitTable[] = [],
+  hall: HallKind = ""
 ) {
   const m = effectiveMargins(margins, side);
   const offset = Math.min(1.3, m[side].gap - 0.685);
@@ -387,6 +391,7 @@ export function rostrumPlacement(
     span = Math.max(0.9, Math.min(span, left + right - 2 * STEPS_ROOM));
     shift = Math.max(0, span / 2 + STEPS_ROOM - right) - Math.max(0, span / 2 + STEPS_ROOM - left);
   }
+  ({ shift, span } = rostrumSpot(hall, shift, span, right, left, STEPS_ROOM));
   const taken: Array<[number, number]> = [];
   for (const t of placedTables(tables, margins, side, trackLength, trackWidth)) {
     const h = tableHalf(t);

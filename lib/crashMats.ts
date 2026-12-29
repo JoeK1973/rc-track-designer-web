@@ -1,7 +1,8 @@
-// The club's two crash mats: side by side against the wall at the end of the
+// The Frome club's two crash mats (no other hall has them): side by side against the wall at the end of the
 // straight, behind the perimeter (scripts/crash_mats.gd in the Godot game is
 // the same thing).
 
+import type { HallKind } from "@/lib/hallKind";
 import { effectiveMargins, OPPOSITE, type HallMargins, type HallSide } from "@/lib/hallMargins";
 import { placedTables, ROSTRUM_HALF, tableHalf, underRostrum, type PitTable } from "@/lib/pitTables";
 
@@ -23,9 +24,10 @@ export type CrashMats = { side: HallSide; at: number; count: number };
 /**
  * The wall at the end of the straight: the one cars head for over the start
  * line (dir), or the one opposite the rostrum when that's the rostrum's own
- * or there's no start line.
+ * or there's no start line. Null in a hall that has no mats.
  */
-export function matsSide(rostrum: HallSide, dir: Vec2 | null): HallSide {
+export function matsSide(rostrum: HallSide, dir: Vec2 | null, hall: HallKind = ""): HallSide | null {
+  if (hall) return null;
   if (!dir) return OPPOSITE[rostrum];
   const ahead: HallSide =
     Math.abs(dir.x) >= Math.abs(dir.y) - 1e-9 ? (dir.x > 0 ? "right" : "left") : dir.y > 0 ? "bottom" : "top";

@@ -113,7 +113,7 @@ check("... and the Classic's tyres", CS.heldTo(CS.baselineFor("classic"), "class
 
 // The track, and the computer's cars on it.
 const d = JSON.parse(readFileSync(new URL("../components/drive/sampleTrack.json", import.meta.url), "utf8"));
-const track = TG.buildTrack(d.placedPieces ?? d.pieces, d.trackLength, d.trackWidth, d.directionArrow ?? null, d.hallMargins ?? null, d.rostrum, TG.cleanStartLine(d.startLine), TG.cleanGrid(d.gridPositions), d.pitTables ?? []);
+const track = TG.buildTrack(d.placedPieces ?? d.pieces, d.trackLength, d.trackWidth, d.directionArrow ?? null, d.hallMargins ?? null, d.rostrum, TG.cleanStartLine(d.startLine), TG.cleanGrid(d.gridPositions), d.pitTables ?? [], d.hall ?? "");
 const field = LL.buildDistanceField(track, d.trackLength, d.trackWidth);
 const { a, b, centre, dir } = track.startLine;
 const drivers = new RoomDrivers(track, RL.buildRacingLine(field, track.startLine), {

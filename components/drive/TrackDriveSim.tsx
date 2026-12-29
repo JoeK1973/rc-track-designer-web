@@ -993,7 +993,7 @@ function SimOnTrack({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions, pitTables);
+    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions, pitTables, hall);
 
     // Create the WebGL context VR-ready from the start (like the WebXR samples)
     // rather than converting it when entering VR, which can reset the context.

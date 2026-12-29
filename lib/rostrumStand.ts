@@ -11,7 +11,7 @@ export const ROSTRUM_LOWEST = 0.2;
 export const ROSTRUM_HIGHEST = 2.0;
 export const ROSTRUM_STEP = 0.1;
 /** A step is about this high, and no deeper than this. */
-const RISE = 0.2;
+export const ROSTRUM_RISE = 0.2;
 const DEEPEST = 0.3;
 
 /** A saved height tidied up. */
@@ -40,7 +40,7 @@ export function rostrumHeightAt(y: number, height: number): number {
  * from the deck's end. run: the floor the steps have.
  */
 export function rostrumTreads(height: number, run: number): Array<{ top: number; out: number; deep: number }> {
-  const count = Math.min(10, Math.max(1, Math.round(height / RISE)));
+  const count = Math.min(10, Math.max(1, Math.round(height / ROSTRUM_RISE)));
   const deep = Math.min(run / count, DEEPEST);
   return Array.from({ length: count }, (_, i) => ({ top: (height * (i + 1)) / count, out: deep * (count - i - 0.5), deep }));
 }

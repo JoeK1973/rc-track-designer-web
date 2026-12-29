@@ -1,5 +1,6 @@
 "use client";
 
+import type { HallKind } from "@/lib/hallKind";
 import { useRef, useState, type PointerEvent } from "react";
 import { rostrumPlacement, STEPS_RUN } from "@/components/drive/trackGeometry";
 import {
@@ -66,8 +67,10 @@ type Props = {
   onPointsChange: (points: ViewPoint[]) => void;
   /** The track's pieces, as lines in metres, to find your way round the plan. */
   pipes: Array<[number, number, number, number]>;
-  /** The wall the crash mats stand at: the end of the straight. */
-  matsSide: HallSide;
+  /** The wall the crash mats stand at: the end of the straight (null: no mats). */
+  matsSide: HallSide | null;
+  /** Which hall it's in. */
+  hall: HallKind;
 };
 
 const BOARD_COLOURS: Record<BoardKey, string> = { info: "#ff3b24", tv: "#1f8fff" };
@@ -92,6 +95,7 @@ export default function HallMarginsFields({
   onPointsChange,
   pipes,
   matsSide,
+  hall,
 }: Props) {
   const roomy = marginsWithMats(margins, matsSide);
   // The pit table picked on the plan (-1: none).
@@ -105,13 +109,13 @@ export default function HallMarginsFields({
     onTablesChange(tables.map((t, k) => (k === i ? { ...fitted, x: round(fitted.x, 0.001), y: round(fitted.y, 0.001) } : t)));
   };
   const addTable = () => {
-    const next = addPitTable(tables, roomy, rostrum, trackLength, trackWidth);
+    const next = addPitTable(tables, roomy, rostrum, trackLength, trackWidth, hall);
     setFull(!next);
     if (!next) return;
     onTablesChange(next);
     setPicked(next.length - 1);
   };
-  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, roomy, tables);
+  const stand = rostrumPlacement(rostrum, trackLength, trackWidth, roomy, tables, hall);
   const lost = tables.length - placedTables(tables, roomy, rostrum, trackLength, trackWidth).filter((t) => !underRostrum(t, stand, STEPS_RUN)).length;
 
   // What's being typed in a gap's box, which may not be a number yet.
@@ -239,6 +243,7 @@ export default function HallMarginsFields({
       </div>
       <div className={styles.tables}>
         <HallPlan
+          hall={hall}
           boards={walls}
           margins={roomy}
           real={real}
@@ -334,6 +339,7 @@ export default function HallMarginsFields({
 
 /** The walls, the track inside them, the rostrum and any pit tables, to scale. */
 function HallPlan({
+  hall,
   boards,
   margins,
   real,
@@ -351,6 +357,7 @@ function HallPlan({
   onPickPoint,
   onMovePoint,
 }: {
+  hall: HallKind;
   boards: HallBoards;
   margins: HallMargins | null;
   real: HallMargins;
@@ -382,7 +389,7 @@ function HallPlan({
   const w = trackLength + real.left.gap + real.right.gap;
   const h = trackWidth + real.top.gap + real.bottom.gap;
   const line = Math.max(w, h) / 80;
-  const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own);
+  const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own, hall);
   const spots = placeBoards(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, {});
   const upright = rostrum === "left" || rostrum === "right";
   const [sw, sh] = upright ? [1.33, spot.span] : [spot.span, 1.33];

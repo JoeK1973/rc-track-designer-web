@@ -30,7 +30,7 @@ import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
 import { ensureUserProfile, type UserRole } from "@/lib/userProfile";
-import { FOD_ROSTRUM, fodMargins, HALL_KINDS, HALL_LABELS, normaliseHall, type HallKind } from "@/lib/hallKind";
+import { HALL_KINDS, HALL_LABELS, HALL_ROSTRUM, marginsFor, normaliseHall, type HallKind } from "@/lib/hallKind";
 import { noMargins, normaliseMargins, standardMargins, type HallMargins } from "@/lib/hallMargins";
 import { matsSide } from "@/lib/crashMats";
 import HallMarginsFields from "@/components/HallMarginsFields";
@@ -1350,10 +1350,10 @@ useEffect(() => {
 
   /** Puts the track in another hall, with the gaps round it that go with that one. */
   function changeHall(kind: HallKind) {
-    if (kind === "fod") {
-      if (hall !== kind) setClubGaps({ margins: hallMargins, height: rostrumHeight });
-      setHallMargins(fodMargins(rostrum, safeLength, safeWidth));
-      setRostrumHeight(FOD_ROSTRUM);
+    if (kind) {
+      if (!hall) setClubGaps({ margins: hallMargins, height: rostrumHeight });
+      setHallMargins(marginsFor(kind, rostrum, safeLength, safeWidth));
+      setRostrumHeight(HALL_ROSTRUM[kind]);
     } else if (hall !== kind) {
       setHallMargins(clubGaps ? clubGaps.margins : standardMargins(rostrum));
       setRostrumHeight(clubGaps ? clubGaps.height : ROSTRUM_STANDARD);
@@ -4823,7 +4823,7 @@ setSnapIndicator(null);
                 ))}
               </select>
             </label>
-            <label title="Which hall the track is in. The Forest of Dean one comes at its real size, with the track where the club puts it">
+            <label title="Which hall the track is in. The Forest of Dean and Holbeach ones come at their real size, with the track where the club puts it">
               Hall
               <select value={hall} disabled={readOnly} onChange={(e) => changeHall(normaliseHall(e.target.value))}>
                 {HALL_KINDS.map((kind) => (
@@ -4831,8 +4831,8 @@ setSnapIndicator(null);
                 ))}
               </select>
             </label>
-            {hall === "fod" && !readOnly && (
-              <button type="button" onClick={() => changeHall("fod")}>Fit the hall round the track again</button>
+            {hall && !readOnly && (
+              <button type="button" onClick={() => changeHall(hall)}>Fit the hall round the track again</button>
             )}
             <HallMarginsFields
               margins={hallMargins}
@@ -4851,7 +4851,8 @@ setSnapIndicator(null);
                 const path = piecePath(p, safeLength, safeWidth);
                 return path.slice(1).map((b, i): [number, number, number, number] => [path[i].x, path[i].y, b.x, b.y]);
               })}
-              matsSide={matsSide(rostrum, raceStart(startLine, directionArrow, safeLength, safeWidth)?.dir ?? null)}
+              matsSide={matsSide(rostrum, raceStart(startLine, directionArrow, safeLength, safeWidth)?.dir ?? null, hall)}
+              hall={hall}
             />
             {((userRole === "clubRep" && !!userClubId) || userRole === "admin") && (
               <fieldset className="official-track-picker">

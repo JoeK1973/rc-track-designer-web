@@ -1,6 +1,7 @@
 // Where the track designer puts a new pit table.
 
 import { rostrumPlacement, STEPS_RUN } from "@/components/drive/trackGeometry";
+import type { HallKind } from "@/lib/hallKind";
 import { effectiveMargins, HALL_SIDES, type HallMargins, type HallSide } from "@/lib/hallMargins";
 import { LANDING, MOST_TABLES, placedTables, TABLE_DEEP, TABLE_LONG, tableHalf, underRostrum, type PitTable } from "@/lib/pitTables";
 
@@ -12,11 +13,11 @@ export const round = (v: number, step: number) => Number((Math.round(v / step) *
  * rostrum's last), or null when there's no room for one. The Godot game's
  * design_model.gd add_pit_table puts it in the same place.
  */
-export function addPitTable(tables: PitTable[], margins: HallMargins | null, rostrum: HallSide, length: number, width: number): PitTable[] | null {
+export function addPitTable(tables: PitTable[], margins: HallMargins | null, rostrum: HallSide, length: number, width: number, hall: HallKind = ""): PitTable[] | null {
   if (tables.length >= MOST_TABLES) return null;
   const real = effectiveMargins(margins, rostrum);
   const now = placedTables(tables, margins, rostrum, length, width);
-  const stand = rostrumPlacement(rostrum, length, width, margins, tables);
+  const stand = rostrumPlacement(rostrum, length, width, margins, tables, hall);
   const on = (side: HallSide, clearOfRostrum: boolean): PitTable[] | null => {
     const { gap } = real[side];
     if (gap < TABLE_DEEP) return null;
@@ -32,7 +33,7 @@ export function addPitTable(tables: PitTable[], margins: HallMargins | null, ros
       const h = tableHalf(t);
       if (now.some((o) => Math.abs(o.x - t.x) < h.x + tableHalf(o).x + 0.049 && Math.abs(o.y - t.y) < h.y + tableHalf(o).y + 0.049)) continue;
       const next = [...tables, t];
-      const moved = rostrumPlacement(rostrum, length, width, margins, next);
+      const moved = rostrumPlacement(rostrum, length, width, margins, next, hall);
       if (next.some((o) => underRostrum(o, moved, STEPS_RUN))) continue;
       return next;
     }

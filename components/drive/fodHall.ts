@@ -9,7 +9,8 @@
 // out what no longer fits.
 
 import * as THREE from "three";
-import type { ClubHallTools, Frame, MaterialName, Pair, Triple, WallName } from "./clubHall";
+import type { ClubHallTools, Frame, MaterialName, Triple, WallName, Pair } from "./clubHall";
+import { hallFittings, shade } from "./hallFittings";
 
 const LONG = 29.5;
 /** How far along the frames stand in the real one. */
@@ -50,50 +51,15 @@ export function fodBays(length: number) {
   return Array.from({ length: n + 1 }, (_, i) => (n === REAL_BAYS.length - 1 ? (REAL_BAYS[i] * length) / LONG : (length * i) / n));
 }
 
-/** A colour part of the way to white (above 0) or black (below). */
-function shade(colour: number, by: number) {
-  const part = (v: number) => Math.round(by > 0 ? v + (255 - v) * by : v * (1 + by));
-  return (part(colour >> 16) << 16) | (part((colour >> 8) & 255) << 8) | part(colour & 255);
-}
-
 type Gaps = Record<WallName, number>;
 
 /** Everything in it, into the hall's batches. Gives the bare concrete, as [x, z, x, z]. */
 export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, number, number, number]> {
-  const { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, shapes } = tools;
-  const taken: Record<WallName, Pair[]> = { a: [], b: [], c: [], d: [] };
+  const { walls, length, width, ridge, bays, keepClear, noBoards, add, box, bar, disc, shapes } = tools;
+  const { taken, poly, room, frameRound, exitBox, curtain, extinguisher } = hallFittings(tools, HEAD);
   const roofAt = (across: number) => WALL_TOP + (ridge - WALL_TOP) * (1 - Math.abs((2 * across) / width - 1));
   const roofBox = (frame: Frame, colour: number, pos: Triple, dims: Triple) => box("roof", frame, colour, pos, dims, true);
   const offset = (frame: Frame, x: number, y: number, z: number) => frame.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
-
-  /** A flat patch through these points, seen from the side its normal points to. */
-  const poly = (
-    material: MaterialName,
-    frame: Frame,
-    points: Triple[],
-    normal: Triple,
-    colour: number,
-    roof = false,
-    uvs?: Pair[],
-    info: [number, number, number, number] = [0, 0, 0, 0]
-  ) => {
-    const b = batch(material, roof);
-    const first = b.positions.length / 3;
-    const n = new THREE.Vector3(...normal);
-    const [p, q, s] = points.map((v) => new THREE.Vector3(...v));
-    const flip = q.clone().sub(p).cross(s.clone().sub(p)).dot(n) < 0;
-    const out = n.transformDirection(frame);
-    const paint = new THREE.Color(colour);
-    points.forEach((v, i) => {
-      const at = new THREE.Vector3(...v).applyMatrix4(frame);
-      b.positions.push(at.x, at.y, at.z);
-      b.normals.push(out.x, out.y, out.z);
-      b.colours.push(paint.r, paint.g, paint.b);
-      b.uvs.push(...(uvs ? uvs[i] : ([v[0], v[1]] as Pair)));
-      b.info.push(...info);
-    });
-    for (let i = 1; i < points.length - 1; i += 1) b.indices.push(first, first + (flip ? i + 1 : i), first + (flip ? i : i + 1));
-  };
 
   // The shell ---------------------------------------------------------------
 
@@ -276,24 +242,6 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
 
   // What's on the walls ------------------------------------------------------
 
-  /**
-   * Whether there's room for something this wide with its middle at u, keeping
-   * the place if so. door: nothing can stand in front of it.
-   */
-  const room = (name: WallName, u: number, wide: number, door = false) => {
-    const long = name === "a" || name === "c" ? width : length;
-    const [from, to] = [u - wide / 2, u + wide / 2];
-    if (from < 0.15 || to > long - 0.15 || taken[name].some(([p, q]) => to > p && from < q)) return false;
-    taken[name].push([from, to]);
-    (door ? keepClear : noBoards)[name].push([from, to]);
-    return true;
-  };
-
-  const frameRound = (side: Frame, u: number, wide: number, colour: number, material: MaterialName = "satin") => {
-    for (const s of [-1, 1]) box(material, side, colour, [u + s * (wide / 2 - 0.025), HEAD / 2, 0.03], [0.05, HEAD, 0.06]);
-    box(material, side, colour, [u, HEAD - 0.025, 0.03], [wide - 0.1, 0.05, 0.06]);
-  };
-
   const plainDoor = (side: Frame, u: number, wide: number, colour: number, oak: boolean) => {
     const material = oak ? "oak" : "satin";
     frameRound(side, u, wide, oak ? shade(OAK, 0.1) : PAINTED, material);
@@ -372,13 +320,6 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
     box("matte", side, PAINTED, [u, LOW - 0.02, 0.06], [W + 0.1, 0.035, 0.12]);
   };
 
-  const exitBox = (side: Frame, u: number, y: number) => {
-    box("matte", side, WHITE, [u, y, 0.025], [0.44, 0.19, 0.05]);
-    box("glow", side, 0x088047, [u, y, 0.051], [0.41, 0.16, 0.004], false, 0.96);
-    runningMan(side, u - 0.1, y, 0.12, 0xf2ffff, "glow", 0.055, 1.04);
-    arrow(side, u + 0.05, y, 0.1, 0xf2ffff, "glow", 0.055, 1.04);
-  };
-
   /**
    * A dark framed glass door to the outside, only at this hall: seven tenths of it is the
    * door, which opens outwards, and the narrow part nearest the stage is fixed.
@@ -405,35 +346,6 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
     box("metal", side, STAINLESS, [split - 0.1, 1.05, 0.07], [0.13, 0.022, 0.022]);
     for (const y of [0.25, 1, HEAD - 0.25]) box("satin", side, shade(frame, -0.3), [from, y, 0.036], [0.025, 0.1, 0.02]);
     exitBox(side, u, 2.3);
-  };
-
-  /** A pleated curtain from u0 to u1, standing z off the wall, with a dark hem. */
-  const curtain = (side: Frame, u0: number, u1: number, low: number, high: number, z: number) => {
-    const STEPS = 6;
-    const n = Math.max(1, Math.round((u1 - u0) / 0.17)) * STEPS;
-    const b = batch("matte", false);
-    const first = b.positions.length / 3;
-    const paint = new THREE.Color();
-    for (let i = 0; i <= n; i += 1) {
-      const a = (Math.PI * 2 * i) / STEPS + 0.5 * Math.sin(i * 0.61);
-      const fold = Math.cos(a);
-      const u = u0 + ((u1 - u0) * i) / n;
-      const normal = new THREE.Vector3(0.75 * Math.sin(a), 0, 1).normalize().transformDirection(side);
-      for (const [y, lit] of [[low, 0.12], [low + 0.07, 0.12], [low + 0.07, 1], [high, 0.9]]) {
-        const at = new THREE.Vector3(u, y, z + 0.035 * fold).applyMatrix4(side);
-        paint.setHex(shade(CURTAIN, (0.62 + 0.38 * (fold * 0.5 + 0.5)) * lit - 1));
-        b.positions.push(at.x, at.y, at.z);
-        b.normals.push(normal.x, normal.y, normal.z);
-        b.colours.push(paint.r, paint.g, paint.b);
-        b.uvs.push(u, y);
-        b.info.push(0, 0, 0, 0);
-      }
-    }
-    for (let i = 0; i < n; i += 1)
-      for (const k of [0, 2]) {
-        const p = first + i * 4 + k;
-        b.indices.push(p, p + 5, p + 1, p, p + 4, p + 5);
-      }
   };
 
   /** The row of dark teal folding panels in front of the mirror, and the cream rail along them. */
@@ -481,15 +393,6 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
       [-0.35, -0.12, 0.28, 0.2, WHITE], [0.02, -0.15, 0.2, 0.28, 0xb8d8a8], [0.35, -0.1, 0.26, 0.36, WHITE],
     ];
     for (const [x, y, w, h, colour] of papers) box("matte", side, shade(colour, -0.06), [u + x, 1.6 + y, 0.03], [w, h, 0.003]);
-  };
-
-  const extinguisher = (side: Frame, u: number) => {
-    const stand = new THREE.Matrix4().makeScale(0.075, 0.42, 0.075).setPosition(u, 0.72, 0.09);
-    add("satin", side.clone().multiply(stand), shapes.disc, RED, false);
-    box("satin", side, BLACK, [u, 0.98, 0.09], [0.05, 0.1, 0.09]);
-    bar("satin", side, BLACK, [u + 0.03, 0.98, 0.1], [u + 0.09, 0.62, 0.12], [0.02, 0.02]);
-    box("matte", side, RED, [u, 1.36, 0.004], [0.1, 0.17, 0.008]);
-    box("matte", side, 0x224ca0, [u, 1.53, 0.004], [0.1, 0.12, 0.008]);
   };
 
   /** The long grey radiant heaters high on the walls, with their cable. */
@@ -584,7 +487,7 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
     }
     box("matte", c, DARK_GREEN, [mid, 2.82, 0.1], [width - 2 * post, 0.12, 0.2]);
     const half = Math.min(4.28, width * 0.167);
-    curtain(c, mid - half, mid + half, 0.04, 2.76, 0.16);
+    curtain(c, mid - half, mid + half, 0.04, 2.76, 0.16, CURTAIN);
     noBoards.c.push([mid - half, mid + half]);
     taken.c.push([mid - half, mid + half]);
     const big = Math.min(1, width / 14);
@@ -612,7 +515,7 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
         const wide = Math.min(5.3, size - 0.8);
         if (wide > 1.5 && room("d", at(0.5), wide)) {
           const from = at(0.5) - wide / 2;
-          curtain(d, from, from + wide, 0.05, 2.62, 0.07);
+          curtain(d, from, from + wide, 0.05, 2.62, 0.07, CURTAIN);
           box("matte", d, DARK_GREEN, [from + wide / 2, 2.66, 0.06], [wide + 0.1, 0.07, 0.12]);
           panels(d, from, from + wide);
         }
@@ -651,8 +554,8 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
 
 // Materials ------------------------------------------------------------------
 
-/** Blocks painted white, with faint joints (see clubHall.ts for the plain ones). */
-export const PAINTED_WALL = `
+/** Blocks painted this colour, with faint joints (see clubHall.ts for the plain ones). above: what's done with the colour at the end. */
+export const paintedWall = (paint: string, above = "") => `
   vec2 p = vAlong;
   vec2 size = vec2(0.45, 0.225);
   vec2 g = p / size;
@@ -663,7 +566,7 @@ export const PAINTED_WALL = `
   float mortar = max(joint(g.x, w.x, halfJoint.x), joint(g.y, w.y, halfJoint.y));
   float each = blockHash(vec2(floor(g.x), row + vWallId * 131.0));
   float big = texture2D(macroNoise, p / 11.0 + vWallId * 0.37).r;
-  vec3 colour = vec3(0.80, 0.79, 0.765) * (0.955 + 0.05 * each + 0.05 * (big - 0.5)) * (1.0 - 0.09 * mortar);
+  vec3 colour = ${paint} * (0.955 + 0.05 * each + 0.05 * (big - 0.5)) * (1.0 - 0.09 * mortar);
 #ifndef PLAIN
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
   colour *= 1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
@@ -672,14 +575,17 @@ export const PAINTED_WALL = `
   vec2 lip = (1.0 - smoothstep(vec2(0.008), vec2(0.016), toEdge)) * smoothstep(vec2(0.003), vec2(0.008), toEdge);
   blockTilt = sign(c) * lip * 0.4 * (1.0 - smoothstep(0.05, 0.3, w.y));
 #endif
-  return colour;
+${above}  return colour;
 `;
+
+export const PAINTED_WALL = paintedWall("vec3(0.80, 0.79, 0.765)");
 
 /**
  * What's outside the windows: a field going up to a wood under a pale winter
- * sky, worked out from the way you look through the glass.
+ * sky, worked out from the way you look through the glass. Or, with a height
+ * for the middle of high windows, summer trees close by (Holbeach's).
  */
-export const viewMaterial = (noise: THREE.Texture) =>
+export const viewMaterial = (noise: THREE.Texture, leafy?: number) =>
   new THREE.ShaderMaterial({
     uniforms: { macroNoise: { value: noise } },
     vertexColors: true,
@@ -700,7 +606,7 @@ float soft(vec2 p) { return texture2D(macroNoise, p).r; }
 void main() {
   vec3 dir = normalize(vWorld - cameraPosition);
   float turn = atan(dir.z, dir.x) / 6.2831853;
-  float up = 0.35 * dir.y / max(length(dir.xz), 0.05) + (vWorld.y - 1.75) * 0.13;
+  float up = 0.35 * dir.y / max(length(dir.xz), 0.05) + (vWorld.y - ${(leafy ?? 1.75).toFixed(2)}) * 0.13;
   float wood = 0.085 + 0.05 * (soft(vec2(turn * 9.0, 0.2)) - 0.5) + 0.03 * (soft(vec2(turn * 60.0, 0.6)) - 0.5);
   float top = 0.02 + 0.03 * (soft(vec2(turn * 3.0, 0.8)) - 0.5);
   vec3 sky = mix(vec3(0.86, 0.90, 0.92), vec3(0.62, 0.74, 0.88), smoothstep(0.08, 0.3, up));
@@ -708,11 +614,18 @@ void main() {
   vec3 grass = mix(vec3(0.22, 0.34, 0.10), vec3(0.36, 0.50, 0.17), soft(vec2(turn * 12.0, up * 9.0)));
   vec3 c = mix(trees, sky, smoothstep(wood - 0.012, wood + 0.02, up));
   c = mix(grass, c, smoothstep(top - 0.004, top + 0.004, up));
-  gl_FragColor = vec4(c * 0.85 * vDim, 1.0);
+${leafy === undefined ? "" : LEAVES}  gl_FragColor = vec4(c * ${leafy === undefined ? "0.85" : "1.15"} * vDim, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`,
   });
+
+const LEAVES = `
+  float leaves = soft(vec2(turn * 34.0, up * 5.0)) * 0.6 + soft(vec2(turn * 110.0, up * 15.0)) * 0.4;
+  float crown = 0.16 + 0.22 * (soft(vec2(turn * 7.0, 0.35)) - 0.5) + 0.1 * (leaves - 0.5);
+  vec3 green = mix(vec3(0.16, 0.24, 0.12), vec3(0.62, 0.74, 0.44), smoothstep(0.3, 0.7, leaves));
+  c = mix(green, vec3(0.93, 0.96, 1.0), smoothstep(crown - 0.02, crown + 0.03, up));
+`;
 
 const WORLD_VERTEX_HEAD = "varying vec2 vFloor;\n";
 const WORLD_VERTEX = "vFloor = (modelMatrix * vec4(position, 1.0)).xz;";
@@ -758,20 +671,24 @@ diffuseColor.rgb = mix(pile, vec3(0.206, 0.166, 0.122) * (0.82 + 0.32 * cloud), 
   return material;
 }
 
-/** Lays the race carpet as the club's: black, in 4 m rolls side to side from the drivers' edge (at `from`), taped together. */
-export function tapedCarpet(material: THREE.MeshStandardMaterial, noise: THREE.Texture, alongZ: boolean, from: number) {
+/** Joins in a race carpet: rolls this wide, how much their shades differ, and the tape's colour. */
+export type Rolls = { wide: number; shades: number; tape: [number, number, number] };
+export const FOD_ROLLS: Rolls = { wide: 4, shades: 0.12, tape: [0.25, 0.255, 0.26] };
+
+/** Lays the race carpet as the club's: black, in rolls side to side from the drivers' edge (at `from`), taped together. */
+export function tapedCarpet(material: THREE.MeshStandardMaterial, noise: THREE.Texture, alongZ: boolean, from: number, rolls = FOD_ROLLS) {
   onFloor(
     material,
-    alongZ ? "carpet-z" : "carpet-x",
+    `carpet-${alongZ ? "z" : "x"}-${rolls.wide}`,
     noise,
     { rollsFrom: { value: from } },
     "uniform float rollsFrom; float rollHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }",
-    `float across = (vFloor.${alongZ ? "x" : "y"} - rollsFrom) / 4.0;
-float seam = abs(across - floor(across + 0.5)) * 4.0;
-float px = max(fwidth(across * 4.0), 1e-4);
+    `float across = (vFloor.${alongZ ? "x" : "y"} - rollsFrom) / ${rolls.wide.toFixed(1)};
+float seam = abs(across - floor(across + 0.5)) * ${rolls.wide.toFixed(1)};
+float px = max(fwidth(across * ${rolls.wide.toFixed(1)}), 1e-4);
 float tape = clamp((0.02 - seam) / px + 0.5, 0.0, 1.0) * min(1.0, 0.04 / px);
-diffuseColor.rgb *= 1.0 + (rollHash(floor(across) + 3.0) - 0.5) * 0.12;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.255, 0.26), tape * 0.85);`,
+diffuseColor.rgb *= 1.0 + (rollHash(floor(across) + 3.0) - 0.5) * ${rolls.shades.toFixed(2)};
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rolls.tape.join(", ")}), tape * 0.85);`,
     "roughnessFactor -= 0.35 * tape;"
   );
 }

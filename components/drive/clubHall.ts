@@ -18,6 +18,7 @@
 
 import * as THREE from "three";
 import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
+import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
 
@@ -65,8 +66,8 @@ const RED = 0xb82226;
 const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
-export const ridgeHeight = (hallWidth: number, kind: HallKind = "") =>
-  kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
+  kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -382,15 +383,17 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
-  /** Which hall: the Forest of Dean one's walls and roof are in fodHall.ts. */
+  /** Which hall: the other clubs' walls and roofs are in fodHall.ts and holbeachHall.ts. */
   kind?: HallKind;
+  /** The rostrum: its middle, and how long it is. */
+  stage: { x: number; z: number; long: number };
   /** The gap between the track and each wall (m). */
   gaps: Record<WallName, number>;
   /** Loads one of the site's pictures. */
   picture: (path: string, colour: boolean) => Promise<THREE.Texture>;
 };
 
-/** What fodHall.ts builds with. */
+/** What fodHall.ts and holbeachHall.ts build with. */
 export type ClubHallTools = {
   walls: Record<WallName, Frame>;
   length: number;
@@ -410,8 +413,9 @@ export type ClubHallTools = {
 };
 
 export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubHallOptions) {
-  const { bounds, facing, hoopFolded, track, trackLength, trackWidth, random, anisotropy, kind = "", gaps, picture } = options;
+  const { bounds, facing, hoopFolded, track, trackLength, trackWidth, random, anisotropy, kind = "", stage, gaps, picture } = options;
   const fod = kind === "fod";
+  const holbeach = kind === "holbeach";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -422,7 +426,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   /** Length of the hall from the rostrum wall to the far gable, and its width. */
   const length = Math.abs(f.dot(size));
   const width = Math.abs(r.dot(size));
-  const ridge = ridgeHeight(width, kind);
+  const ridge = ridgeHeight(width, length, kind);
   const up = new THREE.Vector3(0, 1, 0);
   const wallFrame = (along: THREE.Vector3, into: THREE.Vector3, ahead: number, right: number): Frame =>
     new THREE.Matrix4()
@@ -452,8 +456,8 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : [0];
-  for (let i = 0; i < count && !fod; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : [0];
+  for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
 
@@ -1251,9 +1255,10 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
 
   /** Bare concrete showing on the floor, as [x, z, x, z]. */
   let bare: Array<[number, number, number, number]> = [];
-  if (fod) {
+  if (kind) {
     const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, shapes: { disc: discShape } };
-    bare = buildFodHall(tools, gaps);
+    if (holbeach) buildHolbeachHall(tools, stage);
+    else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
     buildRoof();
@@ -1269,10 +1274,10 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const along = "varying vec2 vAlong;\n";
   const materials: Record<MaterialName, () => THREE.Material> = {
     wall: () =>
-      patched(fod ? "painted" : "wall", { roughness: fod ? 0.8 : 0.92 }, noise, {
+      patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: fod ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${holbeach ? HOLBEACH_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
       }),
@@ -1299,7 +1304,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, transparent: true, opacity: 0.1, depthWrite: false }),
     mesh: () =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, map: keep(makeMeshTexture(anisotropy)) }),
-    view: () => viewMaterial(noise),
+    view: () => viewMaterial(noise, holbeach ? HOLBEACH_VIEW : undefined),
     sign: () => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
       picture("/textures/banner/forest_oak_barn.png", true)

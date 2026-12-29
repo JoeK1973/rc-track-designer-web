@@ -30,12 +30,12 @@ const check = (what, got, want) => {
 };
 for (const [i, c] of cases.halls.entries()) {
   check(`${i} tables`, PT.placedTables(c.tables, c.margins, c.rostrum, c.length, c.width), c.placed);
-  check(`${i} rostrum`, TG.rostrumPlacement(c.rostrum, c.length, c.width, c.margins, c.tables), c.stand);
+  check(`${i} rostrum`, TG.rostrumPlacement(c.rostrum, c.length, c.width, c.margins, c.tables, c.hall), c.stand);
   check(`${i} points`, c.points.map((p) => VP.fitViewPoint(p, hallBounds(c.margins, c.rostrum, c.length, c.width), c.stand, TG.STEPS_RUN)), c.stood);
-  const track = TG.buildTrack([], c.length, c.width, c.arrow, c.given, c.rostrum, null, [], c.tables);
+  const track = TG.buildTrack([], c.length, c.width, c.arrow, c.given, c.rostrum, null, [], c.tables, c.hall);
   check(`${i} crash mats`, track.mats, c.mats);
   check(`${i} their walls`, track.segments.slice(-3).flatMap((s) => [s.a.x, s.a.y, s.b.x, s.b.y, s.r]), c.walls);
-  check(`${i} added`, addPitTable(c.tables, c.margins, c.rostrum, c.length, c.width)?.at(-1) ?? null, c.added);
+  check(`${i} added`, addPitTable(c.tables, c.margins, c.rostrum, c.length, c.width, c.hall)?.at(-1) ?? null, c.added);
 }
 for (const c of cases.places) check("places", c.at.map((_, i) => TG.standPlace(i, c.count, c.limit)), c.at);
 for (const c of cases.files) {

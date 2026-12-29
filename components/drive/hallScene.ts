@@ -15,7 +15,8 @@ import {
   type RostrumSide,
 } from "./trackGeometry";
 import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
-import { barnFloor, fodPier, tapedCarpet } from "./fodHall";
+import { barnFloor, FOD_ROLLS, tapedCarpet } from "./fodHall";
+import { HOLBEACH_ROLLS } from "./holbeachHall";
 import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
   effectiveMargins,
@@ -33,7 +34,7 @@ import {
 import type { HallKind } from "@/lib/hallKind";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
+import { ROSTRUM_RISE, ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
 import { LANDING, placedTables, tableHalf, underRostrum, type PitTable } from "@/lib/pitTables";
 
 /** Height of the rostrum handrail above the deck (metres). */
@@ -626,6 +627,7 @@ export function buildEnvironment(
   hallKind: HallKind = ""
 ) {
   const fod = hallKind === "fod";
+  const holbeach = hallKind === "holbeach";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -633,7 +635,7 @@ export function buildEnvironment(
   };
   const random = seededRandom(99);
   const trackMargins = marginsWithMats(ownMargins, track.matsSide);
-  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins, pitTables);
+  const placement = rostrumPlacement(rostrumSide, trackLength, trackWidth, trackMargins, pitTables, hallKind);
   const ownTables = placedTables(pitTables, trackMargins, rostrumSide, trackLength, trackWidth).filter((t) => !underRostrum(t, placement, STEPS_RUN));
 
   // Hall size: the track plus the gap on each side. A track with no gaps of
@@ -659,9 +661,9 @@ export function buildEnvironment(
   bounds.maxX += shortX * (1 - toMinX);
   bounds.minZ -= shortZ * toMinZ;
   bounds.maxZ += shortZ * (1 - toMinZ);
-  bounds.height = ridgeHeight(alongX ? bounds.maxZ - bounds.minZ : bounds.maxX - bounds.minX, hallKind);
   const hallW = bounds.maxX - bounds.minX;
   const hallD = bounds.maxZ - bounds.minZ;
+  bounds.height = ridgeHeight(alongX ? hallD : hallW, alongX ? hallW : hallD, hallKind);
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cz = (bounds.minZ + bounds.maxZ) / 2;
   const hall = new THREE.Group();
@@ -709,7 +711,8 @@ export function buildEnvironment(
       // Varnished: the texture's roughness (green channel), scaled down.
       floorMaterial.roughnessMap = arm;
       floorMaterial.roughness = 0.55;
-      floorMaterial.color.set(0xfff4e6);
+      if (holbeach) floorMaterial.color.setRGB(1, 0.72, 0.36); // golden, not pale
+      else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
     })
     .catch(() => undefined);
@@ -765,8 +768,8 @@ export function buildEnvironment(
   };
   if (!fod) {
     courtRect(0.9, lineMaterials[0], -0.002);
-    courtRect(1.6, lineMaterials[1], -0.0021);
-    courtRect(2.2, lineMaterials[2], -0.0022);
+    if (!holbeach) courtRect(1.6, lineMaterials[1], -0.0021);
+    if (!holbeach) courtRect(2.2, lineMaterials[2], -0.0022);
   }
 
   // The club's hall round it: walls, roof and everything on them. Too close
@@ -782,6 +785,7 @@ export function buildEnvironment(
   const gapAt = (wall: keyof typeof wallSides) => margins[wallSides[wall]].gap;
   const club = buildClubHall(hall, keep, {
     kind: hallKind,
+    stage: { x: placement.x, z: placement.y, long: placement.span },
     gaps: { a: gapAt("a"), b: gapAt("b"), c: gapAt("c"), d: gapAt("d") },
     picture,
     bounds,
@@ -818,9 +822,6 @@ export function buildEnvironment(
     const u = new THREE.Vector3(level ? mats.at : 0, 0, level ? 0 : mats.at).applyMatrix4(club.walls[matsWall].clone().invert()).x;
     const half = (mats.count * MAT_LONG + (mats.count - 1) * MAT_SPARE) / 2;
     matsZone.push([u - half - 0.1, u + half + 0.1]);
-    // (against the Forest of Dean's piers, if one's behind them)
-    const onPier = fod && club.keepClear[matsWall].some(([from, to]) => from < u + half && to > u - half);
-    const standOff = onPier ? fodPier(gapAt(matsWall)) : WALL_DEPTH;
     const vinyl = keep(new THREE.MeshStandardMaterial({ color: 0x1b4a9c, roughness: 0.36 }));
     const trim = keep(new THREE.MeshStandardMaterial({ color: 0x102a5c, roughness: 0.5 }));
     const shape = keep(makeCrashMat());
@@ -836,7 +837,7 @@ export function buildEnvironment(
           .setPosition(
             u - half + MAT_LONG / 2 + i * (MAT_LONG + MAT_SPARE),
             h * Math.cos(MAT_LEAN) + t * Math.sin(MAT_LEAN) - 0.008,
-            standOff + h * Math.sin(MAT_LEAN) + t * Math.cos(MAT_LEAN)
+            WALL_DEPTH + h * Math.sin(MAT_LEAN) + t * Math.cos(MAT_LEAN)
           )
       );
       hall.add(group);
@@ -950,7 +951,7 @@ export function buildEnvironment(
       roughness: 0.9,
     })
   );
-  if (fod) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide]);
+  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : FOD_ROLLS);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -959,6 +960,20 @@ export function buildEnvironment(
   carpet.position.set(carpetW / 2, 0, carpetD / 2);
   carpet.receiveShadow = true;
   hall.add(carpet);
+  if (holbeach) {
+    // Theirs carries on past the track to the walls, but for the drivers' side
+    // and anywhere the wall's far off.
+    const out = (side: HallSide) => (side !== rostrumSide && margins[side].gap <= 0.7 ? margins[side].gap + WALL_DEPTH : 0);
+    const [l, r, t, b] = [out("left"), out("right"), out("top"), out("bottom")];
+    for (const [x, z, w, d] of [[-l, -t, l, carpetD + t + b], [carpetW, -t, r, carpetD + t + b], [0, -t, carpetW, t], [0, carpetD, carpetW, b]]) {
+      if (w <= 0 || d <= 0) continue;
+      const strip = new THREE.Mesh(keep(scaleUv(new THREE.PlaneGeometry(w, d), w / CARPET_TILE, d / CARPET_TILE)), carpetMaterial);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(x + w / 2, 0, z + d / 2);
+      strip.receiveShadow = true;
+      hall.add(strip);
+    }
+  }
   void Promise.all([
     picture("/textures/carpet/carpet_diff.jpg", true),
     picture("/textures/carpet/carpet_nor_gl.jpg", false),
@@ -967,7 +982,7 @@ export function buildEnvironment(
       carpetMaterial.map = colour;
       carpetMaterial.normalMap = normal;
       carpetMaterial.normalScale.set(0.8, 0.8);
-      if (fod) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
+      if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
       else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;
       carpetMaterial.needsUpdate = true;
@@ -981,7 +996,7 @@ export function buildEnvironment(
   const plastic = keep(new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.38 }));
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
-  for (const [material, file] of [[plastic, "pipe_diff"], [wood, "pine_diff"]] as const) {
+  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : "pipe_diff"], [wood, "pine_diff"]] as const) {
     picture(`/textures/downpipe/${file}.jpg`, true)
       .then((map) => {
         material.map = map;
@@ -1112,8 +1127,8 @@ export function buildEnvironment(
     const endZ = pipe.b.y - uz * endTrim;
     const length = Math.hypot(endX - startX, endZ - startZ);
 
-    // (the Forest of Dean's are white plastic pipe, like the edge's)
-    const beam = fod
+    // (the other clubs' are white pipe, like the edge's)
+    const beam = hallKind
       ? new THREE.Mesh(keep(beamGeometry(length, BEAM_W, BEAM_H, BEAM_CORNER, PIPE_LENGTH, beamIndex * 0.37)), plastic)
       : new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
     beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
@@ -1329,7 +1344,7 @@ export function buildEnvironment(
   const bannerWide = Math.min(span * 0.6, 3.2);
   const bannerHigh = (bannerWide * 400) / 2048;
   const bannerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4d21c, roughness: 0.6 }));
-  if (!fod) picture("/textures/banner/frome_banner.png", true)
+  if (!hallKind) picture("/textures/banner/frome_banner.png", true)
     .then((texture) => {
       bannerMaterial.map = texture;
       bannerMaterial.color.set(0xf5f5f5);
@@ -1370,6 +1385,7 @@ export function buildEnvironment(
   };
   buildSteps(deckMaterial, aluminium);
   if (fod) hall.add(foldingStage());
+  else if (holbeach) hall.add(trussStage());
   else hall.add(rostrum);
 
   /** The Forest of Dean club stands on a black folding stage, against the hall's own. */
@@ -1427,6 +1443,72 @@ export function buildEnvironment(
     return group;
   }
 
+  /**
+   * The Holbeach club's staging: black boards edged in aluminium on folding
+   * trusses, back against the wall between two heaters. At each end a black block
+   * of steps, in front of the heater, leads up to the front of it.
+   */
+  function trussStage() {
+    const group = new THREE.Group();
+    group.position.copy(rostrum.position);
+    group.rotation.copy(rostrum.rotation);
+    const front = 0.6;
+    const behind = Math.abs(new THREE.Vector3(placement.x, 0, placement.y).applyMatrix4(club.walls.c.clone().invert()).z);
+    const back = behind < 1.3 ? 0.01 - behind : -0.6;
+    const mid = (front + back) / 2;
+    const top = keep(new THREE.MeshStandardMaterial({ color: 0x202123, roughness: 0.75 }));
+    const alu = keep(new THREE.MeshStandardMaterial({ color: 0xc4c8cc, roughness: 0.38, metalness: 0.55 }));
+    const lit = { cast: true, receive: true };
+    const units = Math.max(1, Math.round(span));
+    const wide = span / units;
+    for (let i = 0; i < units; i += 1) box(keep, group, top, [front - back, 0.03, wide - 0.008], [mid, rostrumHeight - 0.015, -span / 2 + (i + 0.5) * wide], lit);
+    for (const x of [front, back]) box(keep, group, alu, [0.012, 0.045, span], [x, rostrumHeight - 0.024, 0], lit);
+    for (const s of [-1, 1]) box(keep, group, alu, [front - back, 0.045, 0.012], [mid, rostrumHeight - 0.024, (s * span) / 2], lit);
+    // The trusses: a leg every half metre, crossed between, front and back, all in one mesh.
+    const under = rostrumHeight - 0.04;
+    const rods: Array<[THREE.Vector3, THREE.Vector3, number]> = [];
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const cells = units * 2;
+    const [f, b] = [front - 0.04, back + 0.04];
+    for (const x of [f, b])
+      for (let i = 0; i <= cells; i += 1) {
+        const z = -span / 2 + 0.03 + ((span - 0.06) * i) / cells;
+        rods.push([v(x, 0, z), v(x, under, z), 0.009]);
+        if (i === cells) continue;
+        const next = z + (span - 0.06) / cells;
+        rods.push([v(x, 0.01, z), v(x, under, next), 0.008], [v(x, under, z), v(x, 0.01, next), 0.008]);
+      }
+    for (let i = 0; i <= units; i += 1) {
+      const z = -span / 2 + 0.03 + ((span - 0.06) * i) / units;
+      rods.push([v(f, 0.01, z), v(b, under, z), 0.008], [v(f, under, z), v(b, 0.01, z), 0.008]);
+    }
+    const legs = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(1, 1, 1, 6)), alu, rods.length);
+    rods.forEach(([p, q, radius], i) => {
+      const along = q.clone().sub(p);
+      const long = along.length();
+      const turned = new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), along.divideScalar(long));
+      legs.setMatrixAt(i, new THREE.Matrix4().compose(p.clone().add(q).multiplyScalar(0.5), turned, v(radius, long, radius)));
+    });
+    legs.castShadow = true;
+    group.add(legs);
+    // The steps: solid blocks, the last step up being the deck itself.
+    const black = keep(new THREE.MeshStandardMaterial({ color: 0x191a1c, roughness: 0.7 }));
+    const hole = keep(new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.9 }));
+    const count = Math.max(1, Math.round(rostrumHeight / ROSTRUM_RISE) - 1);
+    const rise = rostrumHeight / (count + 1);
+    const deep = Math.min(0.31, (STEPS_RUN - 0.04) / count);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < count; i += 1) {
+        const h = rise * (count - i); // the highest first, against the stage
+        const z = s * (span / 2 + 0.02 + deep * (i + 0.5));
+        box(keep, group, black, [0.62, h, deep], [front - 0.33, h / 2, z], lit);
+        box(keep, group, black, [0.64, 0.02, deep + 0.015], [front - 0.33, h - 0.01, z + s * 0.008]);
+      }
+      if (count > 1) box(keep, group, hole, [0.004, 0.035, 0.11], [front - 0.019, rise * count - 0.1, s * (span / 2 + 0.02 + deep / 2)]);
+    }
+    return group;
+  }
+
   // Detailed pit set-ups and rostrum staging modelled in Blender
   // (tools/blender/build_props.py) replace the simple versions once loaded.
   let disposed = false;
@@ -1463,7 +1545,7 @@ export function buildEnvironment(
             pits.add(pit);
           });
         }
-        if (bay && steps && !fod) {
+        if (bay && steps && !hallKind) {
           rostrumFrame.clear();
           const standard = rostrumHeight === ROSTRUM_STANDARD;
           const named: Record<string, THREE.Material> = {};

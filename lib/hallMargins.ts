@@ -60,6 +60,6 @@ export function effectiveMargins(margins: HallMargins | null | undefined, rostru
   });
 }
 
-/** Margins (or null) with room for the crash mats on their side. */
-export const marginsWithMats = (margins: HallMargins | null, side: HallSide): HallMargins | null =>
-  !margins || margins[side].gap >= MATS_ROOM ? margins : { ...margins, [side]: { ...margins[side], gap: MATS_ROOM } };
+/** Margins (or null) with room for the crash mats on their side (null: none). */
+export const marginsWithMats = (margins: HallMargins | null, side: HallSide | null): HallMargins | null =>
+  !margins || !side || margins[side].gap >= MATS_ROOM ? margins : { ...margins, [side]: { ...margins[side], gap: MATS_ROOM } };
