@@ -81,7 +81,7 @@ export function rugBays(width: number) {
  */
 const LAMP_CUT: Pair = [0.27, 0.35];
 /** What's above the lamps gets this much of the light, from here to there up. */
-const DIM = 0.2;
+const DIM = 0.3;
 const DIM_FROM = 6.3;
 const DIM_TO = 7.7;
 /** The roof's share of the light: it's all above the lamps. */
@@ -160,7 +160,7 @@ export const RUG_WALL = `
   colour *= 1.0 - vLight.x;
   float wallLong = mod(vWallId, 2.0) < 0.5 ? hallSize.x : hallSize.y;
   float lampRow = (vWallId * ${LIGHT_ROWS}.0 + 0.5 + clamp(p.y / hallSize.z, 0.0, 1.0) * (${LIGHT_ROWS - 1}.0)) / (${LIGHT_ROWS}.0 * 4.0);
-  colour *= 0.09 + 1.75 * texture2D(lampMap, vec2(p.x / wallLong, lampRow)).r;
+  colour *= 0.18 + 1.67 * texture2D(lampMap, vec2(p.x / wallLong, lampRow)).r;
 #ifndef PLAIN
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
   colour *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
