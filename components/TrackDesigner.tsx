@@ -359,7 +359,12 @@ function exportTrackLayoutPdf(
   // Picking list: deliberately kept on the left of Page 1.
   pdf.setDrawColor(185, 185, 185);
   pdf.setLineWidth(0.3);
-  pdf.rect(margin, layoutY, pickingWidth, layoutHeight);
+  // (down the page past the track when it's long, and closer together if that's not enough)
+  const sections = new Set(pickingList.map((row) => row.section)).size;
+  const needed = 24 + pickingList.length * 5.5 + sections * 8;
+  const listHeight = Math.min(availableHeight, Math.max(layoutHeight, needed));
+  const close = Math.min(1, (listHeight - 24) / Math.max(needed - 24, 1));
+  pdf.rect(margin, layoutY, pickingWidth, listHeight);
 
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(11);
@@ -393,29 +398,27 @@ function exportTrackLayoutPdf(
     );
 
     if (sectionRows.length === 0) continue;
-    if (rowY > layoutY + layoutHeight - 5) break;
 
     pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(9.5);
+    pdf.setFontSize(9.5 * close);
     pdf.text(section, margin + 4, rowY);
-    rowY += 5.5;
+    rowY += 5.5 * close;
 
     pdf.setFont("helvetica", "normal");
 
     for (const row of sectionRows) {
-      if (rowY > layoutY + layoutHeight - 5) break;
-
-      pdf.setFontSize(9.5);
+  
+      pdf.setFontSize(9.5 * close);
       pdf.text(row.label, margin + 4, rowY);
       pdf.setFont("helvetica", "bold");
       pdf.text(String(row.quantity), margin + pickingWidth - 4, rowY, {
         align: "right",
       });
       pdf.setFont("helvetica", "normal");
-      rowY += 5.5;
+      rowY += 5.5 * close;
     }
 
-    rowY += 2.5;
+    rowY += 2.5 * close;
   }
 
   // Track layout area.
@@ -563,8 +566,11 @@ function exportTrackLayoutPdf(
         pdf.line(toPdfX(path[i - 1].x), toPdfY(path[i - 1].y), toPdfX(path[i].x), toPdfY(path[i].y));
       }
       pdf.setLineCap("butt");
-      const at = flexLabelAt(path, 0.5);
-      drawPdfLabel(formatLength(piece.length), toPdfX(at.x), toPdfY(at.y));
+      if (piece.type === "flex") {
+        // (tape's are too short to have room for one: it's in the list)
+        const at = flexLabelAt(path, 0.5);
+        drawPdfLabel(formatLength(piece.length), toPdfX(at.x), toPdfY(at.y));
+      }
       continue;
     }
     pdf.line(
