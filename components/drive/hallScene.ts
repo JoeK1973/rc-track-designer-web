@@ -1073,7 +1073,7 @@ export function buildEnvironment(
       carpetMaterial.normalScale.set(0.8, 0.8);
       if (holbeach || rug) carpetMaterial.color.setRGB(1.85, 1.92, 2.05); // black
       else if (kettering) carpetMaterial.color.setRGB(4.4, 4.05, 3.75); // dark grey
-      else if (umcc) carpetMaterial.color.setRGB(2.1, 1.9, 1.75); // black, a touch warm
+      else if (umcc) carpetMaterial.color.setRGB(2.25, 2.04, 1.88); // black, a touch warm
       else if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
       else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;

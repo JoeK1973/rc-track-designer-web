@@ -9,6 +9,7 @@
 // out what no longer fits.
 
 import * as THREE from "three";
+import { LAMP_ON_WALL } from "./rugHall";
 import type { ClubHallTools, Frame, Pair, Triple, WallName } from "./clubHall";
 import { paintedWall, type Rolls } from "./fodHall";
 import type { FloorLine } from "./floorLines";
@@ -54,12 +55,19 @@ export const UMCC_FLOOR: Triple = [0.22, 0.35, 0.45];
 /** How far the front of the stage is from the drivers' feet. */
 export const UMCC_STAGE_FRONT = 0.6;
 /** How much light the ceiling gets back off the floor. */
-export const UMCC_GLOW = 0.5;
+export const UMCC_GLOW = 0.05;
+/**
+ * The lamps are boxes on the ceiling that shine down: their light fades out up the walls,
+ * so the tops of the walls and the ceiling are in a soft gloom (measured from the photos).
+ */
+export const UMCC_LAMP_CUT: Pair = [0.1, 1.05];
+/** What's up there gets this much of the light, from here to there up. */
+export const UMCC_GLOOM: Triple = [0.5, 3.4, 6.2];
 
 export const umccRidge = () => FLAT;
 
 /** White blocks whose joints hardly show; vLight.x is how much in shadow. */
-export const UMCC_WALL = paintedWall("vec3(0.785, 0.838, 0.865)", "  colour *= 1.0 - vLight.x;\n")
+export const UMCC_WALL = paintedWall("vec3(0.775, 0.84, 0.875)", `  colour *= 1.0 - vLight.x;\n${LAMP_ON_WALL}  colour *= 0.24 + 1.5 * lampLight;\n`)
   .replace("0.09 * mortar", "0.05 * mortar")
   .replace("lip * 0.4 *", "lip * 0.18 *");
 
@@ -184,8 +192,9 @@ export function umccLines(bounds: { minX: number; maxX: number; minZ: number; ma
 
 type Hole = { u0: number; u1: number; y0: number; y1: number };
 
-/** Everything in it, into the hall's batches. stage: its middle, how long and how high it is. */
-export function buildUmccHall(tools: ClubHallTools, stage: { x: number; z: number; long: number; high: number }) {
+/** Everything in it, into the hall's batches; gives where the lamps are. stage: its middle, how long and how high it is. */
+export function buildUmccHall(tools: ClubHallTools, stage: { x: number; z: number; long: number; high: number }): THREE.Vector3[] {
+  const lamps: THREE.Vector3[] = [];
   const { walls, length, width, noBoards, batch, box, bar, disc, runningMan, arrow } = tools;
   const { taken, poly, room, curtain } = hallFittings(tools, LOW_HEAD);
   const { a, b, c, d } = walls;
@@ -235,6 +244,7 @@ export function buildUmccHall(tools: ClubHallTools, stage: { x: number; z: numbe
 
   /** A square white fitting under the ceiling with two bright bulbs in it. */
   const boxLamp = (t: Frame) => {
+    lamps.push(new THREE.Vector3(0, -0.2, 0).applyMatrix4(t));
     roofBox(t, WHITE, [0, -0.07, 0], [0.46, 0.14, 0.46]);
     box("glow", t, 0xfafaf2, [0, -0.142, 0], [0.4, 0.012, 0.4], true, 1.6);
     for (const s of [-0.095, 0.095]) box("glow", t, 0xfffffa, [s, -0.152, 0], [0.13, 0.014, 0.3], true, 5);
@@ -616,4 +626,5 @@ export function buildUmccHall(tools: ClubHallTools, stage: { x: number; z: numbe
   buildWallB();
   buildWallC();
   buildWallD();
+  return lamps;
 }
