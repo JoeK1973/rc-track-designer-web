@@ -117,7 +117,7 @@ export default function ReplayBar({
       </div>
       <p className={styles.replayKeys}>
         <kbd>Space</kbd> play or pause · <kbd>←</kbd> <kbd>→</kbd> back or on 5 seconds{view.places.length > 1 && <> · <kbd>↑</kbd> <kbd>↓</kbd> camera</>}
-        {view.cars.length > 1 && <> · <kbd>F</kbd> next car</>} · <kbd>Esc</kbd> leave
+        {view.cars.length > 1 && <> · <kbd>F</kbd> next car</>} · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> leave
       </p>
     </div>
   );

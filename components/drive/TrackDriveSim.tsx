@@ -94,6 +94,7 @@ import {
   type KeyAction,
   type RaceSetup,
 } from "./simPrefs";
+import { zoomFov, zoomKey, zoomLimit, zoomMiddle, zoomTimes, zoomWheel } from "./viewZoom";
 import { createVrAntialias } from "./vrAntialias";
 import { addFarShapes, chooseShapes, joinStill, pictureKeeper, plainHall, screenClock, steadyFrameRate } from "./headset";
 import PauseMenu from "./PauseMenu";
@@ -1428,6 +1429,25 @@ function SimOnTrack({
       cameraState.initialised = false;
     };
 
+    /** The view zoomed in (1) or out (-1) a step, on a monitor: each camera has its own. */
+    const zoomSteps: Record<string, number> = { ...loadSimPrefs().zoom };
+    const zoomed = { now: 1, view: "" };
+    const zoomView = (dir: number) => {
+      if (renderer.xr.isPresenting) return;
+      const mode = player.rec ? "rostrum" : settingsRef.current.cameraMode;
+      zoomSteps[mode] = zoomLimit((zoomSteps[mode] ?? 0) + dir);
+      saveSimPrefs({ zoom: zoomSteps });
+    };
+    const wheelSteps = zoomWheel();
+    // (only over the track itself: a wheel over a panel scrolls that; and Ctrl with it is the browser's own zoom)
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || renderer.xr.isPresenting) return;
+      event.preventDefault();
+      const dir = wheelSteps(event);
+      if (dir) zoomView(dir);
+    };
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+
     // Input -------------------------------------------------------------
     const keys = new Set<string>();
     const bound = loadKeys(linePrefs);
@@ -1470,6 +1490,11 @@ function SimOnTrack({
           home: () => replayRef.current.seek(0),
           escape: () => (renderer.xr.isPresenting ? togglePause() : replayRef.current.stop()),
         };
+        if (zoomKey(key)) {
+          event.preventDefault();
+          zoomView(zoomKey(key));
+          return;
+        }
         const job = jobs[key] ?? (bound.camera.includes(key) ? () => switchPlace(1) : bound.sound.includes(key) ? run.sound : undefined);
         if (!job) return;
         event.preventDefault();
@@ -1504,7 +1529,13 @@ function SimOnTrack({
       }
       const action = (Object.keys(bound) as KeyAction[]).find((a) => bound[a].includes(key));
       // (the browser's own shortcuts are left alone)
-      if (!action || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!action) {
+        if (!zoomKey(key)) return;
+        event.preventDefault();
+        zoomView(zoomKey(key));
+        return;
+      }
       event.preventDefault();
       // Along the rostrum (held down, it keeps going).
       if (action === "standLeft" || action === "standRight") {
@@ -2153,6 +2184,9 @@ function SimOnTrack({
       rig.rotation.set(0, 0, 0);
       rig.scale.setScalar(1);
       camera.up.set(0, 1, 0);
+      const zoomTo = zoomTimes(zoomSteps[mode] ?? 0);
+      zoomed.now = mode === zoomed.view ? THREE.MathUtils.lerp(zoomed.now, zoomTo, smoothFactor(12, dt)) : zoomTo;
+      zoomed.view = mode;
 
       if (mode === "rostrum") {
         tmpLook.copy(carPos);
@@ -2167,6 +2201,7 @@ function SimOnTrack({
         // Gentle zoom, like a driver's eyes following the car.
         const distance = camera.position.distanceTo(cameraState.look);
         camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.6 / distance)), 28, point ? 72 : 62);
+        camera.fov = zoomFov(camera.fov, zoomed.now);
       } else if (mode === "chase") {
         tmpPos.set(view.x - fx * 0.85, 0.42, view.y - fz * 0.85);
         tmpLook.set(view.x + fx * 0.6, 0.05, view.y + fz * 0.6);
@@ -2179,19 +2214,21 @@ function SimOnTrack({
         cameraState.look.lerp(tmpLook, smoothFactor(12, dt));
         camera.position.copy(cameraState.position);
         camera.lookAt(cameraState.look);
-        camera.fov = 65;
+        camera.fov = zoomFov(65, zoomed.now);
       } else if (mode === "onboard") {
         camera.position.set(view.x + fx * 0.22, 0.075, view.y + fz * 0.22);
         camera.lookAt(view.x + fx * 2, 0.04, view.y + fz * 2);
-        camera.fov = 80;
+        camera.fov = zoomFov(80, zoomed.now);
       } else {
         const aspect = camera.aspect;
         const fov = 50;
         const halfV = THREE.MathUtils.degToRad(fov / 2);
-        const needed = Math.max((trackWidth + 1.5) / 2, (trackLength + 1.5) / 2 / aspect);
-        camera.position.set(trackLength / 2, needed / Math.tan(halfV), trackWidth / 2 + 0.001);
+        const needed = Math.max((trackWidth + 1.5) / 2, (trackLength + 1.5) / 2 / aspect) / zoomed.now;
+        const x = zoomMiddle(view.x, trackLength, needed * aspect);
+        const y = zoomMiddle(view.y, trackWidth, needed);
+        camera.position.set(x, needed / Math.tan(halfV), y + 0.001);
         camera.up.set(0, 0, -1);
-        camera.lookAt(trackLength / 2, 0, trackWidth / 2);
+        camera.lookAt(x, 0, y);
         camera.fov = fov;
       }
       camera.updateProjectionMatrix();
@@ -3737,7 +3774,8 @@ function SimOnTrack({
               along the rostrum
             </div>
             <div>
-              {kbd("marshal")} marshal · {kbd("camera")} camera · {kbd("reset")} reset · {kbd("line")} racing line · {kbd("sound")} mute ·{" "}
+              {kbd("marshal")} marshal · {kbd("camera")} camera · {kbd("reset")} reset · {kbd("line")} racing line · <kbd>+</kbd> <kbd>-</kbd> or the
+              mouse wheel zoom · {kbd("sound")} mute ·{" "}
               <kbd>Esc</kbd> pause · Gamepads: RT/LT + left stick · 🎮 Controllers to set up a transmitter or wheel
             </div>
             {(online || viewPoints.length > 0) && (

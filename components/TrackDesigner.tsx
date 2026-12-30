@@ -3,6 +3,7 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -53,6 +54,7 @@ import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gri
 import { copiedSet, copyOf, isShared, offeredSets, setLabel } from "@/lib/trackSets";
 import jsPDF from "jspdf";
 import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceEnds, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
+import { zoomKey, zoomWheel } from "@/components/drive/viewZoom";
 import { flexPoints, isFlexType, isTape, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
 import dynamic from "next/dynamic";
 
@@ -111,6 +113,9 @@ type Measurement = {
 const NO_FLEX: FlexDraft = { points: [], at: null, snap: null };
 /** How near a flexible barrier's point snaps to another barrier's end (m). */
 const FLEX_SNAP = 0.12;
+/** Zooming the track: each step, and the closest (the game's design_canvas.gd is the same). */
+const ZOOM_STEP = 1.15;
+const MOST_ZOOM = 8;
 
 /** The flexible barrier or tape being drawn: its points so far, and where the next would go (metres). */
 type FlexDraft = { points: CanvasPoint[]; at: CanvasPoint | null; snap: CanvasPoint | null };
@@ -970,6 +975,14 @@ const [driveOpen, setDriveOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
+  // Zoomed in, the track's drawn bigger inside its box, which stays the size it was.
+  const canvasBoxRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  const [boxHeight, setBoxHeight] = useState<number | null>(null);
+  /** What to keep where on the screen: a place on the track (0 to 1), and the pointer. */
+  const zoomHeldRef = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
+  const [, setZoomLaid] = useState(1);
   const marqueeSelectionRef = useRef<{
     startX: number;
     startY: number;
@@ -1522,9 +1535,96 @@ const inventoryIssues = useMemo(() => {
     )].sort((a, b) => a - b);
   }, [selectedPiece, selectedSet]);
 
+  /** In or out, keeping what's under the pointer (or in the middle) where it is. */
+  function zoomBy(times: number, at?: { x: number; y: number }) {
+    const box = canvasBoxRef.current;
+    const canvas = canvasRef.current;
+    if (!box || !canvas || marqueeSelectionRef.current) return;
+    let next = Math.min(MOST_ZOOM, Math.max(1, zoomRef.current * times));
+    if (next < 1.01) next = 1;
+    if (next === zoomRef.current) return;
+    if (zoomRef.current === 1) setBoxHeight(box.offsetHeight);
+    if (next === 1) setBoxHeight(null);
+    const rect = canvas.getBoundingClientRect();
+    const seen = box.getBoundingClientRect();
+    const clientX = at?.x ?? (Math.max(rect.left, seen.left) + Math.min(rect.right, seen.right)) / 2;
+    const clientY = at?.y ?? (Math.max(rect.top, seen.top) + Math.min(rect.bottom, seen.bottom)) / 2;
+    zoomHeldRef.current = { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height, clientX, clientY };
+    zoomRef.current = next;
+    setZoom(next);
+  }
+  const zoomByRef = useRef(zoomBy);
+  useEffect(() => {
+    zoomByRef.current = zoomBy;
+  });
+
+  useLayoutEffect(() => {
+    const box = canvasBoxRef.current;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const held = zoomHeldRef.current;
+    zoomHeldRef.current = null;
+    if (box && rect && held) {
+      box.scrollLeft += rect.left + held.x * rect.width - held.clientX;
+      box.scrollTop += rect.top + held.y * rect.height - held.clientY;
+    }
+    setZoomLaid(zoom); // (some lines are measured off the screen: draw them again at the new size)
+  }, [zoom]);
+
+  // The wheel over the track, and dragging it about with the middle button.
+  useEffect(() => {
+    const box = canvasBoxRef.current;
+    if (!box) return;
+    const steps = zoomWheel();
+    let pan: { x: number; y: number } | null = null;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return; // (the browser's own zoom)
+      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return; // (along it)
+      if (zoomRef.current === 1 && event.deltaY > 0) return; // as far out as it goes: the page scrolls on
+      event.preventDefault();
+      const dir = steps(event);
+      if (dir) zoomByRef.current(dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, { x: event.clientX, y: event.clientY });
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 1 || zoomRef.current === 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pan = { x: event.clientX, y: event.clientY };
+    };
+    // (or the browser starts its own scrolling)
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 1 && zoomRef.current > 1) event.preventDefault();
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!pan) return;
+      box.scrollLeft -= event.clientX - pan.x;
+      box.scrollTop -= event.clientY - pan.y;
+      pan = { x: event.clientX, y: event.clientY };
+    };
+    const onUp = () => {
+      pan = null;
+    };
+    box.addEventListener("wheel", onWheel, { passive: false });
+    box.addEventListener("pointerdown", onDown, true);
+    box.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      box.removeEventListener("wheel", onWheel);
+      box.removeEventListener("pointerdown", onDown, true);
+      box.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
+
   function pointToCanvas(clientX: number, clientY: number) {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return null;
+    // Zoomed in, the track goes on out of sight: nothing's dropped there.
+    const box = draggingPiece && canvasBoxRef.current?.getBoundingClientRect();
+    if (box && (clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom)) return null;
 
     if (
       clientX < rect.left ||
@@ -4359,6 +4459,12 @@ useEffect(() => {
       tagName === "select" ||
       target?.isContentEditable === true;
 
+    if (!driveOpen && !isTextEntry && !event.ctrlKey && !event.metaKey && !event.altKey && zoomKey(event.key)) {
+      event.preventDefault();
+      zoomByRef.current(zoomKey(event.key) > 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+      return;
+    }
+
     if (driveOpen || isTextEntry || readOnly || movingId !== null || draggingPiece !== null) {
       return;
     }
@@ -5462,7 +5568,7 @@ setSnapIndicator(null);
           <div className="canvas-heading">
             <div>
               <h2>Editable track area</h2>
-              <p>{safeLength}m × {safeWidth}m · 1m grid</p>
+              <p>{safeLength}m × {safeWidth}m · 1m grid · {zoom === 1 ? "+ - or the mouse wheel to zoom" : `zoom ${Math.round(zoom * 100)}%, drag with the middle button to move`}</p>
             </div>
             <span className="placed-count">{placedPieces.length} placed</span>
           </div>
@@ -5833,7 +5939,7 @@ inventoryIssues.length === 0 ? (
   </div>
 </div>
 
-          <div className="canvas-scroll">
+          <div className="canvas-scroll" ref={canvasBoxRef} style={boxHeight ? { height: boxHeight } : undefined}>
             <div
               ref={canvasRef}
 
@@ -5899,6 +6005,7 @@ inventoryIssues.length === 0 ? (
                 "--track-columns": safeLength,
                 "--track-rows": safeWidth,
                 aspectRatio: `${safeLength} / ${safeWidth}`,
+                ...(zoom > 1 ? { width: `${zoom * 100}%` } : {}),
               } as CSSProperties}
             >
 

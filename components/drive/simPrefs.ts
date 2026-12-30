@@ -202,6 +202,8 @@ export function keyLabel(key: string): string {
 
 export type SimPrefs = {
   camera?: string;
+  /** How far each camera's view is zoomed in, in steps: see viewZoom.ts. */
+  zoom?: Record<string, number>;
   sound?: boolean;
   /** 0 to 1: the car, the beeps and the announcer. */
   volume?: number;
