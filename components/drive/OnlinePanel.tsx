@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import styles from "./TrackDriveSim.module.css";
 import type { OnlineRace, OnlineSnapshot } from "./onlineRace";
+import type { User } from "firebase/auth";
+import RoomBrowser, { HostPassword } from "@/components/RoomBrowser";
+import { MOST_PASSWORD, tidyPassword } from "@/lib/online/roomList";
 import EventPanel from "./EventPanel";
 import ReadyPanel from "./ReadyPanel";
 import HostPanel from "./HostPanel";
@@ -12,12 +15,14 @@ type Props = {
   snapshot: OnlineSnapshot | null;
   race: OnlineRace | null;
   selfId: string;
-  signedIn: boolean;
+  user: User | null;
+  /** The room we want to join has a password. */
+  locked: string;
   authReady: boolean;
   busy: boolean;
   error: string;
-  onHost: () => void;
-  onJoin: (code: string) => void;
+  onHost: (password: string) => void;
+  onJoin: (code: string, password?: string) => void;
   onLeave: () => void;
   onLobby: () => void;
   onChangeTrack: () => void;
@@ -49,11 +54,32 @@ function PracticeClock({ race, over }: { race: OnlineRace; over: boolean }) {
   return <p className={styles.eventNext}>{over ? "Practice is over" : `Practice · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`}</p>;
 }
 
+/** Host: the room's password, set, changed or taken off at any time. */
+function RoomPassword({ race, now }: { race: OnlineRace; now: string }) {
+  const [text, setText] = useState(now);
+  const to = tidyPassword(text);
+  return (
+    <form
+      className={styles.onlineJoin}
+      onSubmit={(event) => {
+        event.preventDefault();
+        race.setPassword(text);
+      }}
+    >
+      <input value={text} onChange={(event) => setText(event.target.value)} maxLength={MOST_PASSWORD} autoComplete="off" placeholder="No password: anyone can come in" aria-label="Room password" />
+      <button type="submit" className={styles.button} disabled={to === now}>
+        {to === "" && now !== "" ? "Remove password" : now !== "" && to === now ? "Password set ✓" : "Set password"}
+      </button>
+    </form>
+  );
+}
+
 export default function OnlinePanel({
   snapshot,
   race,
   selfId,
-  signedIn,
+  user,
+  locked,
   authReady,
   busy,
   error,
@@ -64,7 +90,8 @@ export default function OnlinePanel({
   onChangeTrack,
   onClose,
 }: Props) {
-  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [hosting, setHosting] = useState("");
   const [copied, setCopied] = useState(false);
   const inviteUrl =
     snapshot && typeof window !== "undefined" ? `${window.location.origin}/race?room=${snapshot.code}` : "";
@@ -93,9 +120,9 @@ export default function OnlinePanel({
           <>
             {!authReady ? (
               <p className={styles.modalText}>Checking you&apos;re signed in…</p>
-            ) : !signedIn ? (
+            ) : !user ? (
               <p className={styles.modalText}>
-                Sign in to host or join a private room.{" "}
+                Sign in to see who&apos;s racing, and to host or join a room.{" "}
                 <a className={styles.link} href={`/login?next=${encodeURIComponent(
                     typeof window === "undefined" ? "/" : window.location.pathname + window.location.search
                   )}`}>
@@ -104,24 +131,29 @@ export default function OnlinePanel({
               </p>
             ) : (
               <>
-                <p className={styles.modalText}>
-                  Host a private room on this track and send the invite link to friends, or join a room with its code.
-                </p>
+                {locked && (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (tidyPassword(password)) onJoin(locked, password);
+                    }}
+                  >
+                    <p className={styles.modalText}>This room has a password. Ask the host for it.</p>
+                    <div className={styles.onlineJoin}>
+                      <input value={password} onChange={(event) => setPassword(event.target.value)} maxLength={MOST_PASSWORD} autoComplete="off" autoFocus placeholder="Password" aria-label="Password" />
+                      <button type="submit" className={`${styles.button} ${styles.vrButton}`} disabled={busy || !tidyPassword(password)}>
+                        Join
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {busy && <p className={styles.modalText}>Connecting…</p>}
+                <RoomBrowser user={user} busy={busy} onJoin={(code) => onJoin(code)} />
+                <p className={styles.modalText}>Or host a room on this track: it&apos;s listed there for everyone else.</p>
+                <HostPassword value={hosting} onChange={setHosting} />
                 <div className={styles.onlineActions}>
-                  <button type="button" className={`${styles.button} ${styles.vrButton}`} disabled={busy} onClick={onHost}>
-                    {busy ? "Setting up…" : "Host a room"}
-                  </button>
-                </div>
-                <div className={styles.onlineJoin}>
-                  <input
-                    value={code}
-                    onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 6))}
-                    placeholder="Room code"
-                    aria-label="Room code"
-                    maxLength={6}
-                  />
-                  <button type="button" className={styles.button} disabled={busy || code.length !== 6} onClick={() => onJoin(code)}>
-                    Join
+                  <button type="button" className={`${styles.button} ${locked ? "" : styles.vrButton}`} disabled={busy} onClick={() => onHost(hosting)}>
+                    Host a room
                   </button>
                 </div>
               </>
@@ -132,8 +164,7 @@ export default function OnlinePanel({
         {snapshot && (
           <>
             <div className={styles.roomCode}>
-              <span>Room</span>
-              <strong>{snapshot.code}</strong>
+              <strong>{snapshot.name}</strong>
             </div>
             <div className={styles.onlineJoin}>
               <input readOnly value={inviteUrl} aria-label="Invite link" onFocus={(event) => event.target.select()} />
@@ -141,6 +172,7 @@ export default function OnlinePanel({
                 {copied ? "Copied" : "Copy link"}
               </button>
             </div>
+            {race && snapshot.role === "host" && <RoomPassword race={race} now={snapshot.password} />}
             {snapshot.links.length > 0 && (
               <ul className={styles.linkList}>
                 {snapshot.links.map((link) => (
@@ -152,7 +184,7 @@ export default function OnlinePanel({
               </ul>
             )}
             {snapshot.role === "host" && snapshot.links.length === 0 && (
-              <p className={styles.modalHint}>Waiting for someone to open the invite link…</p>
+              <p className={styles.modalHint}>Nobody else is here yet. The room&apos;s in the list on everyone&apos;s Multiplayer page, or send them the link.</p>
             )}
 
             {race && snapshot.practice && snapshot.phase === "lobby" && <PracticeClock race={race} over={snapshot.practice.over} />}

@@ -24,6 +24,7 @@ function connection(id, role) {
     setIndices: (list) => list.forEach((p) => at.set(p.id, p.index)),
     indexFor: (p) => at.get(p),
     sendState() {},
+    announce() {},
     sendControl(message, to) {
       for (const [p, race] of [...this.peers]) if (to === undefined || to === p) race.handleControl(id, JSON.parse(JSON.stringify(message)));
     },
@@ -67,7 +68,10 @@ const frame = () => {
     r.lastSent = -1e9;
     r.update(performance.now(), pose, done[id]);
     for (const to of ids)
-      if (to !== id) rooms[to].samples.set(id, [{ at: performance.now(), ...pose, ...r.selfRace, finishTime: r.finishTimes.get(id) ?? -1 }]);
+      if (to !== id) {
+        const now = { ...pose, ...r.selfRace, finishTime: r.finishTimes.get(id) ?? -1 };
+        rooms[to].samples.set(id, { heard: performance.now(), latest: () => now, pose: () => now });
+      }
   }
 };
 const pass = (seconds) => ids.forEach((id) => (rooms[id].startAtHost -= seconds * 1000));

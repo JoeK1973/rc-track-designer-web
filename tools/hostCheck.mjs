@@ -24,6 +24,7 @@ function connection(id, role) {
     setIndices: (list) => list.forEach((p) => at.set(p.id, p.index)),
     indexFor: (p) => at.get(p),
     sendState() {},
+    announce() {},
     sendControl(message, to) {
       for (const [p, race] of [...this.peers]) if (to === undefined || to === p) race.handleControl(id, JSON.parse(JSON.stringify(message)));
     },
@@ -237,6 +238,43 @@ g2.handleControl("h", { t: "removed", why: "Outdoors: get the game." });
 g2.handleClose("h");
 check("taken out, with the reason", g2.getSnapshot().message === "Outdoors: get the game.", g2.getSnapshot().message);
 g2.handleOpen("h");
+
+// Coming in during a race, and during a meeting.
+h.backToLobby();
+h.players.get("g2").at = 3;
+start();
+pass(10);
+h.markRacing();
+const comes = (id) => {
+  const r = join(id);
+  return new Promise((done) => setTimeout(() => done(r), 20));
+};
+const during = await comes("g4");
+check("someone joining during a race watches it", during.getSnapshot().phase === "countdown" && during.slots.join() === "-1" && !during.isRacing("g4") && !h.isRacing("g4"), during.getSnapshot());
+check("on the race's own clock", Math.abs(during.startAtLocal - h.startMessage.startAt) < 50, [during.startAtLocal, h.startMessage.startAt]);
+check("nobody else's race is touched", phase("h") === "racing" && h.getSnapshot().drivers.length === 3);
+check("the list hears of it", h.listing().state === "racing" && h.listing().players === 4, h.listing());
+h.backToLobby();
+h.setPassword("  carpet ");
+check("the host can set a password", h.connection.password === "carpet" && h.getSnapshot().password === "carpet");
+g1.setPassword("mine");
+check("a guest can't", !g1.connection.password);
+h.removePlayer("g4");
+await new Promise((done) => setTimeout(done, 400));
+h.createEvent();
+h.setEventConfig({ rounds: 2 });
+h.eventStart();
+let told = "";
+h.onLateDriver = (name) => (told = name);
+const newcomer = await comes("g5");
+check("the host hears of someone coming in during a meeting", told === "Name g5" && newcomer.getSnapshot().event !== null, told);
+const free = h.eventPlaces("g5");
+check("and where they can go", free.length === 2 && free[0].title === "Heat 1", free);
+h.eventPlace("g5", free[0]);
+check("they're in it, for everyone", ["h", "g1", "g5"].every((id) => rooms[id].getSnapshot().event.races[0].drivers.includes("g5")));
+h.removePlayer("g5");
+await new Promise((done) => setTimeout(done, 400));
+h.endEvent();
 
 h.startPractice();
 h.createEvent();

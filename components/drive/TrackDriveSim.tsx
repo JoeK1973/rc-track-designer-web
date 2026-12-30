@@ -67,7 +67,7 @@ import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
 import { normalisePitTables } from "@/lib/pitTables";
 import { normaliseViewPoints } from "@/lib/viewPoints";
-import { normaliseRoomCode, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
+import { normaliseRoomCode, PasswordNeeded, RoomConnection, type ConnectionEvents, type RoomTrack } from "@/lib/online/room";
 import { FINAL_BEEPS_END_MS, FINAL_PAUSE_MS, OnlineRace, type OnlineSnapshot } from "./onlineRace";
 import { RoomDrivers } from "./roomDrivers";
 import { createOpponents, MOST_OPPONENTS, nearestOnLine, type AiDriver } from "./aiDriver";
@@ -147,13 +147,15 @@ export type TrackDriveSimProps = {
   gridPositions?: DriveGridPosition[];
   trackName?: string;
   onClose: () => void;
-  /** Join this private room as soon as the driver is signed in (the /race invite page). */
+  /** Join this room as soon as the driver is signed in (the /race invite page). */
   joinRoom?: string;
   /** The room's track as it was read (JSON), to tell a later change by. */
   joinTrack?: string;
   /** Host a room on this track as soon as the driver is signed in (the sim's Multiplayer page). */
   /** Host a room as soon as it opens; "meeting" also opens race meeting setup. */
   hostOnOpen?: boolean | "meeting";
+  /** That room's password ("": none). */
+  hostPassword?: string;
   /** Timed practice: a countdown, then this many minutes; when the time is up the next crossing ends it. */
   timedMinutes?: number;
   /** A race against the computer (single player). */
@@ -601,6 +603,7 @@ function SimOnTrack({
   onClose,
   joinRoom,
   hostOnOpen,
+  hostPassword = "",
   timedMinutes,
   computerRace,
   recordTrackId,
@@ -676,6 +679,7 @@ function SimOnTrack({
   const [onlineOpen, setOnlineOpen] = useState(!!joinRoom);
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [onlineError, setOnlineError] = useState("");
+  const [lockedRoom, setLockedRoom] = useState("");
   const [online, setOnline] = useState<OnlineRace | null>(null);
   const [onlineSnap, setOnlineSnap] = useState<OnlineSnapshot | null>(null);
   const onlineRef = useRef<OnlineRace | null>(null);
@@ -885,11 +889,12 @@ function SimOnTrack({
         .then(() => setToast(ev.stage === "done" ? "Results saved" : "Qualifying results saved"))
         .catch((error) => setToast(`Couldn't save the results: ${error instanceof Error ? error.message : String(error)}`));
     };
+    race.onLateDriver = (name) => setToast(`${name} has joined: put them in a heat in the race event window`);
     race.speedClass = settingsRef.current.speedClass;
     setOnline(race);
   };
 
-  const hostRoom = async (meeting = false) => {
+  const hostRoom = async (meeting = false, password = "") => {
     if (!user || onlineBusy) return;
     setOnlineBusy(true);
     setOnlineError("");
@@ -897,7 +902,7 @@ function SimOnTrack({
       const name = await driverName(user);
       const track = roomTrack();
       const deferred = deferredEvents();
-      const connection = await RoomConnection.host(user.uid, name, track, deferred.events);
+      const connection = await RoomConnection.host(user.uid, name, track, deferred.events, password);
       const race = new OnlineRace(connection, { id: user.uid, name, livery }, track);
       deferred.attach(race);
       startOnline(race);
@@ -909,10 +914,10 @@ function SimOnTrack({
     }
   };
 
-  const joinRoomByCode = async (raw: string) => {
+  const joinRoomByCode = async (raw: string, password = "") => {
     const code = normaliseRoomCode(raw);
     if (!code) {
-      setOnlineError("Room codes are 6 letters and numbers.");
+      setOnlineError("That room can't be found.");
       return;
     }
     // A room races on its host's track: that's loaded by the invite page.
@@ -926,13 +931,14 @@ function SimOnTrack({
     try {
       const name = await driverName(user);
       const deferred = deferredEvents();
-      const connection = await RoomConnection.join(code, user.uid, name, deferred.events);
+      const connection = await RoomConnection.join(code, user.uid, name, deferred.events, password);
       const race = new OnlineRace(connection, { id: user.uid, name, livery }, roomTrack());
       race.loadedTrack = joinTrack ?? "";
       deferred.attach(race);
       startOnline(race);
     } catch (error) {
-      setOnlineError(error instanceof Error ? error.message : String(error));
+      if (error instanceof PasswordNeeded) setLockedRoom(code);
+      if (!(error instanceof PasswordNeeded && password === "")) setOnlineError(error instanceof Error ? error.message : String(error));
     } finally {
       setOnlineBusy(false);
     }
@@ -964,7 +970,7 @@ function SimOnTrack({
     if (hostOnOpen && user && !online && !autoHostedRef.current) {
       autoHostedRef.current = true;
       setOnlineOpen(true);
-      void hostRoom(hostOnOpen === "meeting");
+      void hostRoom(hostOnOpen === "meeting", hostPassword);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostOnOpen, user, online]);
@@ -2343,7 +2349,7 @@ function SimOnTrack({
         for (const id of [...remotes.keys()]) disposeRemote(id);
         return;
       }
-      for (const other of online.remoteCars(wallNow)) {
+      for (const other of online.remoteCars()) {
         let remote = remotes.get(other.id);
         if (!remote) {
           const model = buildCarModel(renderer, other.livery);
@@ -3261,6 +3267,7 @@ function SimOnTrack({
 
       const wallNow = performance.now();
       const online = onlineRef.current;
+      online?.tick(time);
       if (race.active) {
         const phase = online?.getSnapshot().phase;
         if (phase !== "countdown" && phase !== "racing") {
@@ -3354,7 +3361,7 @@ function SimOnTrack({
       const watching = (race.active && race.watching) || sidelined;
       if (watching && online) {
         // Our (hidden, parked) car sits on the leader, so the cameras follow them.
-        const cars = online.remoteCars(wallNow);
+        const cars = online.remoteCars();
         const order = online.getSnapshot().standings.map((row) => row.id);
         const lead = order.map((id) => cars.find((c) => c.id === id)).find(Boolean) ?? cars[0];
         if (lead) {
@@ -3979,12 +3986,13 @@ function SimOnTrack({
           snapshot={onlineSnap}
           race={online}
           selfId={user?.uid ?? ""}
-          signedIn={!!user}
+          user={user}
+          locked={lockedRoom}
           authReady={authReady}
           busy={onlineBusy}
           error={onlineError}
-          onHost={() => void hostRoom()}
-          onJoin={(code) => void joinRoomByCode(code)}
+          onHost={(password) => void hostRoom(false, password)}
+          onJoin={(code, password) => void joinRoomByCode(code, password)}
           onLeave={leaveRoom}
           onLobby={() => online?.backToLobby()}
           onChangeTrack={() => setPickingTrack(true)}
