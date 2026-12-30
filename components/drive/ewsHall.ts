@@ -246,6 +246,7 @@ export function buildEwsHall(tools: ClubHallTools, gaps: Record<WallName, number
 
   const floodlight = (x: number, y: number) => {
     const t = gym.clone().multiply(new THREE.Matrix4().makeTranslation(...at(x, over(x) - 0.85, y)));
+    tools.lampAt(t);
     roofBox(t, 0x3a3d42, [0, 0.04, 0], [0.74, 0.07, 0.5]);
     box("glow", t, 0xfffff7, [0, -0.005, 0], [0.68, 0.02, 0.44], true, 5);
     for (const s of [-0.25, 0.25]) roofBox(t, PURLIN_GREY, [s, 0.4, 0], [0.018, 0.7, 0.018]);

@@ -108,6 +108,7 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
   };
 
   const batten = (frame: Frame) => {
+    tools.lampAt(frame);
     roofBox(frame, 0xd8dbdb, [0, 0.02, 0], [2, 0.05, 0.13]);
     box("glow", frame, 0xf7faff, [0, -0.02, 0], [1.96, 0.035, 0.09], true, 6.4);
   };
