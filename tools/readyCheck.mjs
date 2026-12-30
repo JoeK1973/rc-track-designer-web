@@ -21,6 +21,7 @@ function connection(id, role) {
     setIndices: (list) => list.forEach((p) => at.set(p.id, p.index)),
     indexFor: (p) => at.get(p),
     sendState() {},
+    announce() {},
     sendControl(message, to) {
       for (const [p, race] of [...this.peers]) if (to === undefined || to === p) race.handleControl(id, JSON.parse(JSON.stringify(message)));
     },

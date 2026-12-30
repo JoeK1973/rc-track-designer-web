@@ -88,7 +88,7 @@ export default function EventPanel({
         <h3 className={styles.onlineHeading}>Race event</h3>
         <p className={styles.modalHint}>
           Run a race meeting in this room: heats, qualifying rounds and A to Z finals. Everyone in the room is entered;
-          anyone who joins during setup is added.
+          anyone who joins during setup is added, and you can put latecomers in any heat.
         </p>
         <button type="button" className={styles.button} onClick={() => race.createEvent()}>
           Set up a race event
@@ -341,6 +341,63 @@ export default function EventPanel({
     );
   };
 
+  /**
+   * The people in the room, for the host to put in any heat or final still to
+   * come. outside: those who aren't in the meeting (they came in late, or are back
+   * again); otherwise the ones who are, who may want to move.
+   */
+  const lateDrivers = (outside: boolean) => {
+    if (!host)
+      return outside && !RE.entryOf(ev, selfId) ? (
+        <p className={styles.eventNext}>You&apos;ve come in during the meeting, so you&apos;re watching for now. The host can put you in a heat.</p>
+      ) : null;
+    const people = race.sortedPlayers().filter((p) => !RE.entryOf(ev, p.id) === outside);
+    if (people.length === 0) return null;
+    return (
+      <>
+        <h3 className={styles.onlineHeading}>{outside ? "In the room, but not in the meeting" : "Move a driver, or add a race"}</h3>
+        {people.map((p) => {
+          const all = race.eventPlaces(p.id);
+          const there = all.filter((x) => x.in).map((x) => x.title);
+          const free = all.filter((x) => !x.in && !x.full);
+          const note = !race.knowsMeetings(p.id)
+            ? "Can only watch: they need the latest version"
+            : there.length > 0
+              ? `Next in: ${there.join(", ")}`
+              : outside && free.length > 0
+                ? "They can still race: pick a heat"
+                : "No more races as it stands";
+          return (
+            <div className={styles.setupRow} key={p.id}>
+              <div>
+                <strong>
+                  {p.name}
+                  {p.id === selfId ? " (you)" : ""}
+                </strong>
+                <small>{note}</small>
+              </div>
+              {free.length > 0 && (
+                <div className={styles.setupControl}>
+                  <select className={styles.placeSelect} value="" aria-label={`Put ${p.name} in a race`} onChange={(e) => race.eventPlace(p.id, free[Number(e.target.value)])}>
+                    <option value="" disabled>
+                      {there.length > 0 ? "Move, or add…" : "Put them in…"}
+                    </option>
+                    {free.map((x, i) => (
+                      <option key={x.title} value={i}>
+                        {x.title}
+                        {x.count > 0 ? ` · ${x.count} in it` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </>
+    );
+  };
+
   return (
     <>
       <h3 className={styles.onlineHeading}>
@@ -455,6 +512,7 @@ export default function EventPanel({
 
       {ev.stage !== "setup" && ev.stage !== "done" && (
         <>
+          {lateDrivers(true)}
           {busy ? (
             <p className={styles.eventNext}>On track: {snapshot.raceTitle || "a race"}</p>
           ) : ev.stage === "break" ? (
@@ -523,6 +581,7 @@ export default function EventPanel({
               {heats()}
             </>
           )}
+          {lateDrivers(false)}
         </>
       )}
 

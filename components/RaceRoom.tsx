@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { loadRoom, normaliseRoomCode, type RoomInfo } from "@/lib/online/room";
+import { roomName } from "@/lib/online/roomList";
 import { GAME_URL, needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import TrackDriveSim from "@/components/drive/TrackDriveSim";
 import { normaliseHall } from "@/lib/hallKind";
@@ -35,7 +36,7 @@ export default function RaceRoom({ room }: { room: string }) {
       .then((loaded) => {
         if (cancelled) return;
         if (loaded) setInfo(loaded);
-        else setError("That room doesn't exist or has closed. Ask the host for a new invite.");
+        else setError("That room has closed.");
       })
       .catch((reason) => {
         if (!cancelled) setError(`Couldn't open the room: ${reason instanceof Error ? reason.message : String(reason)}`);
@@ -78,7 +79,7 @@ export default function RaceRoom({ room }: { room: string }) {
   else if (!user)
     body = (
       <>
-        <p className="auth-intro">Sign in to join room {code}. You&apos;ll come straight back here.</p>
+        <p className="auth-intro">Sign in to join the room. You&apos;ll come straight back here.</p>
         <p>
           <Link className="primary-button" href={`/login?next=${encodeURIComponent(`/race?room=${code}`)}`}>
             Sign in
@@ -90,7 +91,7 @@ export default function RaceRoom({ room }: { room: string }) {
   else if (outdoors)
     body = (
       <>
-        <p className="auth-intro">{needsTheGame(outdoors, code)}</p>
+        <p className="auth-intro">{needsTheGame(outdoors)}</p>
         <p>
           <a className="primary-button" href={GAME_URL} target="_blank" rel="noreferrer">
             Get the game
@@ -101,14 +102,25 @@ export default function RaceRoom({ room }: { room: string }) {
         </p>
       </>
     );
-  else body = <p className="auth-intro">{error || `Opening room ${code}…`}</p>;
+  else if (error)
+    body = (
+      <>
+        <p className="auth-intro">{error}</p>
+        <p>
+          <Link className="primary-button" href="/sim">
+            Main menu
+          </Link>
+        </p>
+      </>
+    );
+  else body = <p className="auth-intro">Opening the room…</p>;
 
   return (
     <main>
       <section className="auth-page">
         <div className="auth-card">
           <p className="eyebrow">ONLINE RACE</p>
-          <h1>{code ? `Room ${code}` : "Online race"}</h1>
+          <h1>{info ? roomName(info.hostName) : "Online race"}</h1>
           {body}
         </div>
       </section>

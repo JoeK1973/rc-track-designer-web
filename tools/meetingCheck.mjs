@@ -46,6 +46,7 @@ function connection(id, role) {
       list.forEach((p) => at.set(p.id, p.index));
     },
     indexFor: (p) => at.get(p),
+    announce() {},
     sendState(packet) {
       const index = new Uint8Array(packet)[0];
       for (const [p, r] of Object.entries(rooms)) {

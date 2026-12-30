@@ -440,12 +440,135 @@ const finalStarted = (ev: RaceEvent, f: RaceEvent["finals"][number]) =>
 /** Drops a driver who left: out of the heats and any race not yet run. */
 export function removeDriver(ev: RaceEvent, id: string) {
   ev.entries = ev.entries.filter((e) => e.id !== id);
-  ev.heats = ev.heats.map((h) => ({ ...h, drivers: h.drivers.filter((x) => x !== id) })).filter((h) => h.drivers.length > 0);
+  ev.heats = ev.heats.map((h) => ({ ...h, drivers: h.drivers.filter((x) => x !== id) }));
+  if (ev.stage !== "qualifying") ev.heats = ev.heats.filter((h) => h.drivers.length > 0); // (its races know the heats by number)
   fillHeats(ev);
   for (let i = ev.current; i < ev.races.length; i++) ev.races[i].drivers = ev.races[i].drivers.filter((x) => x !== id);
   for (const f of ev.finals) {
     if (ev.stage !== "finals" || !finalStarted(ev, f)) f.drivers = f.drivers.filter((x) => x !== id);
   }
+}
+
+// --- coming in late ------------------------------------------------------------
+
+/** Somewhere the host can put a driver. n: the heat; full: no room, not even in a computer driver's place. */
+export type Place = {
+  kind: "seed" | "seeded" | "heat" | "new" | "final";
+  cls: string;
+  n: number;
+  letter: string;
+  title: string;
+  count: number;
+  in: boolean;
+  full: boolean;
+};
+
+/**
+ * Where the host can put a driver once the meeting's started, whether they're
+ * new, back again, or in another heat: every heat and final still to come.
+ * running: the next race is being run now, so it's too late for that one.
+ */
+export function places(ev: RaceEvent, id: string, running = false): Place[] {
+  const out: Place[] = [];
+  const first = ev.current + (running ? 1 : 0);
+  const who = entryOf(ev, id);
+  const ahead = ev.races.slice(first);
+  for (const cls of ev.config.classes) {
+    const tag = ev.config.classes.length > 1 ? ` · ${classNameOf(cls)}` : "";
+    const place = (kind: Place["kind"], n: number, letter: string, title: string, drivers: string[], most = MAX_HEAT) =>
+      out.push({ kind, cls, n, letter, title, count: drivers.length, in: drivers.includes(id), full: drivers.length >= most && !drivers.some((d) => isComputer(ev, d)) });
+    if (ev.stage === "seeding") {
+      const seeds = ahead.filter((r) => r.cls === cls);
+      for (const r of seeds) place("seed", r.heat, "", `Seeding heat ${r.heat}${tag}`, r.drivers);
+      if (seeds.length === 0) {
+        place("seeded", 0, "", `Qualifying, after the seeding${tag}`, []);
+        out[out.length - 1].in = !!who?.classes.includes(cls);
+      }
+    } else if (ev.stage === "qualifying") {
+      ev.heats.forEach((h, i) => {
+        const next = ahead.find((r) => r.kind === "qual" && r.heat === i + 1);
+        if (h.cls === cls && next) place("heat", i + 1, "", `Heat ${i + 1}${tag}${next.round > 1 ? ` (from round ${next.round})` : ""}`, next.drivers);
+      });
+      const round = roundToAdd(ev, first);
+      if (round > 0) place("new", ev.heats.length + 1, "", `A new heat${tag}${round > 1 ? ` (from round ${round})` : ""}`, []);
+    } else if (ev.stage === "break" || ev.stage === "finals") {
+      for (const f of ev.finals) {
+        const leg = legsBegun(ev, f, first) + 1;
+        if (f.cls !== cls || leg > (f.letter === "A" ? ev.config.aLegs : 1)) continue;
+        // (those bumped up from the final below need room too)
+        const below = ev.finals.some((b) => b.cls === cls && LETTERS.indexOf(b.letter) === LETTERS.indexOf(f.letter) + 1 && !finalStarted(ev, b));
+        place("final", 0, f.letter, `${f.letter} Final${tag}${leg > 1 ? ` (from leg ${leg})` : ""}`, f.drivers, MAX_HEAT - (ev.config.bumpUps && below ? ev.config.bumpCount : 0));
+      }
+    }
+  }
+  return out;
+}
+
+/** The first round a heat could still be added to the end of (0: none). */
+function roundToAdd(ev: RaceEvent, first: number) {
+  for (let round = 1; round <= ev.config.rounds; round++) if (endOfRound(ev, round) >= first) return round;
+  return 0;
+}
+
+/** Where in the races a round's next heat would go. */
+const endOfRound = (ev: RaceEvent, round: number) => ev.races.reduce((at, r, i) => (r.kind === "qual" && r.round === round ? i + 1 : at), 0);
+
+const legsBegun = (ev: RaceEvent, f: { cls: string; letter: string }, first: number) =>
+  ev.races.slice(0, first).filter((r) => r.kind === "final" && r.cls === f.cls && r.letter === f.letter).length;
+
+/**
+ * Puts a driver in one of those places, and out of any other heat, or final not
+ * begun, of that class. When it's as full as the meeting's heats are, a computer
+ * driver makes way; without one there, the host can go over that, up to
+ * MAX_HEAT. False if it can't be done.
+ */
+export function place(ev: RaceEvent, id: string, name: string, to: Pick<Place, "kind" | "cls" | "n" | "letter">, running = false): boolean {
+  const there = places(ev, id, running).find((p) => p.kind === to.kind && p.cls === to.cls && p.n === to.n && p.letter === to.letter);
+  if (!there || there.full || there.in || isComputer(ev, id)) return false;
+  const first = ev.current + (running ? 1 : 0);
+  const { cls } = to;
+  let who = entryOf(ev, id);
+  if (!who) {
+    who = { id, name, classes: [] };
+    ev.entries.push(who);
+  }
+  const had = who.classes;
+  who.classes = ev.config.classes.filter((c) => c === cls || had.includes(c));
+  const without = (list: { drivers: string[] }) => (list.drivers = list.drivers.filter((x) => x !== id));
+  const ahead = ev.races.slice(first);
+  if (to.kind === "seed" || to.kind === "heat" || to.kind === "new") {
+    ev.heats.filter((h) => h.cls === cls).forEach(without);
+    ahead.filter((r) => r.cls === cls).forEach(without);
+  }
+  if (to.kind === "seed") squeezeIn(ev, ahead.filter((r) => r.cls === cls && r.heat === to.n), id, ev.config.heatSize, running);
+  else if (to.kind === "heat") squeezeIn(ev, [ev.heats[to.n - 1], ...ahead.filter((r) => r.kind === "qual" && r.heat === to.n)], id, ev.config.heatSize, running);
+  else if (to.kind === "new") {
+    ev.heats.push({ cls, drivers: [id] });
+    for (let round = 1; round <= ev.config.rounds; round++) {
+      const at = endOfRound(ev, round);
+      if (at >= first) ev.races.splice(at, 0, makeRace(ev, "qual", cls, round, ev.heats.length, "", 1, ev.config.heatMinutes, [id]));
+    }
+  } else if (to.kind === "final") {
+    let lists: Array<{ drivers: string[] }> = [];
+    for (const f of ev.finals) {
+      if (f.cls !== cls) continue;
+      // (the next race has a list of its own)
+      const both = [f, ...ahead.filter((r) => r.kind === "final" && r.cls === cls && r.letter === f.letter)];
+      if (f.letter === to.letter) lists = both;
+      else if (legsBegun(ev, f, first) === 0) both.forEach(without);
+    }
+    squeezeIn(ev, lists, id, ev.config.finalSize, running);
+  }
+  return true;
+}
+
+/** A driver into a heat's (or final's) lists, in a computer driver's place if it's full. */
+function squeezeIn(ev: RaceEvent, lists: Array<{ drivers: string[] }>, id: string, size: number, running: boolean) {
+  const bots = lists[0].drivers.filter((d) => isComputer(ev, d));
+  const bot = bots.length > 0 && lists[0].drivers.length >= size ? bots[bots.length - 1] : "";
+  for (const x of lists) x.drivers = [...x.drivers.filter((d) => d !== bot), id];
+  // (with nothing to its name it's out of the meeting)
+  if (bot && !ev.races.some((r) => r.drivers.includes(bot) && (r.results !== null || (running && r === nextRace(ev))))) ev.entries = ev.entries.filter((e) => e.id !== bot);
 }
 
 function makeRace(ev: RaceEvent, kind: EventRace["kind"], cls: string, round: number, heat: number, letter: string, leg: number, minutes: number, drivers: string[]): EventRace {

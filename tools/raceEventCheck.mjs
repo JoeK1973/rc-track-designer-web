@@ -21,6 +21,24 @@ for (const c of cases) {
     check(`${c.name}: brought up to date`, alike(RE.upgradeEvent(c.old), c.upgraded), c.old);
     continue;
   }
+  if (c.late) {
+    // (who joins part way, and where the host puts them)
+    const ev = RE.newEvent(c.late, c.config);
+    const does = {
+      start: () => RE.startEvent(ev),
+      place: ([id, name, to], running) => RE.place(ev, id, name, to, running),
+      record: (a) => RE.record(ev, a),
+      remove: (a) => RE.removeDriver(ev, a),
+      finals: () => RE.startFinals(ev),
+    };
+    const state = () => Object.fromEntries(Object.keys(c.steps[0].after).map((k) => [k, ev[k]]));
+    const wrong = c.steps.findIndex((s) => {
+      const ok = does[s.op](s.with, s.running);
+      return (s.op === "place" && ok !== s.ok) || !alike(state(), s.after) || !alike(RE.places(ev, "late", s.running), s.places);
+    });
+    check(`${c.name}: ${c.steps.length} steps the same`, wrong < 0, wrong < 0 ? "" : { step: wrong, op: c.steps[wrong].op, with: c.steps[wrong].with, got: [state(), RE.places(ev, "late", c.steps[wrong].running)], want: [c.steps[wrong].after, c.steps[wrong].places] });
+    continue;
+  }
   if (c.steps) {
     const ev = RE.newEvent(c.start, { classes: ["club"], fill: true });
     const does = {
