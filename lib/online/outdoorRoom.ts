@@ -17,6 +17,6 @@ export function outdoorName(track: unknown): string | null {
   return name || "an unnamed track";
 }
 
-export function needsTheGame(name: string, code: string) {
-  return `This room is on ${name}, an outdoor track. Outdoor tracks need the RC Track Designer game: open it, choose Multiplayer and type in the room code ${code}.`;
+export function needsTheGame(name: string) {
+  return `This room is on ${name}, an outdoor track. Outdoor tracks need the RC Track Designer game: open it, choose Multiplayer and join from the list.`;
 }

@@ -1,4 +1,4 @@
-// An online race in a private room: who's in it, everyone's car (smoothed
+// An online race in a room: who's in it, everyone's car (smoothed
 // from their state packets), the shared race clock, and the lobby -> countdown
 // -> race -> results flow. The connection itself is lib/online/room.ts.
 //
@@ -24,13 +24,19 @@
 // race they're in the roster like everyone else (ai: true), and their packets
 // come from the host. A version from before that (no "meeting" in its hello)
 // isn't entered and isn't sent the event: it watches.
+//
+// Anyone can come in at any time. During a race they're sent its { t: "start" }
+// again (late: true) and watch it; during a meeting the host can put them in any
+// heat or final still to come (raceEvent.ts, place).
 
 import { END_WINDOW } from "@/lib/raceEnd";
 import { needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import { RoomConnection, type LinkStatus, type RoomTrack } from "@/lib/online/room";
+import { roomName, tidyPassword, type Listing } from "@/lib/online/roomList";
 import * as RE from "@/lib/online/raceEvent";
 import * as RB from "@/lib/online/raceBoard";
 import type { Announcement } from "@/lib/online/announcer";
+import { CarStream } from "./carStream";
 import { LIVERIES, liveriesFor, type LiveryId } from "./carModel";
 import { SPEED_CLASSES, carOf, type CarId, type SpeedClass } from "./carPhysics";
 
@@ -91,6 +97,10 @@ export const PRACTICE_OPTIONS = [3, 5, 10, 15, 20, 30];
 
 export type OnlineSnapshot = {
   code: string;
+  /** "Joe's room" */
+  name: string;
+  /** Host: what guests need to come in ("": nothing). */
+  password: string;
   role: "host" | "guest";
   connected: boolean;
   players: Player[];
@@ -140,13 +150,15 @@ export type CarPose = {
   pitch: number;
 };
 
-type Sample = CarPose & { at: number; laps: number; lastCross: number; finishTime: number };
-
 const LIVERY_IDS = Object.keys(LIVERIES) as LiveryId[];
 const SEND_INTERVAL_MS = 1000 / 30;
-/** Remote cars are drawn this far in the past, so there is always a packet either side to blend between. */
-const INTERPOLATION_DELAY_MS = 100;
 const COUNTDOWN_MS = 4000;
+/**
+ * Host: the session browser hears of changes at most this often, and that
+ * we're still here at least this often (a write to the database each time).
+ */
+const NEWS_MS = 5000;
+const STILL_HERE_MS = 60000;
 /** An event's races: this long before the start the cars are put in their places and held there. */
 const LOCK_MS = 30000;
 /** Finals: the beeps stop this long before the countdown ends, then the start comes after a random pause. */
@@ -166,6 +178,8 @@ export const FINAL_PAUSE_MS = [3000, 5000];
 const RELEASE_MS = 1000;
 const ROLL_IN_MS = 15000;
 const PACKET_FLOATS = 14;
+/** After those, when it was sent: tenths of a ms by the sender's clock (older versions neither send nor read it). */
+const PACKET_SENT = 4 + PACKET_FLOATS * 4;
 /** What race meetings have in them, as of this version: 2, classes and computer drivers. */
 const MEETING = 2;
 /** The classes added since then: a meeting has them only while everyone in the room does. */
@@ -174,10 +188,18 @@ const NEW_CLASSES: SpeedClass[] = ["pro"];
 export class OnlineRace {
   readonly connection: RoomConnection;
   private players = new Map<string, Player>();
-  private samples = new Map<string, Sample[]>();
+  private samples = new Map<string, CarStream>();
   private listeners = new Set<() => void>();
   private snapshot: OnlineSnapshot;
   private lastSent = 0;
+  private frame = NaN;
+  /** Host: the race being run, for anyone who comes in during it. */
+  private startMessage: Record<string, unknown> = {};
+  /** Guest: that, until we know the host's clock. */
+  private lateStart: Record<string, unknown> | null = null;
+  /** Host: what the session browser was last told. */
+  private said = "";
+  private saidAt = -Infinity;
   /** Host clock minus local clock (ms), from pings with the smallest round trip. */
   private clockOffset = 0;
   private bestRtt = Infinity;
@@ -249,6 +271,8 @@ export class OnlineRace {
   onTrack: (track: RoomTrack) => void = () => undefined;
   /** Host: the event reached a point worth saving (after qualifying, at the end). */
   onEventSave: (event: RE.RaceEvent) => void = () => undefined;
+  /** Host: someone's come in while a meeting's being run: they aren't in it yet. */
+  onLateDriver: (name: string) => void = () => undefined;
 
   constructor(
     connection: RoomConnection,
@@ -258,6 +282,8 @@ export class OnlineRace {
     this.connection = connection;
     this.snapshot = {
       code: connection.code,
+      name: roomName(connection.role === "host" ? self.name : connection.hostName ?? "Host"),
+      password: connection.password ?? "",
       role: connection.role,
       connected: connection.role === "host",
       players: [],
@@ -301,6 +327,43 @@ export class OnlineRace {
     this.listeners.forEach((listener) => listener());
   }
 
+  // --- the session browser ------------------------------------------------------
+
+  /** Host: what it says about the room (roomList.ts). */
+  listing(): Listing {
+    const { phase } = this.snapshot;
+    const ev = this.eventState;
+    const state = ev ? ev.stage : phase === "countdown" ? "racing" : phase === "lobby" && this.practiceOn ? "practice" : phase;
+    return {
+      hostName: this.self.name,
+      trackName: (this.track.name ?? "").slice(0, 60),
+      outdoor: false,
+      players: this.sortedPlayers().length,
+      state,
+      classes: ev ? ev.config.classes : [this.speedClass],
+    };
+  }
+
+  /** Host, every frame: tells it when that changes, and that we're still here. */
+  private tellBrowser(now: number) {
+    if (now - this.saidAt < NEWS_MS) return;
+    const what = this.listing();
+    const words = JSON.stringify([what, this.connection.password]);
+    if (words === this.said && now - this.saidAt < STILL_HERE_MS) return;
+    this.said = words;
+    this.saidAt = now;
+    void this.connection.announce(what);
+  }
+
+  /** Host: what new guests need to come in ("": nothing). Those here already stay. */
+  setPassword(to: string) {
+    if (this.connection.role !== "host") return;
+    this.connection.password = tidyPassword(to);
+    this.emit({ password: this.connection.password });
+  }
+
+  // --- the race's length and grid -------------------------------------------------
+
   setLaps(laps: number) {
     if (this.connection.role !== "host") return;
     this.emit({ laps });
@@ -336,7 +399,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, meeting: MEETING, classes: NEW_CLASSES, web: true });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, late: true, meeting: MEETING, classes: NEW_CLASSES, web: true });
       this.ping();
     }
     void peerId;
@@ -404,9 +467,14 @@ export class OnlineRace {
           this.syncEntries();
           this.publishEvent();
           if (!this.knowsMeetings(fromId)) this.emit({ message: `${this.players.get(fromId)!.name} can only watch: they need the latest version for race meetings.` });
+          else if (this.eventState.stage !== "setup" && this.eventState.stage !== "done" && !RE.entryOf(this.eventState, fromId)) this.onLateDriver(this.players.get(fromId)!.name);
         }
         if (this.snapshot.practice) this.publishPractice(fromId);
-        // Someone joining mid-race watches from the lobby until the next one.
+        // Someone joining mid-race watches it.
+        if (this.busy && message.late === true) {
+          this.connection.sendControl({ ...this.startMessage, late: true }, fromId);
+          if (this.flagAt >= 0) this.connection.sendControl({ t: "flag", time: this.flagAt }, fromId);
+        }
         break;
       case "roster": {
         if (host) return;
@@ -453,10 +521,16 @@ export class OnlineRace {
           this.bestRtt = Math.min(this.bestRtt, rtt);
           this.clockOffset = Number(message.host) - (t0 + rtt / 2);
         }
+        if (this.lateStart) this.handleControl(fromId, this.lateStart);
         break;
       }
       case "start":
         if (host) return;
+        if (message.late === true && this.bestRtt === Infinity) {
+          this.lateStart = message; // (its times are by the host's clock)
+          return;
+        }
+        this.lateStart = null;
         this.beginRace(
           Number(message.startAt),
           Number(message.laps),
@@ -475,6 +549,7 @@ export class OnlineRace {
         break;
       case "results":
         if (host) return;
+        this.lateStart = null;
         for (const [id, time] of Object.entries((message.times as Record<string, number>) ?? {})) {
           this.finishTimes.set(id, time);
         }
@@ -501,6 +576,7 @@ export class OnlineRace {
       }
       case "lobby":
         if (host) return;
+        this.lateStart = null;
         this.toLobby();
         break;
     }
@@ -510,8 +586,7 @@ export class OnlineRace {
     if (packet.byteLength < 4 + PACKET_FLOATS * 4) return;
     const header = new Uint8Array(packet, 0, 4);
     const f = new Float32Array(packet, 4, PACKET_FLOATS);
-    const sample: Sample = {
-      at: performance.now(),
+    const sample = {
       x: f[0],
       y: f[1],
       heading: f[2],
@@ -532,10 +607,20 @@ export class OnlineRace {
     const livery = LIVERY_IDS[header[1]];
     if (player && livery && player.livery !== livery) player.livery = livery;
     if (player) player.car = CAR_IDS[header[2]] ?? "tc";
-    const list = this.samples.get(fromId) ?? [];
-    list.push(sample);
-    while (list.length > 12) list.shift();
-    this.samples.set(fromId, list);
+    let stream = this.samples.get(fromId);
+    if (!stream) this.samples.set(fromId, (stream = new CarStream()));
+    const sent = packet.byteLength >= PACKET_SENT + 4 ? new DataView(packet).getUint32(PACKET_SENT, true) / 10 : -1;
+    stream.add(sample, sent, performance.now());
+  }
+
+  /** Every frame, first: the frame's own time, so that cars move on by as much as it does. */
+  tick(frame: number) {
+    this.frame = frame;
+  }
+
+  private clock() {
+    const now = performance.now();
+    return Math.abs(now - this.frame) < 500 ? this.frame : now;
   }
 
   // --- host actions --------------------------------------------------------------
@@ -606,7 +691,7 @@ export class OnlineRace {
       if (outdoors) {
         // (a host doesn't move there with us in the room: this is for joining as it moves)
         this.fetching = 0;
-        this.emit({ message: needsTheGame(outdoors, this.connection.code) });
+        this.emit({ message: needsTheGame(outdoors) });
         return;
       }
       if (room) {
@@ -640,7 +725,7 @@ export class OnlineRace {
 
   private runRace(grid: string[]) {
     if (grid.length === 0) return;
-    const drivers = grid.length < this.players.size ? grid : []; // (empty: everyone)
+    const drivers = grid; // (everyone in it by name: someone may come in while it's on)
     const startAt = performance.now() + COUNTDOWN_MS;
     const minutes = this.snapshot.raceMinutes;
     const laps = minutes > 0 ? 0 : this.snapshot.laps;
@@ -648,7 +733,8 @@ export class OnlineRace {
     const title = minutes > 0 ? "Race" : "";
     this.eventRace = false;
     this.lastGrid = grid;
-    this.connection.sendControl({ t: "start", startAt, laps, grid, drivers, minutes, title });
+    this.startMessage = { t: "start", startAt, laps, grid, drivers, minutes, title };
+    this.connection.sendControl(this.startMessage);
     this.beginRace(startAt, laps, grid, minutes, drivers, title);
   }
 
@@ -908,7 +994,8 @@ export class OnlineRace {
     this.eventRace = true;
     // Seeding and qualifying are run as at a club meeting: one car at a time.
     const rolling = next.kind === "seed" || next.kind === "qual";
-    this.connection.sendControl({ t: "start", startAt, laps: 0, grid, drivers: grid, minutes: next.minutes, title, rolling, countTo });
+    this.startMessage = { t: "start", startAt, laps: 0, grid, drivers: grid, minutes: next.minutes, title, rolling, countTo };
+    this.connection.sendControl(this.startMessage);
     this.beginRace(startAt, 0, grid, next.minutes, grid, title, rolling, countTo);
   }
 
@@ -1070,7 +1157,7 @@ export class OnlineRace {
     const out = ids.map((id) => {
       const time = this.finishTimes.get(id);
       if (time !== undefined) return { id, laps: this.finishLaps.get(id) ?? 0, time };
-      const latest = id === this.self.id ? null : this.samples.get(id)?.at(-1);
+      const latest = id === this.self.id ? null : this.samples.get(id)?.latest();
       let laps = id === this.self.id ? this.selfRace.laps : latest?.laps ?? 0;
       let cross = id === this.self.id ? this.selfRace.lastCross : latest?.lastCross ?? -1;
       if (laps <= 0 || cross < 0) {
@@ -1123,7 +1210,7 @@ export class OnlineRace {
    */
   private watchTheLine() {
     for (const id of this.racers()) {
-      const now = this.samples.get(id)?.at(-1);
+      const now = this.samples.get(id)?.latest();
       if (this.snapshot.phase !== "racing" || this.finishTimes.has(id) || !now) continue;
       // (packets have the time to about 0.0001 s)
       if (now.laps > 0 && now.lastCross > this.flagAt + 0.001)
@@ -1137,7 +1224,7 @@ export class OnlineRace {
   }
 
   private packet(id: string, pose: CarPose, race: { laps: number; lastCross: number }, livery: LiveryId, car: CarId) {
-    const buffer = new ArrayBuffer(4 + PACKET_FLOATS * 4);
+    const buffer = new ArrayBuffer(PACKET_SENT + 4);
     const header = new Uint8Array(buffer, 0, 4);
     header[0] = this.connection.indexFor(id) ?? 0;
     header[1] = Math.max(0, LIVERY_IDS.indexOf(livery));
@@ -1158,6 +1245,7 @@ export class OnlineRace {
       pose.roll,
       pose.pitch,
     ]);
+    new DataView(buffer).setUint32(PACKET_SENT, Math.floor(this.clock() * 10) >>> 0, true);
     return buffer;
   }
 
@@ -1165,12 +1253,14 @@ export class OnlineRace {
   update(now: number, pose: CarPose, race: { laps: number; lastCross: number }) {
     const running = this.snapshot.practice;
     if (running && !running.over && now >= running.endsAt) this.emit({ practice: { ...running, over: true } });
-    if (this.connection.role === "guest" && this.snapshot.connected && now - this.lastPing > 2000) this.ping();
+    if (this.connection.role === "host") this.tellBrowser(now);
+    else if (this.snapshot.connected && now - this.lastPing > 2000) this.ping();
     // (the slowing-down laps don't count)
     const home = this.finishLaps.get(this.self.id);
     if (home !== undefined) race = { laps: home, lastCross: this.finishTimes.get(this.self.id)! };
     if (now - this.lastSent >= SEND_INTERVAL_MS) {
-      this.lastSent = now;
+      // (from when it was due, or they'd be 3 frames apart as often as 2)
+      this.lastSent = Math.max(this.lastSent + SEND_INTERVAL_MS, now - SEND_INTERVAL_MS);
       this.connection.sendState(this.packet(this.self.id, pose, race, this.self.livery, this.car));
       this.selfRace = race;
       this.logLaps();
@@ -1210,7 +1300,7 @@ export class OnlineRace {
   private logLaps() {
     if (this.snapshot.phase !== "racing") return;
     for (const id of this.racers()) {
-      const now = id === this.self.id ? this.selfRace : this.samples.get(id)?.at(-1);
+      const now = id === this.self.id ? this.selfRace : this.samples.get(id)?.latest();
       if (!now) continue;
       const log = this.lapLog.get(id) ?? { laps: 0, cross: 0, best: -1 };
       if (now.laps > log.laps && now.lastCross > log.cross) {
@@ -1243,7 +1333,7 @@ export class OnlineRace {
     for (const player of this.players.values()) {
       if (!this.isRacing(player.id)) continue;
       const self = player.id === this.self.id;
-      const latest = self ? null : this.samples.get(player.id)?.at(-1);
+      const latest = self ? null : this.samples.get(player.id)?.latest();
       const laps = self ? this.selfRace.laps : latest?.laps ?? 0;
       const lastCross = self ? this.selfRace.lastCross : latest?.lastCross ?? -1;
       const remoteFinish = latest && latest.finishTime >= 0 ? latest.finishTime : null;
@@ -1526,6 +1616,21 @@ export class OnlineRace {
     if (this.connection.role === "host" && ev && RE.moveDriver(ev, id, heat, from)) this.publishEvent();
   }
 
+  /** Host: where a driver can be put in a meeting that's being run (raceEvent.ts). */
+  eventPlaces(id: string): RE.Place[] {
+    const ev = this.eventState;
+    return this.connection.role === "host" && ev && this.players.has(id) && this.knowsMeetings(id) ? RE.places(ev, id, this.busy && this.eventRace) : [];
+  }
+
+  /** Host: puts a driver there. */
+  eventPlace(id: string, to: RE.Place) {
+    const ev = this.eventState;
+    const player = this.players.get(id);
+    if (this.connection.role !== "host" || !ev || !player) return;
+    if (RE.place(ev, id, player.name, to, this.busy && this.eventRace)) this.publishEvent();
+    else this.emit({ message: "That's just started, or it's full." });
+  }
+
   eventStart() {
     const ev = this.eventState;
     if (this.connection.role !== "host" || !ev || ev.stage !== "setup") return;
@@ -1697,45 +1802,16 @@ export class OnlineRace {
   // --- remote cars -----------------------------------------------------------------
 
   /** Each other player's car, as it should be drawn now. */
-  remoteCars(now: number): Array<{ id: string; name: string; livery: LiveryId; car: CarId; pose: CarPose }> {
+  remoteCars(): Array<{ id: string; name: string; livery: LiveryId; car: CarId; pose: CarPose }> {
     const out: Array<{ id: string; name: string; livery: LiveryId; car: CarId; pose: CarPose }> = [];
-    const renderAt = now - INTERPOLATION_DELAY_MS;
-    const racing = this.snapshot.phase === "countdown" || this.snapshot.phase === "racing";
-    for (const [id, list] of this.samples) {
+    const now = this.clock();
+    for (const [id, stream] of this.samples) {
       const player = this.players.get(id);
-      if (racing && !this.isRacing(id)) continue; // watching this race
+      if (this.busy && !this.isRacing(id)) continue; // watching this race
       if (!this.canDrive(id)) continue; // not their practice
-      if (!player || list.length === 0 || now - list[list.length - 1].at > 3000) continue;
-      let pose: CarPose;
-      const after = list.findIndex((s) => s.at >= renderAt);
-      const ours = this.live.get(id); // (one we're driving: just where it is)
-      if (ours) pose = ours;
-      else if (after > 0) {
-        const a = list[after - 1];
-        const b = list[after];
-        const t = (renderAt - a.at) / Math.max(1, b.at - a.at);
-        let dh = b.heading - a.heading;
-        dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-        pose = {
-          x: a.x + (b.x - a.x) * t,
-          y: a.y + (b.y - a.y) * t,
-          heading: a.heading + dh * t,
-          vx: a.vx + (b.vx - a.vx) * t,
-          vy: a.vy + (b.vy - a.vy) * t,
-          yawRate: b.yawRate,
-          steer: a.steer + (b.steer - a.steer) * t,
-          wheelSpin: a.wheelSpin + (b.wheelSpin - a.wheelSpin) * t,
-          z: a.z + (b.z - a.z) * t,
-          roll: a.roll + Math.atan2(Math.sin(b.roll - a.roll), Math.cos(b.roll - a.roll)) * t,
-          pitch: a.pitch + (b.pitch - a.pitch) * t,
-        };
-      } else {
-        // Newer than our newest packet: carry on a little along its velocity.
-        const last = list[list.length - 1];
-        const ahead = Math.min(0.25, Math.max(0, (renderAt - last.at) / 1000));
-        pose = { ...last, x: last.x + last.vx * ahead, y: last.y + last.vy * ahead, heading: last.heading + last.yawRate * ahead };
-      }
-      out.push({ id, name: player.name, livery: player.livery, car: player.car ?? "tc", pose });
+      if (!player || now - stream.heard > 3000) continue;
+      const pose = this.live.get(id) ?? stream.pose(now); // (one we're driving: just where it is)
+      if (pose) out.push({ id, name: player.name, livery: player.livery, car: player.car ?? "tc", pose });
     }
     return out;
   }

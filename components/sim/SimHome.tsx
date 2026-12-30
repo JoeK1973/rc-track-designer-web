@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { where } from "firebase/firestore";
 import { auth } from "@/lib/firebase";
-import { normaliseRoomCode } from "@/lib/online/room";
+import RoomBrowser, { HostPassword } from "@/components/RoomBrowser";
 import { speak, watchVoices, type VoiceChoice } from "@/components/drive/raceVoice";
 import type { SpeedClass } from "@/components/drive/carPhysics";
 import { CAMERA_CHOICES, LINE_STYLES, LIVERY_CHOICES, FRONTIE_LIVERY_CHOICES, F1_LIVERY_CHOICES, CLASSIC_LIVERY_CHOICES, MTC_LIVERY_CHOICES, KEY_ACTIONS, LIVERY_KEY, PICTURE_CHOICES, VR_AA_CHOICES, VR_SCALES, bindKey, fixedKey, inHeadsetBrowser, keyLabel, loadKeys, loadSimPrefs, picture, saveSimPrefs, volume as volumeOf, vrAa, vrScale, type KeyAction } from "@/components/drive/simPrefs";
@@ -39,6 +39,7 @@ export default function SimHome() {
   const [page, setPage] = useState<Page>("home");
   const [drive, setDrive] = useState<Drive | null>(null);
   const [hostMode, setHostMode] = useState<HostMode>(false);
+  const [password, setPassword] = useState("");
 
   useEffect(() => onAuthStateChanged(auth, (next) => setUser(next)), []);
 
@@ -66,6 +67,7 @@ export default function SimHome() {
         initialSpeedClass={drive.speedClass}
         replay={drive.replay}
         hostOnOpen={drive.host === "meeting" ? "meeting" : !!drive.host}
+        hostPassword={password}
         closeLabel={drive.replay ? "Replays" : "Main menu"}
         onClose={() => setDrive(null)}
         onMainMenu={
@@ -132,6 +134,8 @@ export default function SimHome() {
         {page === "multi" && (
           <Multiplayer
             user={user ?? null}
+            password={password}
+            onPassword={setPassword}
             onBack={() => setPage("home")}
             onHost={(mode) => (setHostMode(mode), setPage("single"))}
             onJoin={(code) => router.push(`/race?room=${code}`)}
@@ -153,17 +157,19 @@ export default function SimHome() {
 
 function Multiplayer({
   user,
+  password,
+  onPassword,
   onBack,
   onHost,
   onJoin,
 }: {
   user: User | null;
+  password: string;
+  onPassword: (to: string) => void;
   onBack: () => void;
   onHost: (mode: "room" | "meeting") => void;
   onJoin: (code: string) => void;
 }) {
-  const [code, setCode] = useState("");
-  const valid = normaliseRoomCode(code);
   return (
     <>
       <div className={styles.top}>
@@ -173,16 +179,16 @@ function Multiplayer({
         </button>
       </div>
       <p className={styles.hint}>
-        Race friends in a private room, on the website or in the RC Track Designer game (desktop and VR). The host picks the track;
-        everyone else joins with the room code or invite link. (Rooms on outdoor tracks are only for the game.) In a room the host can also run a race event: heats, qualifying
-        and finals.
+        Race other people, on the website or in the RC Track Designer game (desktop and VR). Join a room below, at any time, or
+        host one: the host picks the track. (Rooms on outdoor tracks are only for the game.) The host can also run a race
+        meeting: heats, qualifying and finals.
       </p>
       {!user ? (
         <p className={styles.hint}>
           <Link href="/login?next=/sim" style={{ color: "#ff8a78" }}>
             Sign in
           </Link>{" "}
-          to host or join a room. Each driver needs their own account.
+          to see who&apos;s racing, and to host or join a room. Each driver needs their own account.
         </p>
       ) : (
         <>
@@ -194,25 +200,8 @@ function Multiplayer({
               Host a race meeting…
             </button>
           </div>
-          <p className={styles.hint}>
-            A race meeting runs heats, qualifying and A to Z finals. Pick the track and the room opens at once with its code to
-            send your drivers; set up the meeting while they join.
-          </p>
-          <div className={styles.row}>
-            <input
-              className={styles.code}
-              placeholder="Code"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && valid) onJoin(valid);
-              }}
-            />
-            <button type="button" className={styles.button} disabled={!valid} onClick={() => valid && onJoin(valid)}>
-              Join
-            </button>
-          </div>
+          <HostPassword value={password} onChange={onPassword} />
+          <RoomBrowser user={user} onJoin={onJoin} />
         </>
       )}
       <div className={styles.row}>

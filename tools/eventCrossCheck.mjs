@@ -34,6 +34,7 @@ function fakeConnection(id, role) {
     },
     indexFor: (pid) => indices.get(pid),
     sendState() {},
+    announce() {},
     sendControl(message, to) {
       const wire = JSON.stringify(message);
       for (const [pid, race] of this.peers) {

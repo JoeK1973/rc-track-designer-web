@@ -1,4 +1,4 @@
-// Private online rooms: Firestore introduces the players, then they race over
+// Online rooms: Firestore introduces the players, then they race over
 // direct browser-to-browser WebRTC links.
 //
 // Layout: a star. The host keeps one link to each guest and passes each
@@ -7,10 +7,15 @@
 //   "ctl"    reliable and ordered: lobby, start, finish and other control messages
 //
 // Firestore (see firestore.rules):
-//   rooms/{code}                  host, track snapshot, expiry
+//   rooms/{code}                  host, track snapshot, expiry, and what the
+//                                 session browser lists (roomList.ts)
 //   rooms/{code}/peers/{guestUid} the guest's offer, the host's answer
 // Offers and answers carry their ICE candidates (gathered before writing),
 // so each side writes once.
+//
+// A room can have a password. Only the host's computer knows it: a guest's offer
+// comes with a proof that they do too, and without the right one the host's
+// answer is REFUSED + why.
 
 import {
   collection,
@@ -29,6 +34,7 @@ import { db } from "@/lib/firestore";
 import type { HallMargins } from "@/lib/hallMargins";
 import type { HallBoards } from "@/lib/hallBoards";
 import { piecesFromRoom } from "@/lib/arcPiece";
+import { passwordProof, tidyPassword, type Listing } from "@/lib/online/roomList";
 import { needsTheGame, outdoorName } from "@/lib/online/outdoorRoom";
 import type { PitTable } from "@/lib/pitTables";
 import type { ViewPoint } from "@/lib/viewPoints";
@@ -59,7 +65,10 @@ export type RoomTrack = {
   outdoor?: unknown;
 };
 
-export type RoomInfo = { code: string; hostUid: string; hostName: string; track: RoomTrack };
+export type RoomInfo = { code: string; hostUid: string; hostName: string; track: RoomTrack; locked: boolean };
+
+/** The host didn't let us in (it wants a password, or that wasn't it). */
+export class PasswordNeeded extends Error {}
 
 const STUN_SERVERS: RTCIceServer[] = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
@@ -83,6 +92,11 @@ async function iceServers() {
 }
 /** Give up on a link that hasn't connected after this long. */
 const CONNECT_TIMEOUT_MS = 20000;
+/** How long a guest waits for the host to answer. */
+const ANSWER_TIMEOUT_MS = 25000;
+const REFUSED = "refused:";
+/** Wrong passwords from one player. */
+const MOST_TRIES = 10;
 
 /** Which kinds of route a description offers: host (local network), srflx (internet via STUN), relay (TURN). */
 function candidateKinds(sdp: string) {
@@ -113,7 +127,7 @@ export async function loadRoom(code: string): Promise<RoomInfo | null> {
   const data = snapshot.data();
   const expires = (data.expiresAt as Timestamp | undefined)?.toMillis() ?? 0;
   if (expires < Date.now()) return null;
-  return { code, hostUid: data.hostUid, hostName: data.hostName ?? "Host", track: { ...(data.track as RoomTrack), pieces: piecesFromRoom((data.track as RoomTrack).pieces ?? [], (data.track as RoomTrack).laid) } };
+  return { code, hostUid: data.hostUid, hostName: String(data.hostName ?? "Host").slice(0, 24), locked: data.locked === true, track: { ...(data.track as RoomTrack), pieces: piecesFromRoom((data.track as RoomTrack).pieces ?? [], (data.track as RoomTrack).laid) } };
 }
 
 /** Waits until the connection has gathered its ICE candidates (or a short timeout). */
@@ -167,6 +181,13 @@ export class RoomConnection {
   private links = new Map<string, Link>();
   private unsubscribers: Unsubscribe[] = [];
   private closed = false;
+  /** Whose room it is. */
+  hostName = "Host";
+  /** Host: what guests need to come in ("": nothing). */
+  password = "";
+  /** Host: wrong passwords so far, and the offers turned away. */
+  private wrong = new Map<string, number>();
+  private turnedAway = new Map<string, string>();
   /** Ids by short index (state packets carry the index, not the id). */
   private indexOf = new Map<string, number>();
   private idAt = new Map<number, string>();
@@ -178,7 +199,7 @@ export class RoomConnection {
   }
 
   /** Creates a room for `track` and waits for guests. */
-  static async host(selfId: string, hostName: string, track: RoomTrack, events: ConnectionEvents) {
+  static async host(selfId: string, hostName: string, track: RoomTrack, events: ConnectionEvents, password = "") {
     let code = makeCode();
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const existing = await getDoc(doc(db, "rooms", code)).catch(() => null);
@@ -190,13 +211,27 @@ export class RoomConnection {
       hostUid: selfId,
       hostName,
       track,
+      locked: tidyPassword(password) !== "",
       createdAt: serverTimestamp(),
       expiresAt: Timestamp.fromMillis(Date.now() + ROOM_LIFETIME_MS),
     });
     const connection = new RoomConnection(code, "host", selfId, events);
+    connection.hostName = hostName;
+    connection.password = tidyPassword(password);
     connection.assignIndex(selfId);
     connection.listenForGuests();
     return connection;
+  }
+
+  /** Host: we're still here, and this is what's going on (roomList.ts). A room that's in use doesn't run out. */
+  async announce(what: Listing) {
+    if (this.closed) return;
+    await updateDoc(doc(db, "rooms", this.code), {
+      ...what,
+      locked: this.password !== "",
+      seenAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + ROOM_LIFETIME_MS),
+    }).catch(() => undefined); // (it's said again in a minute)
   }
 
   /** Host: the room is on another track from now on (one write; whoever joins later reads it as they do). */
@@ -209,10 +244,15 @@ export class RoomConnection {
     return loadRoom(this.code);
   }
 
-  /** Joins an existing room as a guest. */
-  static async join(code: string, selfId: string, name: string, events: ConnectionEvents) {
+  /** Joins an existing room as a guest, once the host has let us in. */
+  static async join(code: string, selfId: string, name: string, events: ConnectionEvents, password = "") {
     const connection = new RoomConnection(code, "guest", selfId, events);
-    await connection.connectToHost(name);
+    try {
+      await connection.connectToHost(name, password);
+    } catch (error) {
+      await connection.close();
+      throw error;
+    }
     return connection;
   }
 
@@ -263,18 +303,36 @@ export class RoomConnection {
             const guestId = change.doc.id;
             if (typeof data.offer !== "string" || data.answer) continue;
             const existing = this.links.get(guestId);
-            if (existing && existing.offerSdp === data.offer) continue;
-            const name = typeof data.name === "string" ? data.name : "A driver";
-            this.events.onStatus?.(guestId, "answering", name);
-            this.answerGuest(guestId, data.offer).catch((error) => {
-              this.events.onStatus?.(guestId, "failed", name);
-              this.events.onError?.(`Couldn't answer ${name}: ${error instanceof Error ? error.message : String(error)}`);
-            });
+            if ((existing && existing.offerSdp === data.offer) || this.turnedAway.get(guestId) === data.offer) continue;
+            void this.meetGuest(guestId, data.offer, typeof data.name === "string" ? data.name : "A driver", data.pass);
           }
         },
         (error) => this.events.onError?.(error.message)
       )
     );
+  }
+
+  private async meetGuest(guestId: string, offer: string, name: string, shown: unknown) {
+    try {
+      if (this.password !== "" && !(await this.knowsPassword(guestId, shown))) {
+        this.turnedAway.set(guestId, offer);
+        await updateDoc(doc(db, "rooms", this.code, "peers", guestId), { answer: `${REFUSED}password` });
+        return;
+      }
+      this.events.onStatus?.(guestId, "answering", name);
+      await this.answerGuest(guestId, offer);
+    } catch (error) {
+      this.events.onStatus?.(guestId, "failed", name);
+      this.events.onError?.(`Couldn't answer ${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async knowsPassword(guestId: string, shown: unknown) {
+    const tries = this.wrong.get(guestId) ?? 0;
+    if (tries >= MOST_TRIES) return false;
+    if (shown === (await passwordProof(this.code, guestId, this.password))) return true;
+    this.wrong.set(guestId, tries + 1);
+    return false;
   }
 
   private async answerGuest(guestId: string, offerSdp: string) {
@@ -296,16 +354,18 @@ export class RoomConnection {
 
   // --- guest -------------------------------------------------------------------
 
-  private async connectToHost(name: string) {
+  private async connectToHost(name: string, password: string) {
     const room = await loadRoom(this.code);
-    if (!room) throw new Error("That room doesn't exist or has closed.");
+    if (!room) throw new Error("That room has closed.");
     if (room.hostUid === this.selfId) {
       throw new Error(
         "You're signed in as this room's host. Each driver needs their own account: sign in with a different one to join."
       );
     }
     const outdoors = outdoorName(room.track);
-    if (outdoors) throw new Error(needsTheGame(outdoors, this.code));
+    if (outdoors) throw new Error(needsTheGame(outdoors));
+    if (room.locked && tidyPassword(password) === "") throw new PasswordNeeded("This room needs a password.");
+    this.hostName = room.hostName;
     const hostId = room.hostUid;
     const pc = new RTCPeerConnection({ iceServers: (await iceServers()).servers });
     const link: Link = { peerId: hostId, pc, state: null, ctl: null, offerSdp: "" };
@@ -318,14 +378,27 @@ export class RoomConnection {
     link.offerSdp = pc.localDescription?.sdp ?? "";
     const peerDoc = doc(db, "rooms", this.code, "peers", this.selfId);
     console.info(`[room] joining ${this.code}: we offer ${candidateKinds(link.offerSdp)}`);
-    await setDoc(peerDoc, { name, offer: link.offerSdp, answer: null, createdAt: serverTimestamp() });
+    await setDoc(peerDoc, {
+      name,
+      offer: link.offerSdp,
+      answer: null,
+      createdAt: serverTimestamp(),
+      ...(room.locked ? { pass: await passwordProof(this.code, this.selfId, password) } : {}),
+    });
     this.events.onStatus?.(hostId, "waiting");
+    await new Promise<void>((letIn, turnAway) => {
+      const timer = setTimeout(() => turnAway(new Error("The host isn't answering. They may have closed the game.")), ANSWER_TIMEOUT_MS);
     this.unsubscribers.push(
       onSnapshot(
         peerDoc,
         (snapshot) => {
           const answer = snapshot.data()?.answer;
-          if (typeof answer === "string" && answer && !pc.currentRemoteDescription) {
+          if (typeof answer === "string" && answer.startsWith(REFUSED)) {
+            clearTimeout(timer);
+            turnAway(answer === `${REFUSED}password` ? new PasswordNeeded("That password isn't right.") : new Error("The host has turned you away."));
+          } else if (typeof answer === "string" && answer && !pc.currentRemoteDescription) {
+            clearTimeout(timer);
+            letIn();
             console.info(`[room] host answered, offering ${candidateKinds(answer)}`);
             this.events.onStatus?.(hostId, "connecting");
             void pc.setRemoteDescription({ type: "answer", sdp: answer }).catch((error) =>
@@ -336,6 +409,7 @@ export class RoomConnection {
         (error) => this.events.onError?.(error.message)
       )
     );
+    });
   }
 
   // --- links -------------------------------------------------------------------
