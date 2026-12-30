@@ -62,7 +62,7 @@ import { ensureUserProfile } from "@/lib/userProfile";
 import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
 import { isTape, laidForRoom } from "@/lib/flexPiece";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
-import { normaliseHall, type HallKind } from "@/lib/hallKind";
+import { deckHeight, normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
 import { normaliseBoards } from "@/lib/hallBoards";
 import { normalisePitTables } from "@/lib/pitTables";
@@ -557,7 +557,7 @@ export default function TrackDriveSim(props: TrackDriveSimProps) {
       trackLength={track.trackLength}
       trackWidth={track.trackWidth}
       rostrum={track.rostrum as RostrumSide}
-      rostrumHeight={normaliseRostrumHeight(track.rostrumHeight)}
+      rostrumHeight={deckHeight(normaliseHall(track.hall), normaliseRostrumHeight(track.rostrumHeight))}
       hall={normaliseHall(track.hall)}
       hallMargins={normaliseMargins(track.hallMargins)}
       hallBoards={normaliseBoards(track.hallBoards)}

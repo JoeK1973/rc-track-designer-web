@@ -32,6 +32,7 @@ import {
   type HallMargins,
   type HallSide,
 } from "@/lib/hallMargins";
+import { EWS_ROLLS, ewsPitCarpet } from "./ewsHall";
 import type { HallKind } from "@/lib/hallKind";
 import { FLEX_WIDE, ORANGE_WIDE, TAPE_WIDE } from "@/lib/flexPiece";
 import { linesOnFloor, type FloorLine } from "./floorLines";
@@ -680,6 +681,7 @@ export function buildEnvironment(
   const fod = hallKind === "fod";
   const holbeach = hallKind === "holbeach";
   const rug = hallKind === "rugracers";
+  const ews = hallKind === "ews";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -749,12 +751,12 @@ export function buildEnvironment(
         reject
       )
     );
-  const floorPhotos = fod ? Promise.reject<THREE.Texture[]>(new Error("no wood here")) : Promise.all([
+  const floorPhotos = fod || ews ? Promise.reject<THREE.Texture[]>(new Error("no wood here")) : Promise.all([
     photo("wood_floor_diff_2k.jpg", true),
     photo("wood_floor_nor_gl_2k.jpg", false),
     photo("wood_floor_arm_2k.jpg", false),
   ]);
-  if (!fod) pictures.push(floorPhotos);
+  if (!fod && !ews) pictures.push(floorPhotos);
   void floorPhotos
     .then(([diffuse, normal, arm]) => {
       floorMaterial.map = diffuse;
@@ -819,7 +821,7 @@ export function buildEnvironment(
       for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
-  if (!fod && !rug) {
+  if (!fod && !rug && !ews) {
     courtRect(0.9, lineMaterials[0], -0.002);
     if (!holbeach) courtRect(1.6, lineMaterials[1], -0.0021);
     if (!holbeach) courtRect(2.2, lineMaterials[2], -0.0022);
@@ -838,6 +840,7 @@ export function buildEnvironment(
   const gapAt = (wall: keyof typeof wallSides) => margins[wallSides[wall]].gap;
   const club = buildClubHall(hall, keep, {
     kind: hallKind,
+    tables: ownTables.map((t) => new THREE.Vector3(t.x, 0, t.y)),
     stage: { x: placement.x, z: placement.y, long: placement.span },
     gaps: { a: gapAt("a"), b: gapAt("b"), c: gapAt("c"), d: gapAt("d") },
     picture,
@@ -851,6 +854,12 @@ export function buildEnvironment(
     anisotropy: renderer.capabilities.getMaxAnisotropy(),
   });
   if (fod) floor.material = keep(barnFloor(club.noise, club.bare));
+  if (ews) {
+    // Painted green, with grey carpet down in the pits and beside the track.
+    const { patches, lines } = ewsPitCarpet(rostrumSide, bounds, trackLength, trackWidth);
+    floor.material = keep(barnFloor(club.noise, patches, { carpet: [0.036, 0.162, 0.023], bare: [0.15, 0.147, 0.136] }));
+    if (lines.length > 0) linesOnFloor(keep, hall, lines, -0.0015, 0.7);
+  }
   /** Puts something where this is in a wall's own frame. */
   const stand = (object: THREE.Object3D, wall: keyof typeof wallSides, place: THREE.Matrix4) =>
     club.walls[wall].clone().multiply(place).decompose(object.position, object.quaternion, object.scale);
@@ -1004,7 +1013,7 @@ export function buildEnvironment(
       roughness: 0.9,
     })
   );
-  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : FOD_ROLLS);
+  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : ews ? EWS_ROLLS : FOD_ROLLS);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -1050,7 +1059,7 @@ export function buildEnvironment(
   const plastic = keep(new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.38 }));
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
-  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : "pipe_diff"], [wood, "pine_diff"]] as const) {
+  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : ews ? "pipe_ews" : "pipe_diff"], [wood, "pine_diff"]] as const) {
     picture(`/textures/downpipe/${file}.jpg`, true)
       .then((map) => {
         material.map = map;
@@ -1112,7 +1121,7 @@ export function buildEnvironment(
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end
   // of oval pieces.
-  const barrierMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xdcd9d0, roughness: 0.75 }));
+  const barrierMaterial = keep(new THREE.MeshStandardMaterial({ color: ews ? 0x3a3d44 : 0xdcd9d0, roughness: ews ? 0.36 : 0.75 }));
   void Promise.all([
     picture("/textures/tape/tape_diff.jpg", true),
     picture("/textures/tape/tape_nor_gl.jpg", false),
@@ -1121,7 +1130,8 @@ export function buildEnvironment(
       barrierMaterial.map = colour;
       barrierMaterial.normalMap = normal;
       barrierMaterial.normalScale.set(0.35, 0.35); // fine fibre detail shimmers at a distance if stronger
-      barrierMaterial.color.setScalar(1.35);
+      if (ews) barrierMaterial.color.set(0x3a3d44); // (theirs are wrapped in black)
+      else barrierMaterial.color.setScalar(1.35);
       barrierMaterial.needsUpdate = true;
     })
     .catch(() => undefined);
@@ -1189,7 +1199,7 @@ export function buildEnvironment(
     const length = Math.hypot(endX - startX, endZ - startZ);
 
     // (the other clubs' are white pipe, like the edge's)
-    const beam = hallKind
+    const beam = hallKind && !ews
       ? new THREE.Mesh(keep(beamGeometry(length, BEAM_W, BEAM_H, BEAM_CORNER, PIPE_LENGTH, beamIndex * 0.37)), plastic)
       : new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
     beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
@@ -1448,7 +1458,7 @@ export function buildEnvironment(
   if (fod) hall.add(foldingStage());
   else if (holbeach) hall.add(trussStage());
   else if (rug) buildRugSide({ keep, hall, picture, placement, side: rostrumSide, margins, bounds, trackLength, trackWidth, rostrumHeight, tables: ownTables });
-  else hall.add(rostrum);
+  else if (!ews) hall.add(rostrum); // (the drivers are on its balcony)
 
   /** The Forest of Dean club stands on a black folding stage, against the hall's own. */
   function foldingStage() {

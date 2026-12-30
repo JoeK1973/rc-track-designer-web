@@ -421,7 +421,10 @@ function HallPlan({
   const w = trackLength + real.left.gap + real.right.gap;
   const h = trackWidth + real.top.gap + real.bottom.gap;
   const line = Math.max(w, h) / 80;
-  const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own, hall);
+  const place = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own, hall);
+  // (the Essex Winter Series' is a balcony over the wall: drawn just inside it)
+  const inside = (v: number, from: number, long: number) => (hall === "ews" ? Math.min(from + long - 0.67, Math.max(from + 0.67, v)) : v);
+  const spot = { ...place, x: inside(place.x, x, w), y: inside(place.y, y, h) };
   const spots = placeBoards(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, {});
   const corner = cornerSpot(boards, rostrum, cornerBounds(hall, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, trackLength, trackWidth), spot);
   const upright = rostrum === "left" || rostrum === "right";

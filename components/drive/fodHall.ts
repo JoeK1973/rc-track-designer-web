@@ -646,13 +646,13 @@ function onFloor(material: THREE.MeshStandardMaterial, name: string, noise: THRE
   material.needsUpdate = true;
 }
 
-/** The hall's green carpet, with polished concrete at the far end. */
-export function barnFloor(noise: THREE.Texture, bare: Array<[number, number, number, number]>) {
+/** The hall's green carpet, with polished concrete at the far end; or both parts carpet, in these colours. */
+export function barnFloor(noise: THREE.Texture, bare: Array<[number, number, number, number]>, both?: { carpet: Triple; bare: Triple }) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   const patch = (i: number) => ({ value: new THREE.Vector4(...(bare[i] ?? [0, 0, 0, 0])) });
   onFloor(
     material,
-    "floor",
+    both ? "floor-both" : "floor",
     noise,
     { bareA: patch(0), bareB: patch(1) },
     `uniform vec4 bareA;
@@ -663,10 +663,10 @@ float insideOf(vec4 r) { vec2 q = min(vFloor - r.xy, r.zw - vFloor); return step
 float tufts = texture2D(floorNoise, mat2(0.8, 0.6, -0.6, 0.8) * vFloor * 1.9).r - 0.5;
 float fine = texture2D(floorNoise, mat2(0.28, -0.96, 0.96, 0.28) * vFloor * 7.3 + 0.3).r - 0.5;
 float worn = texture2D(floorNoise, vFloor / 4.5).r;
-vec3 pile = vec3(0.0227, 0.0540, 0.0499) * (1.0 + 0.3 * tufts + 0.55 * fine) * mix(0.86, 1.1, worn);
+vec3 pile = vec3(${(both?.carpet ?? [0.0227, 0.054, 0.0499]).map((v) => v.toFixed(4)).join(", ")}) * (1.0 + 0.3 * tufts + 0.55 * fine) * mix(0.86, 1.1, worn);
 float cloud = texture2D(floorNoise, vFloor / 2.3 + 0.4).r;
-diffuseColor.rgb = mix(pile, vec3(0.206, 0.166, 0.122) * (0.82 + 0.32 * cloud), bare);`,
-    "roughnessFactor = mix(0.95, 0.26 + 0.14 * cloud, bare);"
+${both ? `diffuseColor.rgb = mix(pile, vec3(${both.bare.map((v) => v.toFixed(3)).join(", ")}) * (1.0 + 0.2 * tufts + 0.22 * fine) * mix(0.93, 1.06, worn), bare);` : "diffuseColor.rgb = mix(pile, vec3(0.206, 0.166, 0.122) * (0.82 + 0.32 * cloud), bare);"}`,
+    both ? "roughnessFactor = 0.95;" : "roughnessFactor = mix(0.95, 0.26 + 0.14 * cloud, bare);"
   );
   return material;
 }

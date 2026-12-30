@@ -5228,13 +5228,13 @@ setSnapIndicator(null);
 
             <label title={`How high the drivers stand above the floor: ${ROSTRUM_STANDARD} m is the usual. Its steps take up the same room at any height`}>
               Rostrum height
-              <select value={rostrumHeight} disabled={readOnly} onChange={(e) => setRostrumHeight(normaliseRostrumHeight(Number(e.target.value)))}>
+              <select value={rostrumHeight} disabled={readOnly || hall === "ews" /* (they stand on its balcony) */} onChange={(e) => setRostrumHeight(normaliseRostrumHeight(Number(e.target.value)))}>
                 {rostrumHeights(rostrumHeight).map((height) => (
                   <option key={height} value={height}>{height.toFixed(Math.abs(height * 10 - Math.round(height * 10)) < 1e-6 ? 1 : 2)} m</option>
                 ))}
               </select>
             </label>
-            <label title="Which hall the track is in. The Forest of Dean, Holbeach and Rug Racers ones come at their real size, with the track where the club puts it">
+            <label title="Which hall the track is in. The Forest of Dean, Holbeach, Rug Racers and Essex Winter Series ones come at their real size, with the track where the club puts it">
               Hall
               <select value={hall} disabled={readOnly} onChange={(e) => changeHall(normaliseHall(e.target.value))}>
                 {HALL_KINDS.map((kind) => (

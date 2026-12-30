@@ -7,7 +7,7 @@
 // The 3D scene maps x → world X and y → world Z (Y is up).
 
 import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type HallMargins, type HallSide } from "@/lib/hallMargins";
-import { rostrumSpot, type HallKind } from "@/lib/hallKind";
+import { rostrumOut, rostrumSpot, type HallKind } from "@/lib/hallKind";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
 import { arcPoints, cleanBend } from "@/lib/arcPiece";
 import { flexPath, isFlexType, isTape } from "@/lib/flexPiece";
@@ -415,7 +415,7 @@ export function rostrumPlacement(
   hall: HallKind = ""
 ) {
   const m = effectiveMargins(margins, side);
-  const offset = Math.min(1.3, m[side].gap - 0.685);
+  const offset = rostrumOut(hall, Math.min(1.3, m[side].gap - 0.685), m[side].gap);
   const across = side === "left" || side === "right" ? trackWidth : trackLength;
   let span = Math.min(6, across * 0.6);
   let shift = 0;

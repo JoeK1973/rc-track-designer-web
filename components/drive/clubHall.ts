@@ -19,6 +19,7 @@
 import * as THREE from "three";
 import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
 import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
+import { buildEwsHall, EWS_SHEET, EWS_WALL, ewsBays, ewsRidge } from "./ewsHall";
 import { buildRugHall, rugDim, rugLight, RUG_ROOF, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
@@ -68,7 +69,7 @@ const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
 export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
-  kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+  kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -387,6 +388,8 @@ export type ClubHallOptions = {
   anisotropy: number;
   /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts and rugHall.ts. */
   kind?: HallKind;
+  /** The middles of the track's own tables. */
+  tables?: THREE.Vector3[];
   /** The rostrum: its middle, and how long it is. */
   stage: { x: number; z: number; long: number };
   /** The gap between the track and each wall (m). */
@@ -420,6 +423,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const fod = kind === "fod";
   const holbeach = kind === "holbeach";
   const rug = kind === "rugracers";
+  const ews = kind === "ews";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -460,7 +464,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : [0];
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : [0];
   for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
@@ -1265,6 +1269,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, letters, shapes: { disc: discShape, ball: ballShape } };
     if (holbeach) buildHolbeachHall(tools, stage);
     else if (rug) wallLight = keep(rugLight(buildRugHall(tools), walls, length, width, ridge));
+    else if (ews) buildEwsHall(tools, gaps, options.tables ?? []);
     else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
@@ -1284,7 +1289,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
         uniforms: wallLight ? { lampMap: { value: wallLight }, hallSize: { value: new THREE.Vector3(width, length, ridge) } } : undefined,
@@ -1316,7 +1321,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     view: () => viewMaterial(noise, holbeach ? HOLBEACH_VIEW : undefined),
     sign: () => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-      picture(rug ? RUG_SHEET : "/textures/banner/forest_oak_barn.png", true)
+      picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.png", true)
         .then((map) => {
           material.map = map;
           material.needsUpdate = true;
