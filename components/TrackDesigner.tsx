@@ -5055,7 +5055,10 @@ recordHistory();
     ];
   });
 
+  // Only the new piece is selected, so the arrow keys turn it straight away.
+  setSelectedGrid([]);
   setSelectedPieceId(instanceId);
+  setSelectedPieceIds(new Set([instanceId]));
 }
 
 if (
