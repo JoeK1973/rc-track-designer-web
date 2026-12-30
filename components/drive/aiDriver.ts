@@ -183,7 +183,7 @@ export class AiDriver {
   step(dt: number, speedClass: SpeedClass, track: BuiltTrack, derived: DerivedSetup): boolean {
     this.steps += 1;
     if (this.steps % 5 === 0) this.control(dt * 5);
-    stepCar(this.car, this.input, speedClass, dt, track.segments, track.circles, derived, track.bumps);
+    stepCar(this.car, this.input, speedClass, dt, track.segments, track.circles, derived, track.bumps, track.strips);
     if (!updateTipped(this.car, dt)) return this.checkStuck(dt);
     this.backOnLine();
     return true;

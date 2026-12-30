@@ -10,11 +10,11 @@ import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type H
 import { rostrumSpot, type HallKind } from "@/lib/hallKind";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
 import { arcPoints, cleanBend } from "@/lib/arcPiece";
-import { flexPath, isFlexType } from "@/lib/flexPiece";
+import { flexPath, isFlexType, isTape } from "@/lib/flexPiece";
 import { boardFeet, cornerBounds, cornerSpot, type HallBoards } from "@/lib/hallBoards";
 import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
 
-export type DrivePieceType = "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
+export type DrivePieceType = "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
 
 export type DrivePiece = {
   type: DrivePieceType;
@@ -133,11 +133,14 @@ const FRONT_ROW_BACK = 0.1 + 0.41 / 2;
 export type BuiltTrack = {
   segments: SegmentCollider[];
   circles: CircleCollider[];
+  /** The flexible barriers, which cars ride over: x1, y1, x2, y2 for each short piece of them (stepCar's strips). */
+  strips: number[];
   /** Pieces in metres, for rendering. */
   /** A curve is several, one after another, with the same `curve` number, and a flexible barrier the same with a `flex` one. */
   pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number; curve?: number; flex?: number }>;
-  /** Masking tape on the floor (rendering only): the points of each strip. */
+  /** Tape on the floor (rendering only), masking and orange: the points of each strip. */
   tapes: Vec2[][];
+  orangeTapes: Vec2[][];
   /** Corner markers (rendering, and bumps for the physics). */
   markers: Array<{ c: Vec2; colour: "yellow" | "red" }>;
   /** The markers' centres as x, y pairs (stepCar's markerBumps). */
@@ -239,6 +242,8 @@ export function buildTrack(
   const pipes: BuiltTrack["pipes"] = [];
   const markers: BuiltTrack["markers"] = [];
   const tapes: BuiltTrack["tapes"] = [];
+  const orangeTapes: BuiltTrack["orangeTapes"] = [];
+  const strips: number[] = [];
   let curves = 0;
 
   for (const piece of pieces) {
@@ -252,16 +257,16 @@ export function buildTrack(
     }
 
     if (isFlexType(piece.type)) {
-      // (tape's only stuck to the floor: nothing to hit)
+      // (both lie on the floor: nothing to hit, though cars feel the barrier)
       const line = flexPath(piece, trackLength, trackWidth);
       curves += 1;
-      if (piece.type === "tape") {
-        if (line.length > 1) tapes.push(line);
+      if (isTape(piece.type)) {
+        if (line.length > 1) (piece.type === "tape" ? tapes : orangeTapes).push(line);
         continue;
       }
       for (let i = 1; i < line.length; i += 1) {
         const [from, to] = [line[i - 1], line[i]];
-        segments.push({ a: from, b: to, r: PIPE_RADIUS });
+        strips.push(from.x, from.y, to.x, to.y);
         pipes.push({ a: from, b: to, oval: false, length: Math.hypot(to.x - from.x, to.y - from.y), flex: curves });
       }
       continue;
@@ -393,7 +398,7 @@ export function buildTrack(
   if (mats) for (const wall of matsOutline(mats, margins, rostrum, trackLength, trackWidth, WALL_RADIUS)) segments.push({ ...wall, r: WALL_RADIUS });
 
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
-  return { segments, circles, pipes, tapes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
+  return { segments, circles, strips, pipes, tapes, orangeTapes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
 }
 
 /**

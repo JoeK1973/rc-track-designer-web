@@ -59,7 +59,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
-import { tapeForRoom } from "@/lib/flexPiece";
+import { isTape, laidForRoom } from "@/lib/flexPiece";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
 import { normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
@@ -552,7 +552,7 @@ export default function TrackDriveSim(props: TrackDriveSimProps) {
   return (
     <SimOnTrack
       key={moved.key}
-      pieces={piecesFromRoom(track.pieces, track.tape) as DrivePiece[]}
+      pieces={piecesFromRoom(track.pieces, track.laid) as DrivePiece[]}
       trackLength={track.trackLength}
       trackWidth={track.trackWidth}
       rostrum={track.rostrum as RostrumSide}
@@ -866,7 +866,7 @@ function SimOnTrack({
     startLine: cleanStartLine(startLine),
     gridPositions: cleanGrid(gridPositions),
     pieces: piecesForRoom(pieces, trackLength, trackWidth),
-    ...(tapeForRoom(pieces).length > 0 ? { tape: tapeForRoom(pieces) } : {}),
+    ...(laidForRoom(pieces).length > 0 ? { laid: laidForRoom(pieces) } : {}),
   });
 
   const startOnline = (race: OnlineRace) => {
@@ -1294,8 +1294,8 @@ function SimOnTrack({
     // The ghost: your best lap on this layout in this car class, in practice.
     const ghost = new Ghost();
     const ghostLayout = layoutKey([
-      // (masking tape doesn't change a lap)
-      pieces.filter((p) => p.type !== "tape").map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : []), ...(p.type === "flex" ? (p.pts ?? []) : [])]),
+      // (tape doesn't change a lap)
+      pieces.filter((p) => !isTape(p.type)).map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : []), ...(p.type === "flex" ? (p.pts ?? []) : [])]),
       trackLength,
       trackWidth,
       track.startLine && [track.startLine.a, track.startLine.b, track.startLine.dir],
@@ -3366,7 +3366,7 @@ function SimOnTrack({
         previous.y = car.y;
         previous.heading = car.heading;
         previousView = viewPose(car);
-        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current, track.bumps);
+        stepCar(car, input, speedClassNow, PHYSICS_DT, track.segments, colliders, derivedRef.current, track.bumps, track.strips);
         if (updateTipped(car, PHYSICS_DT)) marshal();
         for (const other of remoteStates) collideCars(car, other, false);
         if (versus.active && versus.go) {

@@ -24,7 +24,7 @@ for (const { class: cls, what, ahead, out } of given.cases) {
   let where = "ahead";
   for (let i = 0; i < out.length * 500; i += 1) {
     const t = i / 500;
-    P.stepCar(c, { throttle: t % 1.4 < 0.9 ? 1 : 0, brake: t % 2.8 > 2.5 ? 0.7 : 0, steer: t > 0.4 ? Math.sin(t * 2.3) * 0.7 : 0 }, cls, 0.002, segments, circles, s, bumps);
+    P.stepCar(c, { throttle: t % 1.4 < 0.9 ? 1 : 0, brake: t % 2.8 > 2.5 ? 0.7 : 0, steer: t > 0.4 ? Math.sin(t * 2.3) * 0.7 : 0 }, cls, 0.002, segments, circles, s, bumps, what === "strips" ? given.strips : []);
     if (i % 500 !== 499) continue;
     const now = [c.x, c.y, c.z, c.heading, c.forwardSpeed, c.roll, c.pitch, c.wheelSpin];
     now.forEach((v, k) => {

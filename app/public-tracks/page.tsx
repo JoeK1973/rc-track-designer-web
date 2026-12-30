@@ -1,5 +1,6 @@
 "use client";
 
+import { isFlexType } from "@/lib/flexPiece";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, type User } from "firebase/auth";
@@ -22,7 +23,7 @@ import { ensureUserProfile } from "@/lib/userProfile";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
   length: number;
   bend?: number;
   pts?: number[];
@@ -100,14 +101,14 @@ function TrackPreview({ track }: { track: TrackDesign }) {
             pointerEvents="none"
           />
           {pieces.map((piece) => {
-            if (piece.type === "arc" || piece.type === "flex" || piece.type === "tape") {
+            if (piece.type === "arc" || isFlexType(piece.type)) {
               return (
                 <polyline
                   key={piece.instanceId}
                   points={piecePath(piece, trackLength, trackWidth).map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
                   className="track-preview-svg-piece"
-                  style={piece.type === "flex" ? { stroke: "#dc2626" } : piece.type === "tape" ? { stroke: "#d8a900" } : undefined}
+                  style={piece.type === "flex" ? { stroke: "#dc2626" } : piece.type === "tape" ? { stroke: "#d8a900" } : piece.type === "orange-tape" ? { stroke: "#ea580c" } : undefined}
                 />
               );
             }

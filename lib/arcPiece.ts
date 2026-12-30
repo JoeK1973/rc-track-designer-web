@@ -7,7 +7,7 @@
 // is to the right of the way from its start to its end (on the plan, y down).
 // The most it can bend is a half circle.
 
-import { flexForRoom, flexPath, flexPoints, isFlexType } from "@/lib/flexPiece";
+import { flexPath, flexPoints, isFlexType } from "@/lib/flexPiece";
 
 export const ARC_MIN_LENGTH = 0.3;
 /** A bend smaller than this is a straight line. */
@@ -143,19 +143,18 @@ export function arcApex(p: Omit<Piece, "type">, trackLength: number, trackWidth:
   };
 }
 
-type RoomPiece = Piece & { arc?: Piece | true; flex?: Piece | true };
+type RoomPiece = Piece & { arc?: Piece | true };
 
 /**
  * A track's pieces as an online room carries them. A curve goes as the short
  * straights it's made of, so versions from before curves have the same
  * barriers; the first of them also carries the curve itself. Flexible barriers
- * go the same way, and masking tape by itself (tapeForRoom).
+ * and masking tape go by themselves (laidForRoom).
  */
 export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number, trackWidth: number): T[] {
   return pieces.flatMap((p): RoomPiece[] => {
     const plain: Piece = { type: p.type, length: p.length, x: p.x, y: p.y, rotation: p.rotation };
-    if (p.type === "tape") return [];
-    if (p.type === "flex") return flexForRoom(p, trackLength, trackWidth);
+    if (isFlexType(p.type)) return [];
     if (p.type !== "arc") return [plain];
     plain.bend = cleanBend(p.bend, p.length);
     const points = piecePath(plain, trackLength, trackWidth);
@@ -173,14 +172,13 @@ export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number,
   }) as unknown as T[];
 }
 
-/** Undoes piecesForRoom. tape: the room's own list of it, if it has one. */
-export function piecesFromRoom<T>(pieces: T[], tape?: unknown): T[] {
-  const isTape = (p: unknown) => (p as { type?: unknown } | null)?.type === "tape";
+/** Undoes piecesForRoom. laid: the room's own list of what's laid on the floor, if it has one. */
+export function piecesFromRoom<T>(pieces: T[], laid?: unknown): T[] {
+  const onFloor = (p: unknown) => isFlexType((p as { type?: string } | null)?.type ?? "");
   const out = pieces.flatMap((p) => {
-    const sent = p as { arc?: unknown; flex?: unknown } | null;
-    const whole = sent?.arc ?? sent?.flex;
+    const whole = (p as { arc?: unknown } | null)?.arc;
     if (whole === true) return [];
     return [whole && typeof whole === "object" ? (whole as T) : p];
   });
-  return Array.isArray(tape) && !out.some(isTape) ? [...out, ...(tape.filter(isTape) as T[])] : out;
+  return Array.isArray(laid) && !out.some(onFloor) ? [...out, ...(laid.filter(onFloor) as T[])] : out;
 }

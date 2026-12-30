@@ -127,7 +127,7 @@ export class RoomDrivers {
       let putBack = false;
       if (r.go) putBack = d.step(DT, cls, track, derived);
       else {
-        stepCar(d.car, { throttle: 0, brake: 1, steer: 0 }, cls, DT, track.segments, track.circles, derived, track.bumps);
+        stepCar(d.car, { throttle: 0, brake: 1, steer: 0 }, cls, DT, track.segments, track.circles, derived, track.bumps, track.strips);
         updateTipped(d.car, DT);
       }
       const side = this.sense.side(d.car.x, d.car.y);

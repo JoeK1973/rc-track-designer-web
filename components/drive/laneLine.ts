@@ -7,6 +7,7 @@
 // them, and line it up with the lane (at right angles to the line joining the
 // two barriers), pointing in the direction the car had been travelling.
 
+import { FLEX_WIDE } from "@/lib/flexPiece";
 import { closestPointOnSegment, type BuiltTrack, type Vec2 } from "./trackGeometry";
 
 const CELL = 0.05;
@@ -33,6 +34,12 @@ export function buildDistanceField(track: BuiltTrack, trackLength: number, track
       for (const s of track.segments) {
         const q = closestPointOnSegment(p, s.a, s.b);
         const d = Math.hypot(p.x - q.x, p.y - q.y) - s.r;
+        if (d < best) best = d;
+      }
+      // (a careful driver keeps off the flexible barriers too, though a car can ride over them)
+      for (let k = 0; k < track.strips.length; k += 4) {
+        const q = closestPointOnSegment(p, { x: track.strips[k], y: track.strips[k + 1] }, { x: track.strips[k + 2], y: track.strips[k + 3] });
+        const d = Math.hypot(p.x - q.x, p.y - q.y) - FLEX_WIDE / 2;
         if (d < best) best = d;
       }
       for (const c of track.circles) {

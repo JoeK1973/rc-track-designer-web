@@ -14,7 +14,7 @@ import {
   type BuiltTrack,
   type RostrumSide,
 } from "./trackGeometry";
-import { BUMP_HEIGHT, BUMP_RADIUS } from "./carPhysics";
+import { BUMP_HEIGHT, BUMP_RADIUS, STRIP_HEIGHT } from "./carPhysics";
 import { barnFloor, FOD_ROLLS, tapedCarpet } from "./fodHall";
 import { HOLBEACH_ROLLS } from "./holbeachHall";
 import { buildRugSide, RUG_ROLLS } from "./rugHall";
@@ -33,7 +33,7 @@ import {
   type HallSide,
 } from "@/lib/hallMargins";
 import type { HallKind } from "@/lib/hallKind";
-import { FLEX_WIDE, TAPE_WIDE } from "@/lib/flexPiece";
+import { FLEX_WIDE, ORANGE_WIDE, TAPE_WIDE } from "@/lib/flexPiece";
 import { linesOnFloor, type FloorLine } from "./floorLines";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -241,7 +241,7 @@ const PIPE_WOOD = 0.092;
 /** The tape texture covers once round the beam and 0.3 m along it. */
 const TAPE_TILE = 0.3;
 /** How high a flexible barrier's strip stands. */
-const HOSE_H = 0.018;
+const HOSE_H = STRIP_HEIGHT;
 /**
  * A curve: two flat strips of flexible PVC on edge, one each side of a wooden
  * dowel at each end, which slides into the next piece and is taped there.
@@ -1103,8 +1103,11 @@ export function buildEnvironment(
   const curves = curvesOf(allPipes);
   addHoses(keep, hall, curvesOf(allPipes, "flex"));
   // Masking tape stuck to the floor.
-  const strips = track.tapes.flatMap((t) => t.slice(1).map((p, i): FloorLine => [[t[i].x, t[i].y], [p.x, p.y], TAPE_WIDE, 0xe6c86a]));
-  if (strips.length > 0) linesOnFloor(keep, hall, strips, 0.0017, 0.85);
+  const taped = (tapes: Spot[][], wide: number, colour: number) => tapes.flatMap((t) => t.slice(1).map((p, i): FloorLine => [[t[i].x, t[i].y], [p.x, p.y], wide, colour]));
+  const orange = taped(track.orangeTapes, ORANGE_WIDE, 0xdc3810);
+  if (orange.length > 0) linesOnFloor(keep, hall, orange, 0.0016, 0.85);
+  const strips = taped(track.tapes, TAPE_WIDE, 0xe6c86a);
+  if (strips.length > 0) linesOnFloor(keep, hall, strips, 0.0019, 0.85);
 
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end

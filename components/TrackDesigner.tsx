@@ -53,7 +53,7 @@ import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gri
 import { copiedSet, copyOf, isShared, offeredSets, setLabel } from "@/lib/trackSets";
 import jsPDF from "jspdf";
 import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceEnds, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
-import { flexPoints, isFlexType, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
+import { flexPoints, isFlexType, isTape, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
 import dynamic from "next/dynamic";
 
 // The 3D driving simulator (three.js + WebXR) is only loaded when opened.
@@ -63,7 +63,7 @@ const TrackDriveSim = dynamic(() => import("@/components/drive/TrackDriveSim"), 
 
 type Piece = {
   id: string;
-  type: "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
   length: number;
   quantity?: number;
 };
@@ -221,6 +221,7 @@ function sortAvailablePieces(a: Piece, b: Piece) {
     arc: 1.5,
     flex: 1.6,
     tape: 1.7,
+    "orange-tape": 1.8,
     "yellow-marker": 2,
     "red-marker": 3,
   };
@@ -263,6 +264,7 @@ function getPrintPieceColour(
   if (piece.type === "arc") return "#646464";
   if (piece.type === "flex") return "#dc2626";
   if (piece.type === "tape") return "#d8a900";
+  if (piece.type === "orange-tape") return "#ea580c";
 
   return getTrackPrintColour(piece.length);
 }
@@ -560,7 +562,7 @@ function exportTrackLayoutPdf(
     }
     if (isFlexType(piece.type)) {
       const path = piecePath(piece, trackLength, trackWidth);
-      if (piece.type === "tape") pdf.setLineWidth(Math.max(0.6, 0.05 * scale));
+      if (isTape(piece.type)) pdf.setLineWidth(Math.max(0.6, 0.05 * scale));
       pdf.setLineCap("round");
       for (let i = 1; i < path.length; i += 1) {
         pdf.line(toPdfX(path[i - 1].x), toPdfY(path[i - 1].y), toPdfX(path[i].x), toPdfY(path[i].y));
@@ -1838,6 +1840,7 @@ function calculatePickingList(
   const curveLengths = new Map<number, number>();
   const flexLengths = new Map<number, number>();
   let tape = 0;
+  let orangeTape = 0;
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -1877,6 +1880,11 @@ function calculatePickingList(
 
     if (piece.type === "tape") {
       tape += piece.length;
+      continue;
+    }
+
+    if (piece.type === "orange-tape") {
+      orangeTape += piece.length;
       continue;
     }
 
@@ -1934,6 +1942,10 @@ function calculatePickingList(
 
   if (tape > 0) {
     rows.push({ key: "tape", label: `${formatLength(Math.round(tape * 10) / 10)} Masking tape`, quantity: 1, section: "Track Pieces" });
+  }
+
+  if (orangeTape > 0) {
+    rows.push({ key: "orange-tape", label: `${formatLength(Math.round(orangeTape * 10) / 10)} Orange tape`, quantity: 1, section: "Track Pieces" });
   }
 
   if (yellowMarker > 0) {
@@ -2902,7 +2914,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
-    if (otherPiece.type === "tape") continue;
+    if (isTape(otherPiece.type)) continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const endpointPairs = [
@@ -3014,7 +3026,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
-    if (otherPiece.type === "tape") continue;
+    if (isTape(otherPiece.type)) continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const targets = [otherStart, otherEnd];
@@ -3390,7 +3402,7 @@ function clearSelection() {
         .filter((p) => distanceBetween(at, p) <= 0.35)
         .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
     return (
-      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p) && p.type !== "tape").flatMap(getPieceEndpoints)) ??
+      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p) && !isTape(p.type)).flatMap(getPieceEndpoints)) ??
       nearest([{ x: at.x, y: 0 }, { x: at.x, y: safeWidth }, { x: 0, y: at.y }, { x: safeLength, y: at.y }])
     );
   }
@@ -3404,7 +3416,7 @@ function clearSelection() {
     let best = { bend, smooth: false };
     let gap = SMOOTH_SNAP;
     for (const piece of placedPieces) {
-      if (piece.instanceId === but || isMarker(piece) || piece.type === "tape") continue;
+      if (piece.instanceId === but || isMarker(piece) || isTape(piece.type)) continue;
       for (const end of getPieceEndpoints(piece)) {
         for (const atEnd of [false, true]) {
           if (distanceBetween(end, atEnd ? b : a) > 0.02) continue;
@@ -3571,7 +3583,7 @@ function clearSelection() {
 
   /**
    * Where a point of a flexible barrier or tape snaps to, or null: the end of a
-   * barrier close by. Tape lies level, upright or at 45 degrees when it's nearly so.
+   * barrier close by. Masking tape lies level, upright or at 45 degrees when it's nearly so.
    */
   function snapFlex(type: FlexType, at: CanvasPoint, from?: CanvasPoint, but = ""): CanvasPoint | null {
     if (type === "tape") {
@@ -3583,7 +3595,7 @@ function clearSelection() {
       return { x: from.x + Math.cos(straight) * far, y: from.y + Math.sin(straight) * far };
     }
     return placedPieces
-      .filter((p) => p.instanceId !== but && !isMarker(p) && p.type !== "tape")
+      .filter((p) => p.instanceId !== but && !isMarker(p) && !isTape(p.type))
       .flatMap(getPieceEndpoints)
       .filter((p) => distanceBetween(at, p) <= FLEX_SNAP)
       .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
@@ -3774,7 +3786,7 @@ function clearSelection() {
     const last = points[points.length - 1];
     const ahead = last && at && distanceBetween(last, at) >= 0.03 ? [...points, at] : points;
     const saved = flexFrom(type, ahead);
-    const what = type === "tape" ? "tape" : "barrier";
+    const what = isTape(type) ? "tape" : "barrier";
     return (
       <>
         <div className="arc-hint">
@@ -5246,7 +5258,7 @@ setSnapIndicator(null);
               onTablesChange={setPitTables}
               points={viewPoints}
               onPointsChange={setViewPoints}
-              pipes={placedPieces.filter((p) => p.type !== "tape").flatMap((p) => {
+              pipes={placedPieces.filter((p) => !isTape(p.type)).flatMap((p) => {
                 const path = piecePath(p, safeLength, safeWidth);
                 return path.slice(1).map((b, i): [number, number, number, number] => [path[i].x, path[i].y, b.x, b.y]);
               })}
@@ -5634,7 +5646,7 @@ inventoryIssues.length === 0 ? (
       </div>
     </div>
 
-    <div className="cad-tool-group cad-tool-group-curve">
+    <div className="cad-tool-group cad-tool-group-flex">
       <span className="cad-tool-group-label">Flexible barrier &amp; tape</span>
       <div className="cad-tool-group-buttons">
         <button
@@ -5648,12 +5660,21 @@ inventoryIssues.length === 0 ? (
         </button>
         <button
           type="button"
+          className={`measure-button ${flexMode === "orange-tape" ? "active" : ""}`}
+          onClick={() => toggleFlexMode("orange-tape")}
+          disabled={readOnly}
+          title="Orange tape on the floor, to help drivers see the inside and outside edges of the track. It's only a guide: cars drive over it. Click each point it curves through, then the last one again to finish."
+        >
+          {flexMode === "orange-tape" ? "Cancel" : "Lay orange tape"}
+        </button>
+        <button
+          type="button"
           className={`measure-button ${flexMode === "tape" ? "active" : ""}`}
           onClick={() => toggleFlexMode("tape")}
           disabled={readOnly}
           title="Masking tape stuck to the floor, to show where cars are put down or pulled off. Cars drive over it. Click each point, then the last one again to finish."
         >
-          {flexMode === "tape" ? "Cancel" : "Lay tape"}
+          {flexMode === "tape" ? "Cancel" : "Lay masking tape"}
         </button>
       </div>
     </div>

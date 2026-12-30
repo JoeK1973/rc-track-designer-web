@@ -53,8 +53,8 @@ export type RoomTrack = {
   /** The designer's finals grid, pole first (older rooms: absent). */
   gridPositions?: Array<{ x: number; y: number; rotation: number }>;
   pieces: Array<{ type: string; length: number; x: number; y: number; rotation: number }>;
-  /** Masking tape on the floor (lib/flexPiece), by itself so that older versions leave it out. Absent: none. */
-  tape?: Array<{ type: string; length: number; x: number; y: number; rotation: number; pts?: number[] }>;
+  /** Flexible barriers and masking tape (lib/flexPiece), by themselves so that older versions leave them out. Absent: none. */
+  laid?: Array<{ type: string; length: number; x: number; y: number; rotation: number; pts?: number[] }>;
   /** Only in rooms on the game's outdoor tracks, which we can't join (outdoorRoom.ts). */
   outdoor?: unknown;
 };
@@ -113,7 +113,7 @@ export async function loadRoom(code: string): Promise<RoomInfo | null> {
   const data = snapshot.data();
   const expires = (data.expiresAt as Timestamp | undefined)?.toMillis() ?? 0;
   if (expires < Date.now()) return null;
-  return { code, hostUid: data.hostUid, hostName: data.hostName ?? "Host", track: { ...(data.track as RoomTrack), pieces: piecesFromRoom((data.track as RoomTrack).pieces ?? [], (data.track as RoomTrack).tape) } };
+  return { code, hostUid: data.hostUid, hostName: data.hostName ?? "Host", track: { ...(data.track as RoomTrack), pieces: piecesFromRoom((data.track as RoomTrack).pieces ?? [], (data.track as RoomTrack).laid) } };
 }
 
 /** Waits until the connection has gathered its ICE candidates (or a short timeout). */

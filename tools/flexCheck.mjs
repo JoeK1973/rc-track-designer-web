@@ -40,17 +40,19 @@ for (const c of cases.saved) check(`${c.type} ${c.pts} saved`, FP.savedFlex(c.ty
 for (const c of cases.rooms) {
   const sent = AP.piecesForRoom(c.pieces, c.length, c.width);
   check("sent to a room", sent, c.sent);
-  check("its tape", FP.tapeForRoom(c.pieces), c.tape);
-  const [flex, tape, straight] = c.pieces;
-  const got = AP.piecesFromRoom(c.sent, c.tape);
-  check("read from it", got, [flex, straight, tape]);
-  check("read twice", AP.piecesFromRoom(got, c.tape), got);
-  check("without the tape", AP.piecesFromRoom(c.sent), [flex, straight]);
+  check("what's laid on its floor", FP.laidForRoom(c.pieces), c.laid);
+  const [flex, tape, orange, straight] = c.pieces;
+  const got = AP.piecesFromRoom(c.sent, c.laid);
+  check("read from it", got, [straight, flex, tape, orange]);
+  check("read twice", AP.piecesFromRoom(got, c.laid), got);
+  check("an older version leaves those out", AP.piecesFromRoom(c.sent), [straight]);
   // The physics: what an older version makes of what's sent, what this one does, and the game.
   const now = TG.buildTrack(got, c.length, c.width, null);
   const old = TG.buildTrack(c.sent, c.length, c.width, null);
-  check("the same barriers for older versions", now.segments, old.segments);
-  check("the tape isn't one", now.segments, TG.buildTrack([flex, straight], c.length, c.width, null).segments);
+  check("the same things to hit for older versions", now.segments, old.segments);
+  check("cars ride over the barrier", now.strips, c.strips);
+  check("the tape isn't a bump", now.strips, TG.buildTrack([flex, straight], c.length, c.width, null).strips);
+  check("the orange kind too", now.orangeTapes.map(flat), [FP.flexPath(orange, c.length, c.width)].map(flat));
   check("but it's on the floor", now.tapes.map(flat), [FP.flexPath(tape, c.length, c.width)].map(flat));
 }
 for (const c of cases.boards) {

@@ -138,6 +138,12 @@ const WALL_FRICTION = 0.25;
  */
 export const BUMP_RADIUS = 0.15;
 export const BUMP_HEIGHT = 0.01;
+/**
+ * The flexible red and white strips: a low hump all along them. It's wider than
+ * the strip, as a wheel starts to climb before its middle is over the edge.
+ */
+const STRIP_RADIUS = 0.06;
+export const STRIP_HEIGHT = 0.012;
 /** How far any collision sphere reaches from the car's centre (plus margin). */
 const CAR_REACH = 0.3;
 /** Seconds a car can lie on its side or roof before a marshal rights it. */
@@ -487,30 +493,53 @@ function push(acc: Acc, ax: number, ay: number, az: number, fx: number, fy: numb
 }
 
 /**
- * Height of the carpet surface (m, up) at x, y with the corner markers
- * (x, y pairs), and how fast it rises under something moving at vx, vy:
- * [h, dh/dt].
+ * Height of the carpet surface (m, up) at x, y with the corner markers and
+ * flexible strips (from nearBumps), and how fast it rises under something moving
+ * at vx, vy: [h, dh/dt]. Where two overlap, the higher one counts.
  */
 export function groundAt(bumps: number[], x: number, y: number, vx: number, vy: number): [number, number] {
-  const r2 = BUMP_RADIUS * BUMP_RADIUS;
-  for (let k = 0; k < bumps.length; k += 2) {
-    const dx = x - bumps[k];
-    const dy = y - bumps[k + 1];
+  let top = 0;
+  let rise = 0;
+  for (let k = 0; k < bumps.length; k += 6) {
+    let dx = x - bumps[k];
+    let dy = y - bumps[k + 1];
+    const ex = bumps[k + 2];
+    const ey = bumps[k + 3];
+    if (ex !== 0 || ey !== 0) {
+      // A strip: from the nearest place along it.
+      const t = clamp((dx * ex + dy * ey) / (ex * ex + ey * ey), 0, 1);
+      dx -= ex * t;
+      dy -= ey * t;
+    }
+    const r2 = bumps[k + 4];
     const d2 = dx * dx + dy * dy;
     if (d2 < r2) {
-      const g = (-2 * BUMP_HEIGHT) / r2; // dh/dr / r
-      return [BUMP_HEIGHT * (1 - d2 / r2), g * (dx * vx + dy * vy)];
+      const high = bumps[k + 5];
+      const h = high * (1 - d2 / r2);
+      if (h > top) {
+        top = h;
+        rise = ((-2 * high) / r2) * (dx * vx + dy * vy); // dh/dr / r
+      }
     }
   }
-  return [0, 0];
+  return [top, rise];
 }
 
-/** The corner markers near the car this step (empty when none are close). */
-function nearBumps(car: CarState, bumps: number[]): number[] {
+/**
+ * The corner markers and flexible strips near the car this step (empty when none
+ * are close): six numbers each, x, y, how far it runs from there (x, y), its half
+ * width squared and its height.
+ */
+function nearBumps(car: CarState, bumps: number[], strips: number[]): number[] {
   const out: number[] = [];
   const reach = BUMP_RADIUS + CAR_REACH + 0.05;
   for (let k = 0; k < bumps.length; k += 2) {
-    if (Math.abs(bumps[k] - car.x) < reach && Math.abs(bumps[k + 1] - car.y) < reach) out.push(bumps[k], bumps[k + 1]);
+    if (Math.abs(bumps[k] - car.x) < reach && Math.abs(bumps[k + 1] - car.y) < reach) out.push(bumps[k], bumps[k + 1], 0, 0, BUMP_RADIUS * BUMP_RADIUS, BUMP_HEIGHT);
+  }
+  for (let k = 0; k < strips.length; k += 4) {
+    const [ax, ay, bx, by] = [strips[k], strips[k + 1], strips[k + 2], strips[k + 3]];
+    if (Math.min(ax, bx) - reach > car.x || Math.max(ax, bx) + reach < car.x || Math.min(ay, by) - reach > car.y || Math.max(ay, by) + reach < car.y) continue;
+    out.push(ax, ay, bx - ax, by - ay, STRIP_RADIUS * STRIP_RADIUS, STRIP_HEIGHT);
   }
   return out;
 }
@@ -550,7 +579,8 @@ export function stepCar(
   segments: SegmentCollider[],
   circles: CircleCollider[],
   setup: DerivedSetup = DEFAULT_DERIVED,
-  markerBumps: number[] = []
+  markerBumps: number[] = [],
+  strips: number[] = []
 ) {
   const cls = SPEED_CLASSES[speedClass];
   const fwd = cls.fwd === true;
@@ -588,7 +618,7 @@ export function stepCar(
   const comp = [0, 0, 0, 0];
   const rate = [0, 0, 0, 0];
   const arm: number[] = []; // each hub's arm from the centre of mass, world frame
-  const bumps = nearBumps(car, markerBumps);
+  const bumps = nearBumps(car, markerBumps, strips);
   for (let i = 0; i < 4; i += 1) {
     const isFront = i < 2;
     const bx = isFront ? s.a : -s.b;

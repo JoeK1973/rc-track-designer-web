@@ -1,13 +1,14 @@
 // Pieces drawn through as many points as wanted: the flexible red and white
-// barrier ("flex"), a smooth curve through its points, and masking tape stuck to
-// the floor ("tape"), straight between them, which cars drive over. The game's
+// strip ("flex"), a smooth curve through its points and a low bump to cars, and
+// tape stuck to the floor: masking tape ("tape"), straight between them, and
+// orange tape ("orange-tape"), which curves like the barrier. The game's
 // scripts/flex_piece.gd is a port: keep the two the same.
 //
 // Saved like any piece (x, y: % of the track; rotation: degrees) plus `pts`: its
 // points as x1, y1, x2, y2, ... in metres from (x, y), before it's turned.
 // `length` is how long it is, along the curve.
 
-export type FlexType = "flex" | "tape";
+export type FlexType = "flex" | "tape" | "orange-tape";
 type Point = { x: number; y: number };
 type Piece = { type: string; length: number; x: number; y: number; rotation: number; pts?: number[] };
 
@@ -18,11 +19,14 @@ const NEAREST = 0.02;
 const FURTHEST = 60;
 export const FLEX_WIDE = 0.085;
 export const TAPE_WIDE = 0.05;
+export const ORANGE_WIDE = 0.045; // (as the Rug Racers' round the edge)
 /** The curve is made of short straight barriers: each turns about this much at most (degrees), and is this long at most (m). */
 const STEP_ANGLE = 8;
 const STEP_LENGTH = 0.5;
 
-export const isFlexType = (type: unknown): type is FlexType => type === "flex" || type === "tape";
+export const isFlexType = (type: unknown): type is FlexType => type === "flex" || isTape(type);
+/** Tape, of either kind: only seen, never felt. */
+export const isTape = (type: unknown): type is "tape" | "orange-tape" => type === "tape" || type === "orange-tape";
 
 const long = (x: number, y: number) => Math.sqrt(x * x + y * y);
 const tidy = (v: number, by: number) => Math.floor(v * by + 0.5) / by;
@@ -43,13 +47,13 @@ export function cleanPoints(value: unknown): Point[] {
 }
 
 /**
- * The line through these points: the points themselves for tape, a smooth curve
- * for a barrier. At each point it runs the way from the point before to the one
+ * The line through these points: the points themselves for masking tape, a
+ * smooth curve for the others. At each point it runs the way from the point before to the one
  * after; evenly spaced points on a circle make that circle.
  */
 export function runThrough(type: string, pts: Point[]): Point[] {
   const n = pts.length;
-  if (type !== "flex" || n < 3) return pts;
+  if (type === "tape" || n < 3) return pts;
   // The way along at each point (the ends are worked out below).
   const ways = pts.map((p, i) => {
     if (i === 0 || i === n - 1) return { x: 0, y: 0 };
@@ -151,25 +155,9 @@ export function plainFlex(p: Piece): Piece {
 }
 
 /**
- * The short straights a barrier goes to an online room as; the first carries the
- * piece itself (see piecesForRoom).
+ * The flexible barriers and tape on a track, for a room's own `laid` list. Older
+ * versions ignore it: cars ride over both, so nothing they'd hit is missing.
  */
-export function flexForRoom(piece: Piece, trackLength: number, trackWidth: number) {
-  const line = flexPath(piece, trackLength, trackWidth);
-  return line.slice(1).map((b, i) => {
-    const a = line[i];
-    return {
-      type: "straight",
-      length: long(b.x - a.x, b.y - a.y),
-      x: ((a.x + b.x) / 2 / trackLength) * 100,
-      y: ((a.y + b.y) / 2 / trackWidth) * 100,
-      rotation: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
-      flex: i === 0 ? plainFlex(piece) : (true as const),
-    };
-  });
-}
-
-/** The tape on a track, for a room's own `tape` list: older versions ignore it. */
-export function tapeForRoom<T extends Piece>(pieces: T[]): T[] {
-  return pieces.filter((p) => p.type === "tape" && cleanPoints(p.pts).length > 0).map((p) => plainFlex(p) as T);
+export function laidForRoom<T extends Piece>(pieces: T[]): T[] {
+  return pieces.filter((p) => isFlexType(p.type) && cleanPoints(p.pts).length > 0).map((p) => plainFlex(p) as T);
 }

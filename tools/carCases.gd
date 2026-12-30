@@ -15,13 +15,16 @@ func _init() -> void:
 	var walls := [PackedFloat64Array(), PackedFloat64Array(), PackedFloat64Array()]
 	var box := [PackedFloat64Array([-6, -5, 6, -5, 0.03, 6, -5, 6, 5, 0.05, 6, 5, -6, 5, 0.04, -6, 5, -6, -5, 0.03]),
 		PackedFloat64Array([3, 1.2, 0.03]), PackedFloat64Array([1.5, 0.3])]
+	# And open floor with two flexible barriers to ride over, one with a bend in it.
+	var strips := PackedFloat64Array([1.2, -3, 1.2, 0.4, 1.2, 0.4, 2, 3, 4, -4, 5, 4])
 	var cases := []
 	for cls: String in CLASSES:
 		cases.append(run(cls, "open", CS.derive(CS.baseline(cls)), walls, 6))
 		cases.append(run(cls, "sheet", CS.derive(CS.for_class(changed(), cls)), walls, 6))
 		cases.append(run(cls, "box", CS.derive(CS.baseline(cls)), box, 3))
+		cases.append(run(cls, "strips", CS.derive(CS.baseline(cls)), walls + [strips], 3))
 	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
-	file.store_string(JSON.stringify({"setup": changed(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "cases": cases}, " ", false, true) + "\n")
+	file.store_string(JSON.stringify({"setup": changed(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "strips": Array(strips), "cases": cases}, " ", false, true) + "\n")
 	quit()
 
 
@@ -38,7 +41,7 @@ static func changed() -> Dictionary:
 
 func run(cls: String, what: String, s, walls: Array, seconds: int) -> Dictionary:
 	var c := P.create_state(0, 0, 0)
-	var g := TC.new(walls[0], walls[1], walls[2])
+	var g := TC.new(walls[0], walls[1], walls[2], walls[3] if walls.size() > 3 else PackedFloat64Array())
 	var out := []
 	for i in seconds * 500:
 		var t := i / 500.0
