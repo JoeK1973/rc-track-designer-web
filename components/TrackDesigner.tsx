@@ -433,7 +433,10 @@ function exportTrackLayoutPdf(
     for (const row of sectionRows) {
   
       pdf.setFontSize(9.5 * close);
+      // (a long name is written smaller, clear of its quantity)
+      pdf.setFontSize(9.5 * close * Math.min(1, (pickingWidth - 16) / Math.max(pdf.getTextWidth(row.label), 1)));
       pdf.text(row.label, margin + 4, rowY);
+      pdf.setFontSize(9.5 * close);
       pdf.setFont("helvetica", "bold");
       pdf.text(String(row.quantity), margin + pickingWidth - 4, rowY, {
         align: "right",
@@ -585,7 +588,7 @@ function exportTrackLayoutPdf(
       pdf.setDrawColor(40, 40, 40);
       pdf.setLineWidth(0.15);
       for (const dot of dots) pdf.circle(toPdfX(dot.x), toPdfY(dot.y), (CURVE_DOT / 2) * scale, "FD");
-      const at = flexLabelAt(piecePath(piece, trackLength, trackWidth), 0.6);
+      const at = flexLabelAt(piecePath(piece, trackLength, trackWidth), 0.25 + 7 / scale); // (clear of the dots)
       drawPdfLabel(dotsNote(dots.length), toPdfX(at.x), toPdfY(at.y));
       continue;
     }
@@ -3984,7 +3987,7 @@ function clearSelection() {
           </div>
         )}
         {!isTape(piece.type) && !selected && (
-          <span className="placed-length-canvas flex-length" style={onScreen(flexLabelAt(line, 22 / scale))}>{flexNote(piece.type, piece.length, line)}</span>
+          <span className="placed-length-canvas flex-length" style={onScreen(flexLabelAt(line, isDots(piece.type) ? 0.2 + 30 / scale : 22 / scale))}>{flexNote(piece.type, piece.length, line)}</span>
         )}
         {handles && flexSnap && <div className="snap-indicator" style={onScreen(flexSnap)}><span></span></div>}
       </Fragment>
