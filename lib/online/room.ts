@@ -59,7 +59,7 @@ export type RoomTrack = {
   /** The designer's finals grid, pole first (older rooms: absent). */
   gridPositions?: Array<{ x: number; y: number; rotation: number }>;
   pieces: Array<{ type: string; length: number; x: number; y: number; rotation: number }>;
-  /** Flexible barriers and masking tape (lib/flexPiece), by themselves so that older versions leave them out. Absent: none. */
+  /** Flexible barriers, tape, low straights and bot dots (laidForRoom in lib/flexPiece), by themselves so that older versions leave them out. Absent: none. */
   laid?: Array<{ type: string; length: number; x: number; y: number; rotation: number; pts?: number[] }>;
   /** Only in rooms on the game's outdoor tracks, which we can't join (outdoorRoom.ts). */
   outdoor?: unknown;

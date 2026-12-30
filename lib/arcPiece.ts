@@ -7,7 +7,7 @@
 // is to the right of the way from its start to its end (on the plan, y down).
 // The most it can bend is a half circle.
 
-import { flexPath, flexPoints, isFlexType } from "@/lib/flexPiece";
+import { flexPath, flexPoints, isFlexType, isLaid } from "@/lib/flexPiece";
 
 export const ARC_MIN_LENGTH = 0.3;
 /** A bend smaller than this is a straight line. */
@@ -154,7 +154,7 @@ type RoomPiece = Piece & { arc?: Piece | true };
 export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number, trackWidth: number): T[] {
   return pieces.flatMap((p): RoomPiece[] => {
     const plain: Piece = { type: p.type, length: p.length, x: p.x, y: p.y, rotation: p.rotation };
-    if (isFlexType(p.type)) return [];
+    if (isLaid(p.type)) return [];
     if (p.type !== "arc") return [plain];
     plain.bend = cleanBend(p.bend, p.length);
     const points = piecePath(plain, trackLength, trackWidth);
@@ -174,7 +174,7 @@ export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number,
 
 /** Undoes piecesForRoom. laid: the room's own list of what's laid on the floor, if it has one. */
 export function piecesFromRoom<T>(pieces: T[], laid?: unknown): T[] {
-  const onFloor = (p: unknown) => isFlexType((p as { type?: string } | null)?.type ?? "");
+  const onFloor = (p: unknown) => isLaid((p as { type?: string } | null)?.type);
   const out = pieces.flatMap((p) => {
     const whole = (p as { arc?: unknown } | null)?.arc;
     if (whole === true) return [];

@@ -26,3 +26,32 @@ export function linesOnFloor(keep: <T extends { dispose(): void }>(thing: T) => 
   mesh.receiveShadow = true;
   hall.add(mesh);
 }
+
+const DOT_COLOURS = { orange: 0xee5200, green: 0x00a836 };
+const AROUND = 40;
+
+/** Bot dots: thin discs flat on the floor, all of them one mesh. */
+export function dotsOnFloor(keep: <T extends { dispose(): void }>(thing: T) => T, hall: THREE.Object3D, dots: Array<{ c: { x: number; y: number }; r: number; colour: "orange" | "green" }>, height: number, roughness: number) {
+  const [positions, normals, colours, indices]: number[][] = [[], [], [], []];
+  const paint = new THREE.Color();
+  dots.forEach(({ c, r, colour }, i) => {
+    const first = i * (AROUND + 1);
+    paint.setHex(DOT_COLOURS[colour]);
+    for (let k = -1; k < AROUND; k += 1) {
+      const angle = (k / AROUND) * Math.PI * 2;
+      const out = k < 0 ? 0 : r;
+      positions.push(c.x + Math.cos(angle) * out, height, c.y + Math.sin(angle) * out);
+      normals.push(0, 1, 0);
+      colours.push(paint.r, paint.g, paint.b);
+      if (k >= 0) indices.push(first, first + 1 + ((k + 1) % AROUND), first + 1 + k);
+    }
+  });
+  const geometry = keep(new THREE.BufferGeometry());
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+  geometry.setIndex(indices);
+  const mesh = new THREE.Mesh(geometry, keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
+  mesh.receiveShadow = true;
+  hall.add(mesh);
+}

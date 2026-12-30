@@ -55,7 +55,10 @@ import { copiedSet, copyOf, isShared, offeredSets, setLabel } from "@/lib/trackS
 import jsPDF from "jspdf";
 import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceEnds, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
 import { zoomKey, zoomWheel } from "@/components/drive/viewZoom";
-import { flexPoints, isFlexType, isTape, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
+import { flexDots, flexPoints, isFlexType, isTape, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
+import { CURVE_DOT, DOT_GAP, dotColour, dotLabel, dotsAlong, dotSize, isDot, isDots, isFlat, isLow, LOW_WIDE, type FlatType } from "@/lib/floorPiece";
+import { dotPaint } from "@/lib/flatPaint";
+import BotDot from "@/components/BotDot";
 import dynamic from "next/dynamic";
 
 // The 3D driving simulator (three.js + WebXR) is only loaded when opened.
@@ -65,7 +68,7 @@ const TrackDriveSim = dynamic(() => import("@/components/drive/TrackDriveSim"), 
 
 type Piece = {
   id: string;
-  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | FlatType | "yellow-marker" | "red-marker";
   length: number;
   quantity?: number;
 };
@@ -219,6 +222,12 @@ function isHorizontal(rotation: number) {
 const MARKER_DIAMETER_METRES = 0.3;
 const MARKER_RADIUS_METRES = MARKER_DIAMETER_METRES / 2;
 
+/** The round ones: corner markers and single bot dots. */
+const isRound = (type: string) => type === "yellow-marker" || type === "red-marker" || isDot(type);
+const roundRadius = (piece: { type: string; length: number }) => (isDot(piece.type) ? dotSize(piece.length) / 2 : MARKER_RADIUS_METRES);
+/** Nothing's joined to the ends of these: tape and bot dots. */
+const hasNoEnds = (type: string) => isTape(type) || isDot(type) || isDots(type);
+
 function sortAvailablePieces(a: Piece, b: Piece) {
   const typeOrder: Record<Piece["type"], number> = {
     straight: 0,
@@ -227,6 +236,11 @@ function sortAvailablePieces(a: Piece, b: Piece) {
     flex: 1.6,
     tape: 1.7,
     "orange-tape": 1.8,
+    "orange-dots": 1.81,
+    "green-dots": 1.82,
+    "low-straight": 1.85,
+    "orange-dot": 1.9,
+    "green-dot": 1.95,
     "yellow-marker": 2,
     "red-marker": 3,
   };
@@ -270,6 +284,7 @@ function getPrintPieceColour(
   if (piece.type === "flex") return "#dc2626";
   if (piece.type === "tape") return "#d8a900";
   if (piece.type === "orange-tape") return "#ea580c";
+  if (isDot(piece.type) || isDots(piece.type)) return dotColour(piece.type) === "green" ? "#16a34a" : "#f4511e";
 
   return getTrackPrintColour(piece.length);
 }
@@ -292,6 +307,8 @@ function hexToRgb(hex: string): [number, number, number] {
     numberValue & 255,
   ];
 }
+
+const dotsNote = (count: number) => `${count} dot${count === 1 ? "" : "s"}`;
 
 /** Where a flexible barrier's or tape's length is written: beside its middle. */
 function flexLabelAt(line: CanvasPoint[], gap: number): CanvasPoint {
@@ -525,11 +542,8 @@ function exportTrackLayoutPdf(
     const centreX = (piece.x / 100) * trackLength;
     const centreY = (piece.y / 100) * trackWidth;
 
-    if (
-      piece.type === "yellow-marker" ||
-      piece.type === "red-marker"
-    ) {
-      const radius = MARKER_RADIUS_METRES * scale;
+    if (isRound(piece.type)) {
+      const radius = roundRadius(piece) * scale;
       const [red, green, blue] = hexToRgb(getPrintPieceColour(piece));
 
       pdf.setFillColor(red, green, blue);
@@ -565,6 +579,16 @@ function exportTrackLayoutPdf(
       drawPdfLabel(formatLength(pieceLength(piece)), toPdfX(at.x + out.x * 0.7), toPdfY(at.y + out.y * 0.7));
       continue;
     }
+    if (isDots(piece.type)) {
+      const dots = flexDots(piece, trackLength, trackWidth);
+      pdf.setFillColor(red, green, blue);
+      pdf.setDrawColor(40, 40, 40);
+      pdf.setLineWidth(0.15);
+      for (const dot of dots) pdf.circle(toPdfX(dot.x), toPdfY(dot.y), (CURVE_DOT / 2) * scale, "FD");
+      const at = flexLabelAt(piecePath(piece, trackLength, trackWidth), 0.6);
+      drawPdfLabel(dotsNote(dots.length), toPdfX(at.x), toPdfY(at.y));
+      continue;
+    }
     if (isFlexType(piece.type)) {
       const path = piecePath(piece, trackLength, trackWidth);
       if (isTape(piece.type)) pdf.setLineWidth(Math.max(0.6, 0.05 * scale));
@@ -580,12 +604,24 @@ function exportTrackLayoutPdf(
       }
       continue;
     }
-    pdf.line(
-      toPdfX(startX),
-      toPdfY(startY),
-      toPdfX(endX),
-      toPdfY(endY)
-    );
+    if (isLow(piece.type)) {
+      // (white, with a dark edge)
+      const wide = Math.max(1.4, LOW_WIDE * scale);
+      pdf.setDrawColor(40, 40, 40);
+      pdf.setLineWidth(wide);
+      pdf.line(toPdfX(startX), toPdfY(startY), toPdfX(endX), toPdfY(endY));
+      pdf.setDrawColor(255, 255, 255);
+      pdf.setLineWidth(wide - 0.6);
+      const [inX, inY] = [directionX * 0.3, directionY * 0.3];
+      pdf.line(toPdfX(startX) + inX, toPdfY(startY) + inY, toPdfX(endX) - inX, toPdfY(endY) - inY);
+    } else {
+      pdf.line(
+        toPdfX(startX),
+        toPdfY(startY),
+        toPdfX(endX),
+        toPdfY(endY)
+      );
+    }
 
     const midpointX = (startX + endX) / 2;
     const midpointY = (startY + endY) / 2;
@@ -1442,6 +1478,7 @@ const inventoryIssues = useMemo(() => {
       if (piece.type === "yellow-marker" || piece.type === "red-marker" || piece.type === "forty-five" || piece.type === "ninety-degree-join" || piece.type === "t-piece" || piece.type === "straight-join") {
         return piece.type;
       }
+      if (isDot(piece.type)) return `${piece.type}-${dotSize(piece.length)}`;
 
       return `${piece.type}-${Math.round(Number(piece.length) * 1000) / 1000}`;
     };
@@ -1463,6 +1500,12 @@ const inventoryIssues = useMemo(() => {
 
     const usedCounts = new Map<string, number>();
     for (const piece of placedPieces) {
+      if (isDots(piece.type)) {
+        // (a curve's dots are the set's own)
+        const key = keyForPiece({ type: `${dotColour(piece.type)}-dot`, length: CURVE_DOT });
+        usedCounts.set(key, (usedCounts.get(key) ?? 0) + flexDots(piece, safeLength, safeWidth).length);
+        continue;
+      }
       if (piece.type === "arc" || isFlexType(piece.type)) continue; // made to measure: not in track sets
       const key = keyForPiece(piece);
       usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1);
@@ -1474,7 +1517,7 @@ const inventoryIssues = useMemo(() => {
       const available = availableCounts.get(key) ?? 0;
       if (available >= used) continue;
 
-      const separator = key.indexOf("-");
+      const separator = key.endsWith("-marker") ? -1 : key.lastIndexOf("-");
       const type = separator === -1 ? key : key.slice(0, separator);
       const lengthValue = separator === -1 ? "0" : key.slice(separator + 1);
       const label =
@@ -1482,8 +1525,10 @@ const inventoryIssues = useMemo(() => {
           ? "Yellow Marker"
           : type === "red-marker"
             ? "Red Marker"
+            : isDot(type)
+            ? dotLabel(type, Number(lengthValue))
             : `${formatLength(Number(lengthValue))} ${
-                type === "straight" ? "Straight" : "Oval end"
+                type === "straight" ? "Straight" : isLow(type) ? "White straight (low)" : "Oval end"
               }`;
 
       issues.push(
@@ -1527,7 +1572,7 @@ const inventoryIssues = useMemo(() => {
     return [...new Set(
       selectedSet.pieces
         .filter((piece): piece is Piece =>
-          (piece.type === "straight" || piece.type === "oval" || piece.type === "yellow-marker" || piece.type === "red-marker") &&
+          (piece.type === "straight" || piece.type === "oval" || isLow(piece.type) || isRound(piece.type)) &&
           piece.type === selectedPiece.type
         )
         .map((piece) => Number(piece.length))
@@ -1647,13 +1692,10 @@ function getPieceEndpoints(
   const centreX = (piece.x / 100) * safeLength;
   const centreY = (piece.y / 100) * safeWidth;
 
-  // Markers are circular and do not have track endpoints.
+  // Markers and dots are circular and do not have track endpoints.
   // Return their centre twice so existing geometry functions
   // never treat them as a 30 cm straight track piece.
-  if (
-    piece.type === "yellow-marker" ||
-    piece.type === "red-marker"
-  ) {
+  if (isRound(piece.type)) {
     const centre = {
       x: centreX,
       y: centreY,
@@ -1695,12 +1737,8 @@ function getRequiredEndpoints(
   piece: PlacedPiece
 ): CanvasPoint[] {
   // Markers are deliberately not required track endpoints, and a flexible
-  // barrier or tape can lie anywhere.
-  if (
-    isFlexType(piece.type) ||
-    piece.type === "yellow-marker" ||
-    piece.type === "red-marker"
-  ) {
+  // barrier, tape or anything flat can lie anywhere.
+  if (isFlexType(piece.type) || isFlat(piece.type) || isRound(piece.type)) {
     return [];
   }
 
@@ -1941,10 +1979,29 @@ function calculatePickingList(
   const flexLengths = new Map<number, number>();
   let tape = 0;
   let orangeTape = 0;
+  const lowLengths = new Map<number, number>();
+  const botDots = new Map<string, number>();
+  const addDots = (label: string, count: number) => botDots.set(label, (botDots.get(label) ?? 0) + count);
   let yellowMarker = 0;
   let redMarker = 0;
 
   for (const piece of pieces) {
+    if (isLow(piece.type)) {
+      const length = Number(piece.length);
+      if (Number.isFinite(length) && length > 0) lowLengths.set(length, (lowLengths.get(length) ?? 0) + 1);
+      continue;
+    }
+
+    if (isDot(piece.type)) {
+      addDots(dotLabel(piece.type, piece.length), 1);
+      continue;
+    }
+
+    if (isDots(piece.type)) {
+      addDots(dotLabel(piece.type, CURVE_DOT), flexDots(piece, trackLengthMetres, trackWidthMetres).length);
+      continue;
+    }
+
     if (piece.type === "straight") {
       const length = Number(piece.length);
       if (Number.isFinite(length) && length > 0) {
@@ -2023,6 +2080,12 @@ function calculatePickingList(
       });
     });
 
+  Array.from(lowLengths.entries())
+    .sort(([first], [second]) => second - first)
+    .forEach(([length, quantity]) => {
+      rows.push({ key: `low-straight-${length}`, label: `${formatLength(length)} White straight (low)`, quantity, section: "Track Pieces" });
+    });
+
   Array.from(curveLengths.entries())
     .sort(([first], [second]) => second - first)
     .forEach(([length, quantity]) => {
@@ -2046,6 +2109,14 @@ function calculatePickingList(
 
   if (orangeTape > 0) {
     rows.push({ key: "orange-tape", label: `${formatLength(Math.round(orangeTape * 10) / 10)} Orange tape`, quantity: 1, section: "Track Pieces" });
+  }
+
+  for (const type of ["orange-dot", "green-dot"]) {
+    for (const size of [0.3, 0.25]) {
+      const label = dotLabel(type, size);
+      const quantity = botDots.get(label) ?? 0;
+      if (quantity > 0) rows.push({ key: `${type}-${size}`, label, quantity, section: "Markers" });
+    }
   }
 
   if (yellowMarker > 0) {
@@ -2306,15 +2377,8 @@ function piecesCollide(
   piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type" | "bend">,
   otherPiece: PlacedPiece
 ) {
-    // (a flexible barrier is often laid against another)
-    if (
-    isFlexType(piece.type) ||
-    isFlexType(otherPiece.type) ||
-    piece.type === "yellow-marker" ||
-    piece.type === "red-marker" ||
-    otherPiece.type === "yellow-marker" ||
-    otherPiece.type === "red-marker"
-  ) {
+    // (a flexible barrier is often laid against another, and what's flat goes under anything)
+    if ([piece.type, otherPiece.type].some((type) => isFlexType(type) || isFlat(type) || isRound(type))) {
     return false;
   }
   
@@ -2449,6 +2513,12 @@ function findDisconnectedEndpoints(
   }
 
   const flexible = pieces.filter((piece) => piece.type === "flex").map((piece) => piecePath(piece, safeLength, safeWidth));
+  // (the edge of the track carries on there without a barrier)
+  for (const piece of pieces) {
+    if (!isFlat(piece.type)) continue;
+    const line = piecePath(piece, safeLength, safeWidth);
+    flexible.push(isDot(piece.type) ? [getPieceEndpoints(piece)[0], getPieceEndpoints(piece)[0]] : line);
+  }
   const isBesideFlexible = (endpoint: CanvasPoint) =>
     flexible.some((line) => line.some((b, i) => i > 0 && pointToSegmentDistance(endpoint, line[i - 1], b) <= CONNECTION_TOLERANCE_METRES));
 
@@ -2499,22 +2569,20 @@ function findBoundaryViolations(
 
   for (const piece of pieces) {
     /*
-     * Markers are circular 30 cm pieces.
+     * Markers are circular 30 cm pieces, and bot dots 25 or 30 cm.
      *
      * Their complete circular footprint must remain inside the
      * track area. Touching the boundary is allowed.
      */
-    if (
-      piece.type === "yellow-marker" ||
-      piece.type === "red-marker"
-    ) {
+    if (isRound(piece.type)) {
+      const radius = roundRadius(piece);
       const centreX = (piece.x / 100) * safeLength;
       const centreY = (piece.y / 100) * safeWidth;
 
-      const minX = centreX - MARKER_RADIUS_METRES;
-      const maxX = centreX + MARKER_RADIUS_METRES;
-      const minY = centreY - MARKER_RADIUS_METRES;
-      const maxY = centreY + MARKER_RADIUS_METRES;
+      const minX = centreX - radius;
+      const maxX = centreX + radius;
+      const minY = centreY - radius;
+      const maxY = centreY + radius;
 
       const outsideLeft = Math.max(0, -minX);
       const outsideRight = Math.max(0, maxX - safeLength);
@@ -2567,9 +2635,10 @@ function findBoundaryViolations(
       continue;
     }
 
+    const halfWidth = isLow(piece.type) ? LOW_WIDE / 2 : TRACK_HALF_WIDTH_METRES;
     const perpendicular = {
-      x: (-dy / centrelineLength) * TRACK_HALF_WIDTH_METRES,
-      y: (dx / centrelineLength) * TRACK_HALF_WIDTH_METRES,
+      x: (-dy / centrelineLength) * halfWidth,
+      y: (dx / centrelineLength) * halfWidth,
     };
 
     const corners = [
@@ -2946,12 +3015,48 @@ function snapPieceToBoundary(
   };
 }
   
+/** A bot dot lies just off the end of a piece, or DOT_GAP from another dot. */
+function snapDotPosition(
+  piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">,
+  otherPieces: PlacedPiece[]
+): { x: number; y: number; target: CanvasPoint | null } {
+  const centre = { x: (piece.x / 100) * safeLength, y: (piece.y / 100) * safeWidth };
+  const radius = roundRadius(piece);
+  let best: { distance: number; at: CanvasPoint; target: CanvasPoint } | null = null;
+  const offer = (at: CanvasPoint, target: CanvasPoint) => {
+    const distance = distanceBetween(centre, at);
+    if (distance <= FLEX_SNAP && (!best || distance < best.distance)) best = { distance, at, target };
+  };
+  for (const other of otherPieces) {
+    if (isDot(other.type)) {
+      const [target] = getPieceEndpoints(other);
+      const far = distanceBetween(centre, target);
+      if (far <= 0.001) continue;
+      const apart = (radius + roundRadius(other) + DOT_GAP) / far;
+      offer({ x: target.x + (centre.x - target.x) * apart, y: target.y + (centre.y - target.y) * apart }, target);
+    } else if (!isRound(other.type) && !hasNoEnds(other.type)) {
+      const ends = getPieceEndpoints(other);
+      for (const end of other.type === "oval" ? ends.slice(0, 1) : ends) {
+        const inward = pieceInward(other, end);
+        offer({ x: end.x - inward.x * (radius + DOT_GAP), y: end.y - inward.y * (radius + DOT_GAP) }, end);
+      }
+    }
+  }
+  const found = best as { at: CanvasPoint; target: CanvasPoint } | null;
+  return found ? { ...metresToCanvasPoint(found.at), target: found.target } : { x: piece.x, y: piece.y, target: null };
+}
+
 function snapPiecePosition(
   piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">,
   otherPieces: PlacedPiece[]
 ) {
  // (it goes just where it's put: only its points snap, as they're drawn)
  if (isFlexType(piece.type)) return { x: piece.x, y: piece.y, rotation: piece.rotation };
+
+ if (isDot(piece.type)) {
+  const { x, y } = snapDotPosition(piece, otherPieces);
+  return { x, y, rotation: piece.rotation };
+ }
 
  if (piece.type === "yellow-marker") {
   const snapped = snapYellowMarkerPosition(piece, otherPieces);
@@ -3014,7 +3119,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
-    if (isTape(otherPiece.type)) continue;
+    if (hasNoEnds(otherPiece.type)) continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const endpointPairs = [
@@ -3105,6 +3210,8 @@ function findSnapTarget(
   piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">,
   otherPieces: PlacedPiece[]
 ): CanvasPoint | null {
+  if (isDot(piece.type)) return snapDotPosition(piece, otherPieces).target;
+
   if (piece.type === "yellow-marker") {
     const snapped = snapYellowMarkerPosition(piece, otherPieces);
     return snapped.target;
@@ -3126,7 +3233,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
-    if (isTape(otherPiece.type)) continue;
+    if (hasNoEnds(otherPiece.type)) continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const targets = [otherStart, otherEnd];
@@ -3493,8 +3600,6 @@ function clearSelection() {
     };
   }
 
-  const isMarker = (piece: PlacedPiece) => piece.type === "yellow-marker" || piece.type === "red-marker";
-
   /** Where the end of a curve snaps to: the end of another piece, or the edge of the track. `but` is the curve itself. */
   function snapArcEnd(at: CanvasPoint, but = ""): CanvasPoint | null {
     const nearest = (points: CanvasPoint[]) =>
@@ -3502,7 +3607,7 @@ function clearSelection() {
         .filter((p) => distanceBetween(at, p) <= 0.35)
         .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
     return (
-      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p) && !isTape(p.type)).flatMap(getPieceEndpoints)) ??
+      nearest(placedPieces.filter((p) => p.instanceId !== but && !isRound(p.type) && !hasNoEnds(p.type)).flatMap(getPieceEndpoints)) ??
       nearest([{ x: at.x, y: 0 }, { x: at.x, y: safeWidth }, { x: 0, y: at.y }, { x: safeLength, y: at.y }])
     );
   }
@@ -3516,7 +3621,7 @@ function clearSelection() {
     let best = { bend, smooth: false };
     let gap = SMOOTH_SNAP;
     for (const piece of placedPieces) {
-      if (piece.instanceId === but || isMarker(piece) || isTape(piece.type)) continue;
+      if (piece.instanceId === but || isRound(piece.type) || hasNoEnds(piece.type)) continue;
       for (const end of getPieceEndpoints(piece)) {
         for (const atEnd of [false, true]) {
           if (distanceBetween(end, atEnd ? b : a) > 0.02) continue;
@@ -3695,7 +3800,7 @@ function clearSelection() {
       return { x: from.x + Math.cos(straight) * far, y: from.y + Math.sin(straight) * far };
     }
     return placedPieces
-      .filter((p) => p.instanceId !== but && !isMarker(p) && !isTape(p.type))
+      .filter((p) => p.instanceId !== but && !isRound(p.type) && !hasNoEnds(p.type))
       .flatMap(getPieceEndpoints)
       .filter((p) => distanceBetween(at, p) <= FLEX_SNAP)
       .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
@@ -3808,9 +3913,15 @@ function clearSelection() {
   const onScreen = (p: CanvasPoint) => ({ left: `${(p.x / safeLength) * 100}%`, top: `${(p.y / safeWidth) * 100}%` });
   const asLine = (points: CanvasPoint[]) => points.map((p) => `${p.x},${p.y}`).join(" ");
 
-  /** A flexible barrier in its red and white bands, or a strip of tape. */
-  const flexLines = (type: string, line: CanvasPoint[]) => (
-    <>
+  /** What's written beside a piece drawn through points. */
+  const flexNote = (type: string, length: number, line: CanvasPoint[]) => (isDots(type) ? dotsNote(dotsAlong(line).length) : formatLength(length));
+
+  /** A flexible barrier in its red and white bands, a strip of tape, or a curve of dots. */
+  const flexLines = (type: string, line: CanvasPoint[]) => isDots(type) ? (
+    <g className="placed-dots" fill={dotPaint(type).fill} stroke={dotPaint(type).edge}>
+      {dotsAlong(line).map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={CURVE_DOT / 2} />)}
+    </g>
+  ) : (    <>
       <polyline className={`placed-${type}-edge`} points={asLine(line)} />
       <polyline className={`placed-${type}-line`} points={asLine(line)} />
       {type === "flex" && <polyline className="placed-flex-bands" points={asLine(line)} />}
@@ -3869,11 +3980,11 @@ function clearSelection() {
         ))}
         {handles && (
           <div className="arc-hint">
-            {`${formatLength(piece.length)} long. Drag a dot to move that point, or a small one to add another. Right-click a dot to take it out`}
+            {`${flexNote(piece.type, piece.length, line)}${isDots(piece.type) ? ", 10 mm apart" : " long"}. Drag a dot to move that point, or a small one to add another. Right-click a dot to take it out`}
           </div>
         )}
-        {piece.type === "flex" && !selected && (
-          <span className="placed-length-canvas flex-length" style={onScreen(flexLabelAt(line, 22 / scale))}>{formatLength(piece.length)}</span>
+        {!isTape(piece.type) && !selected && (
+          <span className="placed-length-canvas flex-length" style={onScreen(flexLabelAt(line, 22 / scale))}>{flexNote(piece.type, piece.length, line)}</span>
         )}
         {handles && flexSnap && <div className="snap-indicator" style={onScreen(flexSnap)}><span></span></div>}
       </Fragment>
@@ -3886,7 +3997,7 @@ function clearSelection() {
     const last = points[points.length - 1];
     const ahead = last && at && distanceBetween(last, at) >= 0.03 ? [...points, at] : points;
     const saved = flexFrom(type, ahead);
-    const what = isTape(type) ? "tape" : "barrier";
+    const what = isTape(type) ? "tape" : isDots(type) ? "curve of dots" : "barrier";
     return (
       <>
         <div className="arc-hint">
@@ -3903,7 +4014,7 @@ function clearSelection() {
         )}
         {saved && (
           <span className="placed-length-canvas label-above" style={{ ...onScreen(ahead[ahead.length - 1]), marginTop: -14, zIndex: 21 }}>
-            {formatLength(saved.length)}
+            {flexNote(type, saved.length, piecePath({ type, ...saved }, safeLength, safeWidth))}
           </span>
         )}
         {points.map((p, i) => <div key={i} className="measurement-start-marker" style={onScreen(p)} />)}
@@ -5367,7 +5478,7 @@ setSnapIndicator(null);
               onTablesChange={setPitTables}
               points={viewPoints}
               onPointsChange={setViewPoints}
-              pipes={placedPieces.filter((p) => !isTape(p.type)).flatMap((p) => {
+              pipes={placedPieces.filter((p) => !isTape(p.type) && !isFlat(p.type)).flatMap((p) => {
                 const path = piecePath(p, safeLength, safeWidth);
                 return path.slice(1).map((b, i): [number, number, number, number] => [path[i].x, path[i].y, b.x, b.y]);
               })}
@@ -5485,7 +5596,7 @@ setSnapIndicator(null);
 
               <div className="designer-piece-list">
                 {[...(selectedSet?.pieces ?? [])]
-                  .filter((piece): piece is Piece => piece.type === "straight" || piece.type === "oval" || piece.type === "yellow-marker" || piece.type === "red-marker")
+                  .filter((piece): piece is Piece => piece.type === "straight" || piece.type === "oval" || isLow(piece.type) || isRound(piece.type))
                   .sort(sortAvailablePieces)
                   .map((piece) => (
                   <button className="designer-piece-card draggable-piece" key={piece.id}
@@ -5502,6 +5613,10 @@ setSnapIndicator(null);
       <span className="piece-oval"></span>
     </>
   )}
+
+{isLow(piece.type) && <span className="piece-low"></span>}
+
+{isDot(piece.type) && <BotDot type={piece.type} size={dotSize(piece.length) > 0.275 ? 26 : 22} />}
 
 {piece.type === "yellow-marker" && (
   <span
@@ -5537,6 +5652,8 @@ setSnapIndicator(null);
 <strong>
   {piece.type === "yellow-marker" || piece.type === "red-marker"
     ? "30 cm"
+    : isDot(piece.type)
+    ? `${Math.round(dotSize(piece.length) * 1000)} mm`
     : formatLength(piece.length)}
 </strong>
 
@@ -5545,6 +5662,10 @@ setSnapIndicator(null);
     ? "Straight"
     : piece.type === "oval"
       ? "Oval end"
+      : isLow(piece.type)
+      ? "White straight (low)"
+      : isDot(piece.type)
+      ? `${dotColour(piece.type) === "green" ? "Green" : "Orange"} dot`
       : piece.type === "yellow-marker"
         ? "Yellow marker"
         : "Red marker"}
@@ -5785,6 +5906,24 @@ inventoryIssues.length === 0 ? (
         >
           {flexMode === "tape" ? "Cancel" : "Lay masking tape"}
         </button>
+      </div>
+    </div>
+
+    <div className="cad-tool-group cad-tool-group-flex">
+      <span className="cad-tool-group-label">Bot dot curve</span>
+      <div className="cad-tool-group-buttons">
+        {(["orange-dots", "green-dots"] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            className={`measure-button ${flexMode === type ? "active" : ""}`}
+            onClick={() => toggleFlexMode(type)}
+            disabled={readOnly}
+            title={`A curve of 250 mm ${dotColour(type)} bot dots, 10 mm apart: click each point it goes through, then the last one again to finish. Select it later to move its points. Cars drive over them. Single dots are in the list of pieces.`}
+          >
+            {flexMode === type ? "Cancel" : dotColour(type) === "green" ? "Green dots" : "Orange dots"}
+          </button>
+        ))}
       </div>
     </div>
 
@@ -6065,8 +6204,8 @@ inventoryIssues.length === 0 ? (
 if (piece.type === "arc") return renderArc(piece);
 if (isFlexType(piece.type)) return renderFlex(piece);
 const lengthPercent =
-  piece.type === "yellow-marker" || piece.type === "red-marker"
-    ? (MARKER_DIAMETER_METRES / safeLength) * 100
+  isRound(piece.type)
+    ? ((roundRadius(piece) * 2) / safeLength) * 100
     : Math.min(
         100,
         (piece.length / safeLength) * 100
@@ -6125,6 +6264,10 @@ className={`placed-piece ${piece.type} ${
   <span className="placed-oval"></span>
 )}
 
+{isLow(piece.type) && <span className="placed-low" style={{ aspectRatio: `${piece.length} / ${LOW_WIDE}` }}></span>}
+
+{isDot(piece.type) && <BotDot type={piece.type} />}
+
 {piece.type === "yellow-marker" && (
   <span
     className="placed-dot yellow-marker"
@@ -6156,7 +6299,7 @@ className={`placed-piece ${piece.type} ${
 )}
       </div>
 
-      {piece.type !== "yellow-marker" && piece.type !== "red-marker" && (
+      {!isRound(piece.type) && (
   <span
     key={`${piece.instanceId}-label`}
     className={`placed-length-canvas label-${position}`}
@@ -6202,8 +6345,7 @@ className={`placed-piece ${piece.type} ${
       top: `${dragPreview.y}%`,
       width: `${previewLengthPercent}%`,
       aspectRatio:
-        dragPreview.type === "yellow-marker" ||
-        dragPreview.type === "red-marker"
+        isRound(dragPreview.type)
           ? "1 / 1"
           : undefined,
       transform: "translate(-50%, -50%)",
@@ -6217,6 +6359,10 @@ className={`placed-piece ${piece.type} ${
     {dragPreview.type === "oval" && (
       <span className="placed-oval"></span>
     )}
+
+    {isLow(dragPreview.type) && <span className="placed-low" style={{ aspectRatio: `${dragPreview.length} / ${LOW_WIDE}` }}></span>}
+
+    {isDot(dragPreview.type) && <BotDot type={dragPreview.type} />}
 
     {dragPreview.type === "yellow-marker" && (
       <span
@@ -6248,8 +6394,7 @@ className={`placed-piece ${piece.type} ${
       />
     )}
 
-    {dragPreview.type !== "yellow-marker" &&
-      dragPreview.type !== "red-marker" && (
+    {!isRound(dragPreview.type) && (
         <span className="placed-length label-above">
           {formatLength(dragPreview.length)}
         </span>

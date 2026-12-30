@@ -10,11 +10,12 @@ import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type H
 import { rostrumOut, rostrumSpot, type HallKind } from "@/lib/hallKind";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
 import { arcPoints, cleanBend } from "@/lib/arcPiece";
-import { flexPath, isFlexType, isTape } from "@/lib/flexPiece";
+import { flexDots, flexPath, isFlexType, isTape } from "@/lib/flexPiece";
+import { CURVE_DOT, dotColour, dotSize, isDot, isDots, isLow, type FlatType } from "@/lib/floorPiece";
 import { boardFeet, cornerBounds, cornerSpot, type HallBoards } from "@/lib/hallBoards";
 import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
 
-export type DrivePieceType = "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
+export type DrivePieceType = "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | FlatType | "yellow-marker" | "red-marker";
 
 export type DrivePiece = {
   type: DrivePieceType;
@@ -26,7 +27,7 @@ export type DrivePiece = {
   rotation: number;
   /** A curve's bend (see lib/arcPiece). */
   bend?: number;
-  /** A flexible barrier's or strip of tape's points (see lib/flexPiece). */
+  /** A flexible barrier's, strip of tape's or curve of dots' points (see lib/flexPiece). */
   pts?: number[];
 };
 
@@ -141,6 +142,9 @@ export type BuiltTrack = {
   /** Tape on the floor (rendering only), masking and orange: the points of each strip. */
   tapes: Vec2[][];
   orangeTapes: Vec2[][];
+  /** Low white straights, and bot dots, a curve's among them. Cars don't feel either; a careful driver keeps off them. */
+  lows: Array<{ a: Vec2; b: Vec2 }>;
+  dots: Array<{ c: Vec2; r: number; colour: "orange" | "green" }>;
   /** Corner markers (rendering, and bumps for the physics). */
   markers: Array<{ c: Vec2; colour: "yellow" | "red" }>;
   /** The markers' centres as x, y pairs (stepCar's markerBumps). */
@@ -243,6 +247,8 @@ export function buildTrack(
   const markers: BuiltTrack["markers"] = [];
   const tapes: BuiltTrack["tapes"] = [];
   const orangeTapes: BuiltTrack["orangeTapes"] = [];
+  const lows: BuiltTrack["lows"] = [];
+  const dots: BuiltTrack["dots"] = [];
   const strips: number[] = [];
   let curves = 0;
 
@@ -253,6 +259,16 @@ export function buildTrack(
     if (piece.type === "yellow-marker" || piece.type === "red-marker") {
       // Rubber dishes on the carpet that cars drive over (bumps, not barriers).
       markers.push({ c: { x: cx, y: cy }, colour: piece.type === "yellow-marker" ? "yellow" : "red" });
+      continue;
+    }
+
+    if (isDot(piece.type)) {
+      dots.push({ c: { x: cx, y: cy }, r: dotSize(piece.length) / 2, colour: dotColour(piece.type) });
+      continue;
+    }
+    if (isDots(piece.type)) {
+      const colour = dotColour(piece.type);
+      for (const c of flexDots(piece, trackLength, trackWidth)) dots.push({ c, r: CURVE_DOT / 2, colour });
       continue;
     }
 
@@ -278,6 +294,11 @@ export function buildTrack(
     const dy = Math.sin(angle) * half;
     const a = { x: cx - dx, y: cy - dy };
     const b = { x: cx + dx, y: cy + dy };
+
+    if (isLow(piece.type)) {
+      lows.push({ a, b });
+      continue;
+    }
 
     if (piece.type === "arc") {
       const points = arcPoints(a, b, cleanBend(piece.bend, piece.length));
@@ -398,7 +419,7 @@ export function buildTrack(
   if (mats) for (const wall of matsOutline(mats, margins, rostrum, trackLength, trackWidth, WALL_RADIUS)) segments.push({ ...wall, r: WALL_RADIUS });
 
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
-  return { segments, circles, strips, pipes, tapes, orangeTapes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
+  return { segments, circles, strips, pipes, tapes, orangeTapes, lows, dots, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
 }
 
 /**

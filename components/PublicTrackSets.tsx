@@ -15,10 +15,12 @@ import {
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import { formatLength } from "@/lib/formatLength";
+import { dotSize, isDot, type DotType } from "@/lib/floorPiece";
+import BotDot from "@/components/BotDot";
 
 type TrackPiece = {
   id: string;
-  type: "straight" | "oval" | "yellow-marker" | "red-marker" | "forty-five" | "ninety-degree-join" | "t-piece" | "straight-join";
+  type: "straight" | "oval" | "low-straight" | DotType | "yellow-marker" | "red-marker" | "forty-five" | "ninety-degree-join" | "t-piece" | "straight-join";
   length: number;
   quantity?: number;
 };
@@ -82,6 +84,9 @@ function getPieceSummary(pieces: TrackPiece[]) {
   const typeOrder: Record<TrackPiece["type"], number> = {
     straight: 0,
     oval: 1,
+    "low-straight": 1.2,
+    "orange-dot": 1.4,
+    "green-dot": 1.6,
     "red-marker": 2,
     "yellow-marker": 3,
     "forty-five": 4,
@@ -94,8 +99,8 @@ function getPieceSummary(pieces: TrackPiece[]) {
     const categoryDifference = typeOrder[a.type] - typeOrder[b.type];
     if (categoryDifference !== 0) return categoryDifference;
 
-    // Lengths are shown longest first within straight and oval pieces.
-    if (a.type === "straight" || a.type === "oval") {
+    // Lengths are shown longest first within straight and oval pieces, and the bigger dots first.
+    if (a.type === "straight" || a.type === "oval" || a.type === "low-straight" || isDot(a.type)) {
       return b.length - a.length;
     }
 
@@ -357,6 +362,10 @@ export default function PublicTrackSets() {
                           ? "━"
                           : item.type === "oval"
                             ? "━◯"
+                            : item.type === "low-straight"
+                            ? <span style={{ display: "inline-block", width: 28, height: 8, background: "rgba(255,255,255,.3)", border: "1.5px solid #f4f4f5" }} />
+                            : isDot(item.type)
+                            ? <BotDot type={item.type} size={18} />
                             : item.type === "yellow-marker"
                               ? "Y"
                               : item.type === "red-marker"
@@ -368,6 +377,10 @@ export default function PublicTrackSets() {
                           ? "Straight"
                           : item.type === "oval"
                             ? "Oval end"
+                            : item.type === "low-straight"
+                            ? "White straight (low)"
+                            : isDot(item.type)
+                            ? item.type === "green-dot" ? "Green bot dot" : "Orange bot dot"
                             : item.type === "yellow-marker"
                               ? "Yellow marker"
                               : item.type === "red-marker"
@@ -383,6 +396,8 @@ export default function PublicTrackSets() {
                       <strong>
                         {item.type === "yellow-marker" || item.type === "red-marker" || item.type === "forty-five" || item.type === "ninety-degree-join" || item.type === "t-piece" || item.type === "straight-join"
                           ? "—"
+                          : isDot(item.type)
+                          ? `${Math.round(dotSize(item.length) * 1000)} mm`
                           : formatLength(item.length)}
                       </strong>
                       <span>× {item.unlimited ? "Unlimited" : item.quantity}</span>
