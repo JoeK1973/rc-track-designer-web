@@ -91,8 +91,8 @@ export const GRIDS = {
   random: "Random",
 } as const;
 export type GridOrder = keyof typeof GRIDS;
-export const LAP_OPTIONS = [3, 5, 10, 15, 20];
-export const MINUTE_OPTIONS = [2, 3, 5, 8, 10, 15, 20];
+export const LAP_OPTIONS = [3, 5, 10, 15, 20, 30, 50, 100];
+export const MINUTE_OPTIONS = [2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
 export const PRACTICE_OPTIONS = [3, 5, 10, 15, 20, 30];
 
 export type OnlineSnapshot = {

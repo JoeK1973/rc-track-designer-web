@@ -434,7 +434,7 @@ export default function EventPanel({
             {tab === "Finals" && (
               <>
                 {stepper("Drivers per final", "Finals run from the lowest letter up; the A final is last", "finalSize", 2, RE.MAX_HEAT)}
-                {stepper("Final length", "", "finalMinutes", 1, 30, " min")}
+                {stepper("Final length", "", "finalMinutes", 1, 60, " min")}
                 {choice("Bump-ups", "The first home in each final also race in the next one up", "bumpUps", [
                   [false, "Off"],
                   [true, "On"],

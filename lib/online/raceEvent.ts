@@ -164,7 +164,7 @@ export function cleanConfig(c: Partial<Record<keyof EventConfig, unknown>> = {})
     seeding: c.seeding === true,
     seedMinutes: clampInt(c.seedMinutes ?? d.seedMinutes, 1, 10, d.seedMinutes),
     finalSize,
-    finalMinutes: clampInt(c.finalMinutes ?? d.finalMinutes, 1, 30, d.finalMinutes),
+    finalMinutes: clampInt(c.finalMinutes ?? d.finalMinutes, 1, 60, d.finalMinutes),
     bumpUps: c.bumpUps === true,
     bumpCount: clampInt(c.bumpCount ?? d.bumpCount, 1, finalSize - 1, d.bumpCount),
     aLegs,
