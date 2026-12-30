@@ -22,6 +22,8 @@ import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeach
 import { buildEwsHall, EWS_SHEET, EWS_WALL, ewsBays, ewsRidge } from "./ewsHall";
 import { buildKetteringHall, KETTERING_GLOW, KETTERING_ROOF, KETTERING_WALL, ketteringBays, ketteringRidge, ketteringSigns, streetMaterial } from "./ketteringHall";
 import { buildRugHall, rugDim, rugLight, RUG_ROOF, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
+import { buildUmccHall, UMCC_GLOOM, UMCC_GLOW, UMCC_LAMP_CUT, UMCC_WALL, umccRidge, umccSigns } from "./umccHall";
+import { HALL_LIGHT, LAMP_ON_BLOCKS, lampLit } from "./hallLight";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
 
@@ -70,7 +72,7 @@ const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
 export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
-  kind === "kettering" ? ketteringRidge(hallLength) : kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+  kind === "umcc" ? umccRidge() : kind === "kettering" ? ketteringRidge(hallLength) : kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -171,7 +173,8 @@ function makeLetteringTexture(anisotropy: number) {
 // size: big tan and brown blocks with pale mortar, and a thin course of light
 // grey bricks at door-head height. Mortar lines fade out with distance instead
 // of shimmering. info: x = a soldier-brick lintel instead of blocks, y = blocks
-// drilled for climbing holds, z = light from the lamp above, w = which wall.
+// drilled for climbing holds, z = which wall a lintel is on, w = which wall (5 +
+// how far along it starts, for a lintel).
 const WALL_VERTEX_HEAD = `
 attribute vec4 info;
 flat varying float vWallId;
@@ -281,16 +284,13 @@ vec3 blockwork() {
 
   vec3 colour = mix(base, vec3(0.62, 0.55, 0.43) * (0.85 + 0.3 * grain), mortar);
 
-  // Grime and scuffs along the bottom; brighter where the lamps catch the top
-  // of the wall beside each column.
+  // Grime and scuffs along the bottom.
 #ifdef PLAIN
   float scuff = 0.5;
 #else
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
 #endif
   colour *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
-  float lamp = vLight.y * vLight.y * smoothstep(2.0, ${(EAVES - 0.6).toFixed(2)}, p.y);
-  colour *= mix(0.94, 1.0, smoothstep(0.0, 4.0, p.y)) + 0.7 * lamp;
 
   // This sim's tone mapping keeps colours stronger than the game's does.
   colour = mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 0.8);
@@ -387,12 +387,12 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
-  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts, rugHall.ts, ewsHall.ts and ketteringHall.ts. */
+  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts, rugHall.ts, ewsHall.ts, ketteringHall.ts and umccHall.ts. */
   kind?: HallKind;
   /** The middles of the track's own tables. */
   tables?: THREE.Vector3[];
-  /** The rostrum: its middle, and how long it is. */
-  stage: { x: number; z: number; long: number };
+  /** The rostrum: its middle, and how long and high it is. */
+  stage: { x: number; z: number; long: number; high: number };
   /** The gap between the track and each wall (m). */
   gaps: Record<WallName, number>;
   /** Loads one of the site's pictures. */
@@ -416,6 +416,8 @@ export type ClubHallTools = {
   runningMan: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
   arrow: (side: Frame, u: number, v: number, height: number, colour: number, material: MaterialName, z: number, brightness?: number) => void;
   letters: (frame: Frame, text: string, colour: number, pos: Triple, height: number) => void;
+  /** Says a lamp is here, for the light on the walls. */
+  lampAt: (frame: Frame) => void;
   shapes: { disc: THREE.BufferGeometry; ball: THREE.BufferGeometry };
 };
 
@@ -426,6 +428,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const rug = kind === "rugracers";
   const ews = kind === "ews";
   const kettering = kind === "kettering";
+  const umcc = kind === "umcc";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -466,7 +469,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : kettering ? ketteringBays(width) : [0];
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : kettering ? ketteringBays(width) : umcc ? [0, width] : [0];
   for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
@@ -639,10 +642,9 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     h0: number,
     h1: number,
     id: number,
-    drilled: number,
-    lamp0: number,
-    lamp1: number
-  ) =>
+    drilled: number
+  ) => {
+    const info: [number, number, number, number] = [0, drilled, 0, id];
     quad(
       batch("wall", false),
       frame,
@@ -650,12 +652,14 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       [0, 0, 1],
       [[u0, 0], [u1, 0], [u1, h1], [u0, h0]],
       0xffffff,
-      [[0, drilled, lamp0, id], [0, drilled, lamp1, id], [0, drilled, lamp1, id], [0, drilled, lamp0, id]]
+      [info, info, info, info]
     );
+  };
 
   /** Grey bricks on end over an opening. */
   const lintel = (frame: Frame, u0: number, u1: number) => {
-    const info: [number, number, number, number] = [1, 0, 0, 5 + u0];
+    const wall = (["a", "b", "c", "d"] as const).findIndex((name) => walls[name] === frame);
+    const info: [number, number, number, number] = [1, 0, wall, 5 + u0];
     quad(
       batch("wall", false),
       frame,
@@ -678,7 +682,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const roofAt = (across: number) => EAVES + (ridge - EAVES) * (1 - Math.abs((2 * across) / width - 1));
 
   const buildWalls = () => {
-    // Long sides, in strips so the lamps by the columns light the wall.
+    // Long sides, a strip for each bay.
     for (const name of ["b", "d"] as const) {
       const side = walls[name];
       const onD = name === "d";
@@ -688,9 +692,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
         const to = onD ? bays[i + 1] : length - bays[i];
         // Wall D's first bay is drilled for climbing holds.
         const drilled = onD && i === 0 ? 1 : 0;
-        const mid = (from + to) / 2;
-        wallStrip(side, from, mid, EAVES, EAVES, id, drilled, from < 0.01 ? 0 : 1, 0);
-        wallStrip(side, mid, to, EAVES, EAVES, id, drilled, 0, to > length - 0.01 ? 0 : 1);
+        wallStrip(side, from, to, EAVES, EAVES, id, drilled);
         if (from > 0.01) column(side, from, EAVES - 0.4);
       }
       box("matte", side, SAGE, [length / 2, EAVES - 0.5, 0.03], [length, 0.16, 0.06]);
@@ -705,7 +707,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       edges.splice((gableBays - 1) / 2 + 1, 0, width / 2);
       for (let i = 0; i < edges.length - 1; i += 1) {
         const [u0, u1] = [edges[i], edges[i + 1]];
-        wallStrip(side, u0, u1, roofAt(u0), roofAt(u1), name === "a" ? 0 : 2, name === "c" ? 1 : 0, 0, 0);
+        wallStrip(side, u0, u1, roofAt(u0), roofAt(u1), name === "a" ? 0 : 2, name === "c" ? 1 : 0);
       }
       for (let i = 1; i < gableBays; i += 1) {
         const u = (width * i) / gableBays;
@@ -735,7 +737,11 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     );
   };
 
+  /** Where the lamps are, for the light on the walls. */
+  const lampPlaces: THREE.Vector3[] = [];
+  const lampAt = (frame: Frame) => void lampPlaces.push(new THREE.Vector3().setFromMatrixPosition(frame));
   const lamp = (frame: Frame) => {
+    lampAt(frame);
     roofBox(frame, PALE_STEEL, [0, 0.08, 0], [0.12, 0.16, 0.12]);
     for (const x of [-0.17, 0.17]) {
       roofBox(frame, 0xb8bcbe, [x, 0, 0], [0.27, 0.06, 0.7]);
@@ -1265,14 +1271,16 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
 
   /** Bare concrete showing on the floor, as [x, z, x, z]. */
   let bare: Array<[number, number, number, number]> = [];
-  /** What the lamps give the walls (the Rug Racers' hall). */
-  let wallLight: THREE.DataTexture | null = null;
+  /** What the lamps give the walls. */
+  let wallLight: THREE.DataTexture;
+  const light = rug || umcc ? null : HALL_LIGHT[kind || "club"];
   if (kind) {
-    const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, letters, shapes: { disc: discShape, ball: ballShape } };
+    const tools = { walls, length, width, ridge, bays, keepClear, noBoards, batch, add, box, bar, disc, runningMan, arrow, letters, lampAt, shapes: { disc: discShape, ball: ballShape } };
     if (holbeach) buildHolbeachHall(tools, stage);
-    else if (rug) wallLight = keep(rugLight(buildRugHall(tools), walls, length, width, ridge));
+    else if (rug) lampPlaces.push(...buildRugHall(tools));
     else if (ews) buildEwsHall(tools, gaps, options.tables ?? []);
     else if (kettering) buildKetteringHall(tools, gaps);
+    else if (umcc) lampPlaces.push(...buildUmccHall(tools, stage));
     else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
@@ -1282,29 +1290,32 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     buildWallC();
     buildWallD();
   }
+  wallLight = keep(rugLight(lampPlaces, walls, length, width, ridge, light ? light.cut : umcc ? UMCC_LAMP_CUT : undefined));
 
   // One mesh per material -----------------------------------------------------
 
   const noise = keep(makeNoiseTexture(random, anisotropy));
   const along = "varying vec2 vAlong;\n";
+  const painted = holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : kettering ? KETTERING_WALL : umcc ? UMCC_WALL : PAINTED_WALL;
   const materials: Record<MaterialName, () => THREE.Material> = {
     wall: () =>
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : kettering ? KETTERING_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: `uniform sampler2D lampMap;\nuniform vec3 hallSize;\n${kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `vec3 blockwork() {${light ? lampLit(painted, light) : painted}}`) : lampLit(WALL_FRAGMENT_HEAD, HALL_LIGHT.club, LAMP_ON_BLOCKS)}`,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
-        uniforms: wallLight ? { lampMap: { value: wallLight }, hallSize: { value: new THREE.Vector3(width, length, ridge) } } : undefined,
+        uniforms: { lampMap: { value: wallLight }, hallSize: { value: new THREE.Vector3(width, length, ridge) } },
       }),
     roof: () =>
       patched("roof", { vertexColors: true, roughness: 0.7 }, noise, {
         vertexHead: `attribute vec4 info;\nvarying float vKind;\n${along}`,
         vertex: "vKind = info.x;\nvAlong = uv;",
         fragmentHead: ROOF_FRAGMENT_HEAD,
-        colour: rug ? `${ROOF_FRAGMENT}\ndiffuseColor.rgb *= ${RUG_ROOF.toFixed(2)};` : kettering ? KETTERING_ROOF : ROOF_FRAGMENT,
-        key: rug ? "-rug" : kettering ? "-kettering" : "",
-        glow: kettering ? KETTERING_GLOW : ROOF_GLOW,
+        // (daylight still comes in at a rooflight)
+        colour: `${kettering || umcc ? KETTERING_ROOF : ROOF_FRAGMENT}\nif (vKind < 0.25 || vKind > 0.75) diffuseColor.rgb *= ${(light?.roof ?? (rug ? RUG_ROOF : 1)).toFixed(2)};`,
+        key: `-${kind}`,
+        glow: kettering ? KETTERING_GLOW : umcc ? UMCC_GLOW : ROOF_GLOW,
       }),
     oak: () =>
       patched("oak", { vertexColors: true, roughness: 0.45 }, noise, {
@@ -1325,6 +1336,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     sign: () => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
       if (kettering) material.map = keep(ketteringSigns(anisotropy));
+      else if (umcc) material.map = keep(umccSigns(anisotropy));
       else picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.png", true)
         .then((map) => {
           material.map = map;
@@ -1348,7 +1360,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   parent.add(roof);
   const backdrop: THREE.Mesh[] = [];
   for (const b of batches.values()) {
-    if (rug && !["wall", "roof", "glow", "sign"].includes(b.material)) rugDim(b.positions, b.colours);
+    if ((!light || light.gloom) && !["wall", "roof", "glow", "sign"].includes(b.material)) rugDim(b.positions, b.colours, light ? light.gloom : umcc ? UMCC_GLOOM : undefined);
     const geometry = keep(new THREE.BufferGeometry());
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3));

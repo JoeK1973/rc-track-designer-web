@@ -172,6 +172,7 @@ export function buildHolbeachHall(tools: ClubHallTools, stage: { x: number; z: n
   };
 
   const panelLamp = (t: Frame) => {
+    tools.lampAt(t);
     roofBox(t, 0xe6e6e2, [0, 0.02, 0], [0.62, 0.07, 0.62]);
     box("glow", t, 0xfffaed, [0, -0.02, 0], [0.54, 0.012, 0.54], true, 5);
   };

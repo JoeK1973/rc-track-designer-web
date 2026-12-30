@@ -108,6 +108,7 @@ export function buildFodHall(tools: ClubHallTools, gaps: Gaps): Array<[number, n
   };
 
   const batten = (frame: Frame) => {
+    tools.lampAt(frame);
     roofBox(frame, 0xd8dbdb, [0, 0.02, 0], [2, 0.05, 0.13]);
     box("glow", frame, 0xf7faff, [0, -0.02, 0], [1.96, 0.035, 0.09], true, 6.4);
   };
@@ -671,8 +672,8 @@ ${both ? `diffuseColor.rgb = mix(pile, vec3(${both.bare.map((v) => v.toFixed(3))
   return material;
 }
 
-/** Joins in a race carpet: rolls this wide, how much their shades differ, and the tape's colour. */
-export type Rolls = { wide: number; shades: number; tape: [number, number, number] };
+/** Joins in a race carpet: rolls this wide, how much their shades differ, the tape's colour, how far out the first join is (a whole roll) and how strongly it shows (1). */
+export type Rolls = { wide: number; shades: number; tape: [number, number, number]; first?: number; strength?: number };
 export const FOD_ROLLS: Rolls = { wide: 4, shades: 0.12, tape: [0.25, 0.255, 0.26] };
 
 /** Lays the race carpet as the club's: black, in rolls side to side from the drivers' edge (at `from`), taped together. */
@@ -688,7 +689,7 @@ float seam = abs(across - floor(across + 0.5)) * ${rolls.wide.toFixed(1)};
 float px = max(fwidth(across * ${rolls.wide.toFixed(1)}), 1e-4);
 float tape = clamp((0.02 - seam) / px + 0.5, 0.0, 1.0) * min(1.0, 0.04 / px);
 diffuseColor.rgb *= 1.0 + (rollHash(floor(across) + 3.0) - 0.5) * ${rolls.shades.toFixed(2)};
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rolls.tape.join(", ")}), tape * 0.85);`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${rolls.tape.join(", ")}), tape * ${(0.85 * (rolls.strength ?? 1)).toFixed(2)});`,
     "roughnessFactor -= 0.35 * tape;"
   );
 }

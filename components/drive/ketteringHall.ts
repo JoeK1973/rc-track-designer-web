@@ -428,6 +428,7 @@ export function buildKetteringHall(tools: ClubHallTools, gaps: Record<WallName, 
 
   /** A white fluorescent fitting along the underside of a frame. */
   const tubeLamp = (t: Frame) => {
+    tools.lampAt(t);
     roofBox(t, WHITE, [0, 0.02, 0], [0.17, 0.05, 1.5]);
     box("glow", t, 0xfffbf0, [0, -0.025, 0], [0.13, 0.05, 1.44], true, 4);
   };

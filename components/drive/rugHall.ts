@@ -87,11 +87,20 @@ const DIM_FROM = 6.3;
 const DIM_TO = 7.7;
 /** The roof's share of the light: it's all above the lamps. */
 export const RUG_ROOF = 0.55;
+/** The gloom: how much of the light is left, from here to there up. */
+const GLOOM: Triple = [DIM, DIM_FROM, DIM_TO];
 const LIGHT_ROWS = 56;
 const LIGHT_STEP = 0.28;
 
+/** GLSL: what the lamps give a spot on a wall, from rugLight's picture. */
+export const LAMP_ON_WALL = `
+  float wallLong = mod(vWallId, 2.0) < 0.5 ? hallSize.x : hallSize.y;
+  float lampRow = (vWallId * ${LIGHT_ROWS}.0 + 0.5 + clamp(p.y / hallSize.z, 0.0, 1.0) * (${LIGHT_ROWS - 1}.0)) / (${LIGHT_ROWS}.0 * 4.0);
+  float lampLight = texture2D(lampMap, vec2(p.x / wallLong, lampRow)).r;
+`;
+
 /** What the lamps give the walls: rows of points up walls a, b, c and d, 1 = what the floor gets on average (as the game's hall_light.gd). */
-export function rugLight(lamps: THREE.Vector3[], walls: Record<WallName, Frame>, length: number, width: number, ridge: number) {
+export function rugLight(lamps: THREE.Vector3[], walls: Record<WallName, Frame>, length: number, width: number, ridge: number, cut: Pair = LAMP_CUT) {
   const lit = (at: THREE.Vector3, normal: THREE.Vector3) => {
     let sum = 0;
     for (const lamp of lamps) {
@@ -100,7 +109,7 @@ export function rugLight(lamps: THREE.Vector3[], walls: Record<WallName, Frame>,
       if (facing <= 0) continue;
       const far2 = x * x + y * y + z * z + 0.1;
       const far = Math.sqrt(far2);
-      if (y / far > LAMP_CUT[0]) sum += (THREE.MathUtils.smoothstep(y / far, ...LAMP_CUT) * facing) / (far2 * far);
+      if (y / far > cut[0]) sum += (THREE.MathUtils.smoothstep(y / far, ...cut) * facing) / (far2 * far);
     }
     return sum;
   };
@@ -127,9 +136,9 @@ export function rugLight(lamps: THREE.Vector3[], walls: Record<WallName, Frame>,
 }
 
 /** Everything on the walls up there is in the same gloom. */
-export function rugDim(positions: number[], colours: number[]) {
+export function rugDim(positions: number[], colours: number[], [least, from, to]: Triple = GLOOM) {
   for (let i = 0; i < positions.length; i += 3) {
-    const k = THREE.MathUtils.lerp(1, DIM, THREE.MathUtils.smoothstep(positions[i + 1], DIM_FROM, DIM_TO));
+    const k = THREE.MathUtils.lerp(1, least, THREE.MathUtils.smoothstep(positions[i + 1], from, to));
     for (let c = 0; c < 3; c += 1) colours[i + c] *= k;
   }
 }
@@ -159,9 +168,7 @@ export const RUG_WALL = `
   vec3 colour = mix(base, vec3(0.60, 0.53, 0.42), mortar);
   colour = mix(colour, vec3(0.43, 0.395, 0.335) * (0.80 + 0.22 * mid + 0.22 * big), step(0.5, vLintel));
   colour *= 1.0 - vLight.x;
-  float wallLong = mod(vWallId, 2.0) < 0.5 ? hallSize.x : hallSize.y;
-  float lampRow = (vWallId * ${LIGHT_ROWS}.0 + 0.5 + clamp(p.y / hallSize.z, 0.0, 1.0) * (${LIGHT_ROWS - 1}.0)) / (${LIGHT_ROWS}.0 * 4.0);
-  colour *= 0.18 + 1.67 * texture2D(lampMap, vec2(p.x / wallLong, lampRow)).r;
+${LAMP_ON_WALL}  colour *= 0.18 + 1.67 * lampLight;
 #ifndef PLAIN
   float scuff = texture2D(macroNoise, vec2(p.x / 0.9, p.y / 0.25) + vec2(0.13, 0.4)).r;
   colour *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.8, p.y)) * smoothstep(0.35, 0.75, scuff);
