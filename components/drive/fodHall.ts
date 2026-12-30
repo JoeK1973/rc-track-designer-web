@@ -679,7 +679,7 @@ export const FOD_ROLLS: Rolls = { wide: 4, shades: 0.12, tape: [0.25, 0.255, 0.2
 export function tapedCarpet(material: THREE.MeshStandardMaterial, noise: THREE.Texture, alongZ: boolean, from: number, rolls = FOD_ROLLS) {
   onFloor(
     material,
-    `carpet-${alongZ ? "z" : "x"}-${rolls.wide}`,
+    `carpet-${alongZ ? "z" : "x"}-${rolls.wide}-${rolls.tape[0]}`,
     noise,
     { rollsFrom: { value: from } },
     "uniform float rollsFrom; float rollHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }",

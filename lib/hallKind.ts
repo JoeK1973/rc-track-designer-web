@@ -1,13 +1,13 @@
 // Which hall an indoor track stands in (scripts/hall_kind.gd in the Godot game
-// is the same thing). Saved with a track as `hall: "fod"`, "holbeach", "rugracers" or "ews"; without one it's the
+// is the same thing). Saved with a track as `hall: "fod"`, "holbeach", "rugracers", "ews" or "kettering"; without one it's the
 // standard club hall, as it always was. Only what's seen and the walls' doors
 // differ: the hall's size is still the track's and its gaps (hallMargins).
 
 import { MAX_GAP, noMargins, OPPOSITE, RIGHT_OF, ROSTRUM_ROOM, TABLE_ROOM, type HallMargins, type HallSide, WALL_DEPTH } from "./hallMargins";
 
-export const HALL_KINDS = ["", "fod", "holbeach", "rugracers", "ews"] as const;
+export const HALL_KINDS = ["", "fod", "holbeach", "rugracers", "ews", "kettering"] as const;
 export type HallKind = (typeof HALL_KINDS)[number];
-export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach", rugracers: "Rug Racers", ews: "Essex Winter Series" };
+export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach", rugracers: "Rug Racers", ews: "Essex Winter Series", kettering: "Kettering" };
 
 /** The Forest of Dean hall between the gaps' ends (m): stage to far wall, and across. Measured from photos, with the club's 22 m track for the scale. */
 const FOD_ROOM = { long: 29.2, across: 25.6 };
@@ -37,8 +37,15 @@ const EWS_BEHIND = 3.14;
 const EWS_RIGHT = 0.375; // (off the middle, towards the drivers' right)
 export const EWS_DECK = 3.08;
 const EWS_SPAN = 10;
+/**
+ * The Kettering club's hall, the same way: the plain wall behind the drivers to the windows, and
+ * across to the front of the store on their right. The track (20 x 12 m) is hard up to the store.
+ */
+const KETTERING_ROOM = { long: 14.45, across: 20.88 };
+const KETTERING_BEHIND = 2;
+const KETTERING_RIGHT = 0;
 /** How high each club's rostrum is (Essex's: what older versions, which draw the club hall instead, have; the standard hall's is the track's own choice). */
-export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8, rugracers: 1.5, ews: 2 };
+export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8, rugracers: 1.5, ews: 2, kettering: 0.3 };
 
 /** How high the drivers stand: the track's own rostrum, but on the balcony at the Essex Winter Series. */
 export const deckHeight = (kind: HallKind, rostrumHeight: number) => (kind === "ews" ? EWS_DECK : rostrumHeight);
@@ -123,7 +130,25 @@ function ewsMargins(rostrum: HallSide, trackLength: number, trackWidth: number):
   };
 }
 
-const MARGINS = { fod: fodMargins, holbeach: holbeachMargins, rugracers: rugMargins, ews: ewsMargins };
+/** The same for the Kettering club's hall. There's no room for pits round a full size track. */
+function ketteringMargins(rostrum: HallSide, trackLength: number, trackWidth: number): HallMargins {
+  const level = rostrum === "top" || rostrum === "bottom";
+  const long = KETTERING_ROOM.long - (level ? trackWidth : trackLength);
+  const across = KETTERING_ROOM.across - (level ? trackLength : trackWidth);
+  const clamp = (gap: number) => Math.min(MAX_GAP, Math.max(0, gap));
+  const tidy = (gap: number) => Math.round(clamp(gap) * 100) / 100;
+  const off = clamp(across - KETTERING_RIGHT);
+  const right = RIGHT_OF[rostrum];
+  return {
+    ...noMargins(),
+    [rostrum]: { gap: KETTERING_BEHIND, pitTables: false },
+    [OPPOSITE[rostrum]]: { gap: tidy(long - KETTERING_BEHIND), pitTables: false },
+    [OPPOSITE[right]]: { gap: tidy(off), pitTables: false },
+    [right]: { gap: tidy(across - off), pitTables: false },
+  };
+}
+
+const MARGINS = { fod: fodMargins, holbeach: holbeachMargins, rugracers: rugMargins, ews: ewsMargins, kettering: ketteringMargins };
 /** The gaps for whichever real hall this is. */
 export const marginsFor = (kind: Exclude<HallKind, "">, rostrum: HallSide, trackLength: number, trackWidth: number) =>
   MARGINS[kind](rostrum, trackLength, trackWidth);

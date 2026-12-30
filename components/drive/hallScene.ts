@@ -17,6 +17,7 @@ import {
 import { BUMP_HEIGHT, BUMP_RADIUS, STRIP_HEIGHT } from "./carPhysics";
 import { barnFloor, FOD_ROLLS, tapedCarpet } from "./fodHall";
 import { HOLBEACH_ROLLS } from "./holbeachHall";
+import { KETTERING_ROLLS, KETTERING_STORE, ketteringCourts } from "./ketteringHall";
 import { buildRugSide, RUG_ROLLS } from "./rugHall";
 import { buildClubHall, MIN_LENGTH, MIN_WIDTH, ridgeHeight } from "./clubHall";
 import {
@@ -682,6 +683,7 @@ export function buildEnvironment(
   const holbeach = hallKind === "holbeach";
   const rug = hallKind === "rugracers";
   const ews = hallKind === "ews";
+  const kettering = hallKind === "kettering";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -766,6 +768,7 @@ export function buildEnvironment(
       floorMaterial.roughnessMap = arm;
       floorMaterial.roughness = 0.55;
       if (holbeach) floorMaterial.color.setRGB(1, 0.78, 0.46); // golden, not pale
+      else if (kettering) floorMaterial.color.setRGB(1.75, 1.7, 1.25); // golden maple
       else if (rug) floorMaterial.color.setRGB(2.1, 2.7, 3.6); // paler and greyer
       else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
@@ -821,7 +824,7 @@ export function buildEnvironment(
       for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
-  if (!fod && !rug && !ews) {
+  if (!fod && !rug && !ews && !kettering) {
     courtRect(0.9, lineMaterials[0], -0.002);
     if (!holbeach) courtRect(1.6, lineMaterials[1], -0.0021);
     if (!holbeach) courtRect(2.2, lineMaterials[2], -0.0022);
@@ -859,6 +862,18 @@ export function buildEnvironment(
     const { patches, lines } = ewsPitCarpet(rostrumSide, bounds, trackLength, trackWidth);
     floor.material = keep(barnFloor(club.noise, patches, { carpet: [0.036, 0.162, 0.023], bare: [0.15, 0.147, 0.136] }));
     if (lines.length > 0) linesOnFloor(keep, hall, lines, -0.0015, 0.7);
+  }
+  if (kettering) {
+    const ahead: [number, number] = [Math.round(Math.cos(placement.facing)), Math.round(Math.sin(placement.facing))];
+    const lines = ketteringCourts(bounds, ahead, trackLength, trackWidth);
+    if (lines.length > 0) linesOnFloor(keep, hall, lines, -0.002, 0.4);
+    // The floor goes on past the front of the store, to the doors in the end wall.
+    const [w, d] = ahead[0] === 0 ? [KETTERING_STORE, hallD] : [hallW, KETTERING_STORE];
+    const more = new THREE.Mesh(keep(scaleUv(new THREE.PlaneGeometry(w, d), w / FLOOR_TILE, d / FLOOR_TILE)), floorMaterial);
+    more.rotation.x = -Math.PI / 2;
+    more.position.set(cx - (ahead[1] * (hallW + KETTERING_STORE)) / 2, -0.003, cz + (ahead[0] * (hallD + KETTERING_STORE)) / 2);
+    more.receiveShadow = true;
+    hall.add(more);
   }
   /** Puts something where this is in a wall's own frame. */
   const stand = (object: THREE.Object3D, wall: keyof typeof wallSides, place: THREE.Matrix4) =>
@@ -1013,7 +1028,7 @@ export function buildEnvironment(
       roughness: 0.9,
     })
   );
-  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : ews ? EWS_ROLLS : FOD_ROLLS);
+  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth, right: trackLength, top: 0, left: 0 }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : ews ? EWS_ROLLS : kettering ? KETTERING_ROLLS : FOD_ROLLS);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -1045,6 +1060,7 @@ export function buildEnvironment(
       carpetMaterial.normalMap = normal;
       carpetMaterial.normalScale.set(0.8, 0.8);
       if (holbeach || rug) carpetMaterial.color.setRGB(1.85, 1.92, 2.05); // black
+      else if (kettering) carpetMaterial.color.setRGB(4.4, 4.05, 3.75); // dark grey
       else if (hallKind) carpetMaterial.color.setRGB(2.3, 2.2, 2.12); // black, without the club's touch of blue
       else carpetMaterial.color.setScalar(1.8); // the baked colour is a touch dark
       carpetMaterial.bumpMap = null;
@@ -1059,7 +1075,7 @@ export function buildEnvironment(
   const plastic = keep(new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.38 }));
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
-  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : ews ? "pipe_ews" : "pipe_diff"], [wood, "pine_diff"]] as const) {
+  for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : ews ? "pipe_ews" : kettering ? "pipe_kettering" : "pipe_diff"], [wood, "pine_diff"]] as const) {
     picture(`/textures/downpipe/${file}.jpg`, true)
       .then((map) => {
         material.map = map;
@@ -1122,7 +1138,18 @@ export function buildEnvironment(
   // screwed together, with a translucent strap loop ("woggle") on the end
   // of oval pieces.
   const barrierMaterial = keep(new THREE.MeshStandardMaterial({ color: ews ? 0x3a3d44 : 0xdcd9d0, roughness: ews ? 0.36 : 0.75 }));
-  void Promise.all([
+  if (kettering) {
+    // (black, with striped tape along the top)
+    barrierMaterial.color.set(0x222326);
+    barrierMaterial.roughness = 0.5;
+    picture("/textures/tape/tape_kettering.jpg", true)
+      .then((map) => {
+        barrierMaterial.map = map;
+        barrierMaterial.color.set(0xffffff);
+        barrierMaterial.needsUpdate = true;
+      })
+      .catch(() => undefined);
+  } else void Promise.all([
     picture("/textures/tape/tape_diff.jpg", true),
     picture("/textures/tape/tape_nor_gl.jpg", false),
   ])
@@ -1199,7 +1226,7 @@ export function buildEnvironment(
     const length = Math.hypot(endX - startX, endZ - startZ);
 
     // (the other clubs' are white pipe, like the edge's)
-    const beam = hallKind && !ews
+    const beam = hallKind && !ews && !kettering
       ? new THREE.Mesh(keep(beamGeometry(length, BEAM_W, BEAM_H, BEAM_CORNER, PIPE_LENGTH, beamIndex * 0.37)), plastic)
       : new THREE.Mesh(keep(beamGeometry(length)), barrierMaterial);
     beam.position.set((startX + endX) / 2, 0, (startZ + endZ) / 2);
@@ -1458,7 +1485,34 @@ export function buildEnvironment(
   if (fod) hall.add(foldingStage());
   else if (holbeach) hall.add(trussStage());
   else if (rug) buildRugSide({ keep, hall, picture, placement, side: rostrumSide, margins, bounds, trackLength, trackWidth, rostrumHeight, tables: ownTables });
+  else if (kettering) hall.add(lowBoxes());
   else if (!ews) hall.add(rostrum); // (the drivers are on its balcony)
+
+  /**
+   * The Kettering club's: low wooden boxes end to end, 30 cm deep, dark brown with an
+   * aluminium edge along the front and a hand hole in each end.
+   */
+  function lowBoxes() {
+    const DEEP = 0.3;
+    const FRONT = 0.29; // (the drivers' feet are in the middle of it)
+    const group = new THREE.Group();
+    group.position.copy(rostrum.position);
+    group.rotation.copy(rostrum.rotation);
+    const paint = (color: number, roughness: number, metalness = 0) => keep(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+    const [brown, top, alu, hole] = [paint(0x35241e, 0.5), paint(0x2c211d, 0.6), paint(0xb4b6b8, 0.4, 0.55), paint(0x070708, 0.9)];
+    const count = Math.max(1, Math.round(span / 1.5));
+    const long = span / count;
+    const mid = FRONT - DEEP / 2;
+    for (let i = 0; i < count; i += 1) {
+      const z = -span / 2 + (i + 0.5) * long;
+      box(keep, group, brown, [DEEP, rostrumHeight - 0.012, long - 0.008], [mid, (rostrumHeight - 0.012) / 2, z], { cast: true, receive: true });
+      box(keep, group, top, [DEEP - 0.002, 0.012, long - 0.01], [mid, rostrumHeight - 0.006, z], { receive: true });
+      box(keep, group, alu, [0.03, 0.003, long - 0.012], [FRONT - 0.014, rostrumHeight + 0.0005, z]);
+      box(keep, group, alu, [0.003, 0.03, long - 0.012], [FRONT + 0.001, rostrumHeight - 0.014, z]);
+    }
+    for (const s of [-1, 1]) box(keep, group, hole, [0.1, 0.035, 0.004], [mid, rostrumHeight * 0.72, s * (span / 2 - 0.003)]);
+    return group;
+  }
 
   /** The Forest of Dean club stands on a black folding stage, against the hall's own. */
   function foldingStage() {

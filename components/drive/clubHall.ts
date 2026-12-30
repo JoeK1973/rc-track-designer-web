@@ -20,6 +20,7 @@ import * as THREE from "three";
 import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./fodHall";
 import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
 import { buildEwsHall, EWS_SHEET, EWS_WALL, ewsBays, ewsRidge } from "./ewsHall";
+import { buildKetteringHall, KETTERING_GLOW, KETTERING_ROOF, KETTERING_WALL, ketteringBays, ketteringRidge, ketteringSigns, streetMaterial } from "./ketteringHall";
 import { buildRugHall, rugDim, rugLight, RUG_ROOF, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
 import type { HallKind } from "@/lib/hallKind";
 import type { BuiltTrack } from "./trackGeometry";
@@ -69,7 +70,7 @@ const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
 export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
-  kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+  kind === "kettering" ? ketteringRidge(hallLength) : kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -335,7 +336,7 @@ float fine = texture2D(macroNoise, vec2(vAlong.x * 9.0 + wander * 0.5, vAlong.y 
 diffuseColor.rgb *= 0.72 + 0.34 * broad + 0.22 * fine;
 `;
 
-type Patch = { vertexHead: string; vertex: string; fragmentHead: string; colour: string; normal?: string; glow?: string; uniforms?: Record<string, THREE.IUniform>; key?: string };
+type Patch = { vertexHead: string; vertex: string; fragmentHead: string; colour: string; normal?: string; glow?: number; uniforms?: Record<string, THREE.IUniform>; key?: string };
 
 /** A standard material with bits of its own in its shader. */
 function patched(name: string, settings: THREE.MeshStandardMaterialParameters, noise: THREE.Texture, patch: Patch) {
@@ -350,10 +351,10 @@ function patched(name: string, settings: THREE.MeshStandardMaterialParameters, n
       .replace("#include <common>", `#include <common>\n${patch.fragmentHead}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${patch.colour}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${patch.normal ?? ""}`)
-      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${patch.glow ?? ""}`);
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${patch.glow ? `totalEmissiveRadiance += diffuseColor.rgb * ${patch.glow.toFixed(2)};` : ""}`);
   };
   material.customProgramCacheKey = () => `club-hall-${name}${patch.key ?? ""}`;
-  if (name === "roof") material.userData.glow = ROOF_GLOW; // (for headset.ts, which leaves `glow` out)
+  if (patch.glow) material.userData.glow = patch.glow; // (for headset.ts, which leaves `glow` out)
   return material;
 }
 
@@ -386,7 +387,7 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
-  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts and rugHall.ts. */
+  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts, rugHall.ts, ewsHall.ts and ketteringHall.ts. */
   kind?: HallKind;
   /** The middles of the track's own tables. */
   tables?: THREE.Vector3[];
@@ -424,6 +425,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const holbeach = kind === "holbeach";
   const rug = kind === "rugracers";
   const ews = kind === "ews";
+  const kettering = kind === "kettering";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -464,7 +466,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : [0];
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : kettering ? ketteringBays(width) : [0];
   for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
@@ -1270,6 +1272,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     if (holbeach) buildHolbeachHall(tools, stage);
     else if (rug) wallLight = keep(rugLight(buildRugHall(tools), walls, length, width, ridge));
     else if (ews) buildEwsHall(tools, gaps, options.tables ?? []);
+    else if (kettering) buildKetteringHall(tools, gaps);
     else bare = buildFodHall(tools, gaps);
   } else {
     buildWalls();
@@ -1289,7 +1292,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
         vertexHead: WALL_VERTEX_HEAD,
         vertex: WALL_VERTEX,
-        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
+        fragmentHead: kind ? WALL_FRAGMENT_HEAD.replace(/vec3 blockwork\(\) \{[\s\S]*$/, `${rug ? "uniform sampler2D lampMap;\nuniform vec3 hallSize;\n" : ""}vec3 blockwork() {${holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : kettering ? KETTERING_WALL : PAINTED_WALL}}`) : WALL_FRAGMENT_HEAD,
         colour: "diffuseColor.rgb = blockwork();",
         normal: "normal = normalize(normal + normalize(vRight) * blockTilt.x + normalize(vUp) * blockTilt.y);",
         uniforms: wallLight ? { lampMap: { value: wallLight }, hallSize: { value: new THREE.Vector3(width, length, ridge) } } : undefined,
@@ -1299,9 +1302,9 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
         vertexHead: `attribute vec4 info;\nvarying float vKind;\n${along}`,
         vertex: "vKind = info.x;\nvAlong = uv;",
         fragmentHead: ROOF_FRAGMENT_HEAD,
-        colour: rug ? `${ROOF_FRAGMENT}\ndiffuseColor.rgb *= ${RUG_ROOF.toFixed(2)};` : ROOF_FRAGMENT,
-        key: rug ? "-rug" : "",
-        glow: "totalEmissiveRadiance += diffuseColor.rgb * " + ROOF_GLOW.toFixed(2) + ";",
+        colour: rug ? `${ROOF_FRAGMENT}\ndiffuseColor.rgb *= ${RUG_ROOF.toFixed(2)};` : kettering ? KETTERING_ROOF : ROOF_FRAGMENT,
+        key: rug ? "-rug" : kettering ? "-kettering" : "",
+        glow: kettering ? KETTERING_GLOW : ROOF_GLOW,
       }),
     oak: () =>
       patched("oak", { vertexColors: true, roughness: 0.45 }, noise, {
@@ -1318,10 +1321,11 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, transparent: true, opacity: 0.1, depthWrite: false }),
     mesh: () =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, map: keep(makeMeshTexture(anisotropy)) }),
-    view: () => viewMaterial(noise, holbeach ? HOLBEACH_VIEW : undefined),
+    view: () => (kettering ? streetMaterial(noise) : viewMaterial(noise, holbeach ? HOLBEACH_VIEW : undefined)),
     sign: () => {
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-      picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.png", true)
+      if (kettering) material.map = keep(ketteringSigns(anisotropy));
+      else picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.png", true)
         .then((map) => {
           material.map = map;
           material.needsUpdate = true;
