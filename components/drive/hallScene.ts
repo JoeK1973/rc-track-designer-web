@@ -240,8 +240,8 @@ const PIPE_CORNER = 0.011;
 const PIPE_WOOD = 0.092;
 /** The tape texture covers once round the beam and 0.3 m along it. */
 const TAPE_TILE = 0.3;
-/** How high a flexible barrier's hose stands. */
-const HOSE_H = 0.038;
+/** How high a flexible barrier's strip stands. */
+const HOSE_H = 0.018;
 /**
  * A curve: two flat strips of flexible PVC on edge, one each side of a wooden
  * dowel at each end, which slides into the next piece and is taped there.
@@ -418,30 +418,29 @@ function addStrips({ positions, normals, indices }: Soup, points: Spot[]) {
 }
 
 /**
- * The flexible barriers, from the Rug Racers' photos: a low rounded hose in red
- * and white bands, held down with grey tape across it (the game's _build_hoses).
+ * The flexible barriers, from the Rug Racers' photos: the low rubber strip that
+ * covers cables, flat underneath with sloping sides, in red and white bands. The
+ * grey tape that holds it down sticks out from under it (the game's _build_hoses).
  */
 function addHoses(keep: Keep, hall: THREE.Group, runs: Spot[][]) {
   if (runs.length === 0) return;
-  const soup = (): Soup => ({ positions: [], normals: [], uvs: [], indices: [] });
-  const [hose, bands] = [soup(), soup()];
+  const hose: Soup = { positions: [], normals: [], uvs: [], indices: [] };
+  const section = [[0.5, 0], [0.5, 0.15], [0.25, 0.92], [0.2, 1], [-0.2, 1], [-0.25, 0.92], [-0.5, 0.15], [-0.5, 0], [0.5, 0]].map(([x, y]): [number, number] => [x * FLEX_WIDE, y * HOSE_H]);
   const skirts: FloorLine[] = [];
-  const grey = 0x7f8286;
   for (const points of runs) {
-    sweep(hose, points, FLEX_WIDE, HOSE_H, HOSE_H * 0.49);
+    sweep(hose, points, FLEX_WIDE, HOSE_H, 0, section);
     const steps = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
     const total = steps.reduce((sum, s) => sum + s, 0);
-    // Tape at both ends and about every 1.5 m.
-    const gaps = Math.max(1, Math.round(total / 1.5));
+    // Tape near both ends and about every 70 cm.
+    const gaps = Math.max(1, Math.round(total / 0.7));
     for (let k = 0; k <= gaps; k += 1) {
-      let at = Math.min(Math.max(total - 0.04, 0.04), Math.max(0.04, (total * k) / gaps));
+      let at = Math.min(Math.max(total - 0.09, 0.09), Math.max(0.09, (total * k) / gaps));
       let i = 0;
       while (i < steps.length - 1 && at > steps[i]) at -= steps[i++];
       const u = heading(points[i], points[i + 1]);
       const far = Math.min(at, steps[i]);
       const mid = { x: points[i].x + u.x * far, y: points[i].y + u.y * far };
-      sweep(bands, [{ x: mid.x - u.x * 0.024, y: mid.y - u.y * 0.024 }, { x: mid.x + u.x * 0.024, y: mid.y + u.y * 0.024 }], FLEX_WIDE * 1.05, HOSE_H * 1.05, HOSE_H * 0.5);
-      skirts.push([[mid.x + u.y * 0.05, mid.y - u.x * 0.05], [mid.x - u.y * 0.05, mid.y + u.x * 0.05], 0.048, grey]);
+      skirts.push([[mid.x - u.x * 0.055, mid.y - u.y * 0.055], [mid.x + u.x * 0.055, mid.y + u.y * 0.055], FLEX_WIDE + 0.05, 0x5c5f64]);
     }
   }
   // Its bands, 15 cm each: half of TAPE_TILE.
@@ -458,21 +457,15 @@ function addHoses(keep: Keep, hall: THREE.Group, runs: Spot[][]) {
   skin.wrapS = THREE.RepeatWrapping;
   skin.wrapT = THREE.RepeatWrapping;
   skin.anisotropy = 8;
-  for (const [parts, material] of [
-    [hose, new THREE.MeshStandardMaterial({ map: skin, roughness: 0.45 })],
-    [bands, new THREE.MeshStandardMaterial({ color: grey, roughness: 0.6 })],
-  ] as const) {
-    const mesh = new THREE.Mesh(keep(soupGeometry(parts)), keep(material));
-    mesh.castShadow = parts === hose;
-    mesh.receiveShadow = true;
-    hall.add(mesh);
-  }
+  const mesh = new THREE.Mesh(keep(soupGeometry(hose)), keep(new THREE.MeshStandardMaterial({ map: skin, roughness: 0.45 })));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  hall.add(mesh);
   linesOnFloor(keep, hall, skirts, 0.0022, 0.6);
 }
 
 /** Adds a beam like beamGeometry's, bent along a line of points on the floor. */
-function sweep({ positions, uvs, indices }: Soup, points: Spot[], wide: number, high: number, corner: number) {
-  const section = beamSection(wide, high, corner);
+function sweep({ positions, uvs, indices }: Soup, points: Spot[], wide: number, high: number, corner: number, section = beamSection(wide, high, corner)) {
   const n = section.length;
   const base = positions.length / 3;
   const along: number[] = [0];

@@ -16,7 +16,7 @@ export const MOST_POINTS = 60;
 const NEAREST = 0.02;
 /** No point is further than this from the middle (m). */
 const FURTHEST = 60;
-export const FLEX_WIDE = 0.055;
+export const FLEX_WIDE = 0.085;
 export const TAPE_WIDE = 0.05;
 /** The curve is made of short straight barriers: each turns about this much at most (degrees), and is this long at most (m). */
 const STEP_ANGLE = 8;
