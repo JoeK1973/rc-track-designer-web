@@ -1,0 +1,22 @@
+// The Worker that keeps clubs' requests for their hall (see README.md).
+{
+  "name": "rc-hall-requests",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "PROJECT": "rc-track-sim-2519",
+    "KEYS_URL": "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
+    "PROFILES_URL": "https://firestore.googleapis.com/v1/projects/rc-track-sim-2519/databases/(default)/documents/profiles/",
+    // Bytes. The account's free 10 GB is shared with the replays, which stop at 9 GB: this keeps the two within it.
+    "MOST_IN_ALL": 900000000,
+    "MOST_EACH": 100000000,
+    "MOST_ONE": 15000000,
+    // Requests a day: from one place (anyone can send one, signed in or not), and from everyone.
+    "MOST_A_DAY": 5,
+    "MOST_A_DAY_IN_ALL": 40
+  },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "rc-hall-requests" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "rc-hall-requests", "database_id": "857f6f74-d1b4-4dfd-ad42-2c078f9b90e9", "migrations_dir": "migrations" }]
+}

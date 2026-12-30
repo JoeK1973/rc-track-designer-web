@@ -171,6 +171,9 @@ export default function Header() {
             <Link href="/public-tracks" className="nav-dropdown-item" role="menuitem">
               Public Tracks
             </Link>
+            <Link href="/hall-request" className="nav-dropdown-item" role="menuitem">
+              Request Your Club&apos;s Hall
+            </Link>
           </div>
         </div>
 

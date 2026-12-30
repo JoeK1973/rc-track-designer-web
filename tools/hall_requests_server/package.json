@@ -1,0 +1,10 @@
+{
+  "name": "rc-hall-requests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/check.mjs",
+    "pretend": "node test/pretend.mjs"
+  },
+  "devDependencies": { "wrangler": "4.177.0" }
+}
