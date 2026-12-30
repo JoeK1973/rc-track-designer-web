@@ -114,6 +114,9 @@ saved choices: `components/drive/simPrefs.ts`. Closing a drive returns to the me
 - The car has throttle and brake only (no reverse). Space is the marshal: it puts
   the car back in the middle of the lane, facing the way the race goes
   (`laneLine.ts`). `R` resets to the start line
+- A lap only counts if it goes all the way round (`lapGates.ts`, the game's
+  `lap_gates.gd`). Miss part of the track out and it says so at once; the marshal
+  then puts the car back where it left the track, with the clock still running
 - A race information board (`infoBoard.ts`) and a TV (`raceTv.ts`) hang on the
   walls where the track's settings put them (`lib/hallBoards.ts`). Race meetings
   run themselves on a countdown, with an announcer (`lib/online/announcer.ts`,

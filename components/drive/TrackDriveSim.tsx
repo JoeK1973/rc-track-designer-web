@@ -27,6 +27,7 @@ const VR_EYE_AHEAD = 0.56;
 const EYE_MAX = 2.0;
 import { buildCarModel, LIVERIES, liveriesFor, liveryFor, type LiveryId } from "./carModel";
 import { buildDistanceField, marshalPose, marshalToLine } from "./laneLine";
+import { LapGates } from "./lapGates";
 import { LINE_STYLES, buildRacingLine, makeRacingLineMesh, type LineStyle } from "./racingLine";
 import { Ghost, layoutKey } from "./ghost";
 import { createInfoBoard } from "./infoBoard";
@@ -1201,6 +1202,8 @@ function SimOnTrack({
     // The racing line on the carpet (L, or the key chosen in Options): built
     // once per track, drawn for the car's top speed and the chosen colours.
     const racingLine = buildRacingLine(barrierField, track.startLine);
+    // The gates a lap has to go through, so that one that misses some of the track out doesn't count.
+    const gates = new LapGates(racingLine, barrierField, track);
     const linePrefs = loadSimPrefs();
     const lineState = {
       mesh: null as THREE.Mesh | null,
@@ -1347,6 +1350,7 @@ function SimOnTrack({
 
     const resetCar = () => {
       car = createCarState(track.start.x, track.start.y, track.start.heading);
+      gates.begin();
       lapStart = null;
       lapValid = true;
       cameraState.initialised = false;
@@ -1373,13 +1377,17 @@ function SimOnTrack({
       const past = trail.find((p) => simTime - p.t <= 1.5);
       const travel = past ? { x: car.x - past.x, y: car.y - past.y } : null;
       // Facing the way the track goes, towards the racing line.
-      const pose = racingLine ? marshalToLine(barrierField, car, racingLine.points) : marshalPose(barrierField, car, travel);
+      const near = racingLine ? marshalToLine(barrierField, car, racingLine.points) : marshalPose(barrierField, car, travel);
+      // Over a barrier, or after a cut: back to the last gate it went through.
+      const back = lapStart !== null ? gates.backTo(near) : null;
+      if (back) gates.cut = false;
+      const pose = back ?? near;
       car = createCarState(pose.x, pose.y, pose.heading);
       trail.length = 0;
       // Being put back on the track doesn't count as crossing the line.
       if (track.startLine) previousSide = lineSide(car.x, car.y);
       cameraState.initialised = false;
-      showToast("Marshal");
+      showToast(back ? "Marshal: back to where you left the track" : "Marshal");
     };
 
     /** In a room: ready for the next race, or not after all. */
@@ -2224,6 +2232,7 @@ function SimOnTrack({
     };
 
     const startLap = () => {
+      gates.begin();
       lapStart = simTime;
       lapValid = true;
       lapClass = settingsRef.current.speedClass;
@@ -2235,12 +2244,20 @@ function SimOnTrack({
     };
     const updateLaps = () => {
       if (!track.startLine) return;
+      const home = (race.active && race.finished) || (versus.active && (versus.finished || versus.over));
+      if (lapStart !== null && gates.moved(previous, car) && !home) {
+        const key = bound.marshal.find(Boolean);
+        showToast(`Track cut: this lap won't count. ${key ? keyLabel(key) : "The marshal"} puts you back`);
+      }
       const side = lineSide(car.x, car.y);
       if (withinLine(car.x, car.y)) {
         if (previousSide < 0 && side >= 0) {
           if (lapStart === null) startLap();
-          else if (simTime - lapStart > 2) {
+          else if (gates.ok && gates.done === 0 && !gates.cut && lapValid) {
+            // (the marshal put it back just behind the line: the same lap goes on)
+          } else if (simTime - lapStart > 2) {
             const time = simTime - lapStart;
+            lapValid = lapValid && gates.round();
             const whole = lapValid && lapClass !== "" && !onlineRef.current;
             if (ghostRuns()) ghost.endLap(time, whole);
             if (whole) recordsRef.current?.lap(lapClass, time, setupNameRef.current);
@@ -2585,6 +2602,7 @@ function SimOnTrack({
         car = createCarState(pose.x, pose.y, pose.heading);
         trail.length = 0;
         laps = 0;
+        gates.begin();
         lapStart = null;
         lapValid = true;
         lastLap = null;
@@ -2619,6 +2637,7 @@ function SimOnTrack({
         car = createCarState(pose.x, pose.y, pose.heading);
         trail.length = 0;
         laps = 0;
+        gates.begin();
         lapStart = null;
         lapValid = true;
         lastLap = null;
@@ -2642,6 +2661,7 @@ function SimOnTrack({
       car = createCarState(pose.x, pose.y, pose.heading);
       trail.length = 0;
       laps = 0;
+      gates.begin();
       lapStart = null;
       lapValid = true;
       lastLap = null;
@@ -2682,6 +2702,7 @@ function SimOnTrack({
       car = createCarState(pose.x, pose.y, pose.heading);
       trail.length = 0;
       laps = 0;
+      gates.begin();
       lapStart = null;
       lapValid = true;
       lastLap = null;
@@ -2750,7 +2771,7 @@ function SimOnTrack({
         lap: formatTime(lapStart === null ? null : simTime - lapStart),
         last: formatTime(lastLap),
         best: formatTime(bestLap),
-        valid: lapValid,
+        valid: lapValid && !gates.cut,
         speedKmh: Math.abs(car.forwardSpeed) * 3.6,
         speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current),
         places: [],
@@ -3173,7 +3194,7 @@ function SimOnTrack({
     // Development-only hook for inspecting the scene from the browser console.
     const debug = { freeCamera: false };
     if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, boards, versus, ghost, ghostState, lapClass: () => lapClass, getOpponents: () => opponents, attachOnline: startOnline, OnlineRace, replay: replayRef, recorder, player, watch: () => watchPlaces[watchAt] };
+      (window as unknown as { __rcSim?: unknown }).__rcSim = { debug, camera, scene, renderer, THREE, carModel, getCar: () => car, derived: derivedRef, openMenu, vrMenu, marshal, gates, laps: () => ({ laps, lapStart, lapValid, lastLap, bestLap }), boards, versus, ghost, ghostState, lapClass: () => lapClass, getOpponents: () => opponents, attachOnline: startOnline, OnlineRace, replay: replayRef, recorder, player, watch: () => watchPlaces[watchAt] };
     }
 
     // Main loop ---------------------------------------------------------
@@ -3295,6 +3316,7 @@ function SimOnTrack({
           if (versus.ahead[i]) d.lapStart = simTime;
         });
         if (versus.ahead[opponents.length]) {
+          gates.beginAt(car);
           lapStart = simTime;
           lapClass = "";
         }
@@ -3313,6 +3335,7 @@ function SimOnTrack({
         online?.markRacing();
         // From a grid past the line the clock runs from the start signal.
         if (race.ahead && !race.watching) {
+          gates.beginAt(car);
           lapStart = simTime;
           lapClass = "";
         }
@@ -3480,7 +3503,7 @@ function SimOnTrack({
             rate.on && headset
               ? `Work ${keeper.workMs.toFixed(1)} ms   Picture ${pictureDrawn()}%`
               : track.startLine
-              ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid ? "" : " (invalid)"}`
+              ? `Lap ${formatTime(lapStart === null ? null : simTime - lapStart)}${lapValid && !gates.cut ? "" : " (cut)"}`
               : "No start line – draw one in the designer",
             practice.active && !practice.finished && !race.active
               ? `Timed practice  ${(() => {
