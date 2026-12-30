@@ -44,6 +44,11 @@ If you use the Firebase CLI from the project directory, deploy the Firestore rul
 firebase deploy --only firestore:rules
 ```
 
+## Hall requests
+
+Clubs send the sizes and pictures of their indoor track from `/hall-request`; administrators see, download and delete
+them in `/admin`. They are kept on Cloudflare: see `tools/hall_requests_server/README.md`.
+
 ## Drive mode (3D / VR simulator)
 
 This is a separate copy of RC Track Designer with a **Drive Track** button in the

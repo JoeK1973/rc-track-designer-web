@@ -13,6 +13,7 @@ import {
   doc,
   type Timestamp,
 } from "firebase/firestore";
+import HallRequestsAdmin from "@/components/HallRequestsAdmin";
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import {
@@ -51,6 +52,9 @@ function formatDate(value: Timestamp | null | undefined) {
     return "—";
   }
 }
+
+// (for the server that keeps the hall requests)
+const adminToken = async () => (await auth.currentUser?.getIdToken()) ?? "";
 
 export default function AdminPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -317,6 +321,8 @@ export default function AdminPage() {
 
         {errorMessage && <div className="admin-alert admin-alert-error" role="alert">{errorMessage}</div>}
         {successMessage && <div className="admin-alert admin-alert-success" role="status">{successMessage}</div>}
+
+        <HallRequestsAdmin getToken={adminToken} />
 
         <section className="admin-card">
           <div className="admin-card-toolbar">

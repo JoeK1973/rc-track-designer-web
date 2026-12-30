@@ -163,6 +163,7 @@ export default function Home() {
 
       <footer className="hp-footer">
         <span>© {new Date().getFullYear()} RC Track Designer</span>
+        <Link href="/hall-request">Request your club&apos;s hall</Link>
         <Link href="/public-tracks">Browse public tracks</Link>
       </footer>
     </main>
