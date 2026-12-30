@@ -21,9 +21,10 @@ import * as XLSX from "xlsx";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
   length: number;
   bend?: number;
+  pts?: number[];
   rotation: number;
   x: number;
   y: number;
@@ -106,7 +107,7 @@ function getRequiredEndpoints(
   trackLength: number,
   trackWidth: number
 ): CanvasPoint[] {
-  if (piece.type === "yellow-marker" || piece.type === "red-marker") {
+  if (piece.type === "yellow-marker" || piece.type === "red-marker" || piece.type === "flex" || piece.type === "tape") {
     return [];
   }
 
@@ -269,6 +270,8 @@ function calculatePickingList(
   const straightLengths = new Map<number, number>();
   const ovalLengths = new Map<number, number>();
   const curveLengths = new Map<number, number>();
+  const flexLengths = new Map<number, number>();
+  let tape = 0;
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -295,6 +298,10 @@ function calculatePickingList(
       );
     } else if (piece.type === "arc") {
       curveLengths.set(pieceLength(piece), (curveLengths.get(pieceLength(piece)) ?? 0) + 1);
+    } else if (piece.type === "flex") {
+      flexLengths.set(piece.length, (flexLengths.get(piece.length) ?? 0) + 1);
+    } else if (piece.type === "tape") {
+      tape += piece.length;
     } else if (piece.type === "yellow-marker") {
       yellowMarker += 1;
     } else if (piece.type === "red-marker") {
@@ -333,6 +340,11 @@ function calculatePickingList(
   Array.from(curveLengths.entries())
     .sort(([a], [b]) => a - b)
     .forEach(([length, quantity]) => rows.push({ key: `arc-${length}`, label: `${formatLength(length)} Curve`, quantity }));
+
+  Array.from(flexLengths.entries())
+    .sort(([a], [b]) => a - b)
+    .forEach(([length, quantity]) => rows.push({ key: `flex-${length}`, label: `${formatLength(length)} Flexible`, quantity }));
+  if (tape > 0) rows.push({ key: "tape", label: `${formatLength(Math.round(tape * 10) / 10)} Masking tape`, quantity: 1 });
 
   if (yellowMarker > 0) {
     rows.push({
@@ -509,13 +521,14 @@ function TrackPreview({ track }: { track: TrackDesign }) {
           className="track-preview-svg"
         >
           {pieces.map((piece) => {
-            if (piece.type === "arc") {
+            if (piece.type === "arc" || piece.type === "flex" || piece.type === "tape") {
               return (
                 <polyline
                   key={piece.instanceId}
                   points={piecePath(piece, trackLength, trackWidth).map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
                   className="track-preview-svg-piece"
+                  style={piece.type === "flex" ? { stroke: "#dc2626" } : piece.type === "tape" ? { stroke: "#d8a900" } : undefined}
                 />
               );
             }

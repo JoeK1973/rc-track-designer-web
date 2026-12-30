@@ -27,6 +27,7 @@ import {
   type HallBoard,
   cornerOf,
   CORNERS,
+  cornerBounds,
   cornerSpot,
   TIMING_SIZE,
   type Corner,
@@ -422,7 +423,7 @@ function HallPlan({
   const line = Math.max(w, h) / 80;
   const spot = rostrumPlacement(rostrum, trackLength, trackWidth, margins, own, hall);
   const spots = placeBoards(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, {});
-  const corner = cornerSpot(boards, rostrum, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, spot);
+  const corner = cornerSpot(boards, rostrum, cornerBounds(hall, { minX: x, maxX: x + w, minZ: y, maxZ: y + h }, trackLength, trackWidth), spot);
   const upright = rostrum === "left" || rostrum === "right";
   const [sw, sh] = upright ? [1.33, spot.span] : [spot.span, 1.33];
   // With the steps at its ends.

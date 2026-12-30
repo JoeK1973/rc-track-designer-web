@@ -52,7 +52,8 @@ import {
 import { flipGrid, gridRotation, gridRow, moveGrid, rotateGrid } from "@/lib/gridPositions";
 import { copiedSet, copyOf, isShared, offeredSets, setLabel } from "@/lib/trackSets";
 import jsPDF from "jspdf";
-import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
+import { ARC_MIN_LENGTH, arcApex, arcInward, bendThrough, cleanBend, pieceEnds, pieceLength, piecePath, SMOOTH_SNAP, smoothBend } from "@/lib/arcPiece";
+import { flexPoints, isFlexType, MOST_POINTS, middlesOf, savedFlex, type FlexType } from "@/lib/flexPiece";
 import dynamic from "next/dynamic";
 
 // The 3D driving simulator (three.js + WebXR) is only loaded when opened.
@@ -62,7 +63,7 @@ const TrackDriveSim = dynamic(() => import("@/components/drive/TrackDriveSim"), 
 
 type Piece = {
   id: string;
-  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
   length: number;
   quantity?: number;
 };
@@ -90,6 +91,8 @@ type PlacedPiece = Piece & {
   rotation: number;
   /** A curve's bend (see lib/arcPiece). */
   bend?: number;
+  /** A flexible barrier's or strip of tape's points (see lib/flexPiece). */
+  pts?: number[];
   locked?: boolean;
 };
 
@@ -104,6 +107,13 @@ type Measurement = {
   end: CanvasPoint;
   distance: number;
 };
+
+const NO_FLEX: FlexDraft = { points: [], at: null, snap: null };
+/** How near a flexible barrier's point snaps to another barrier's end (m). */
+const FLEX_SNAP = 0.12;
+
+/** The flexible barrier or tape being drawn: its points so far, and where the next would go (metres). */
+type FlexDraft = { points: CanvasPoint[]; at: CanvasPoint | null; snap: CanvasPoint | null };
 
 /** The curve being drawn, as far as it's got (metres). */
 type ArcDraft = { at: CanvasPoint; snap: CanvasPoint | null; a?: CanvasPoint; b?: CanvasPoint; bend: number; smooth: boolean };
@@ -209,6 +219,8 @@ function sortAvailablePieces(a: Piece, b: Piece) {
     straight: 0,
     oval: 1,
     arc: 1.5,
+    flex: 1.6,
+    tape: 1.7,
     "yellow-marker": 2,
     "red-marker": 3,
   };
@@ -249,6 +261,8 @@ function getPrintPieceColour(
   if (piece.type === "yellow-marker") return "#facc15";
   if (piece.type === "red-marker") return "#dc2626";
   if (piece.type === "arc") return "#646464";
+  if (piece.type === "flex") return "#dc2626";
+  if (piece.type === "tape") return "#d8a900";
 
   return getTrackPrintColour(piece.length);
 }
@@ -270,6 +284,17 @@ function hexToRgb(hex: string): [number, number, number] {
     (numberValue >> 8) & 255,
     numberValue & 255,
   ];
+}
+
+/** Where a flexible barrier's or tape's length is written: beside its middle. */
+function flexLabelAt(line: CanvasPoint[], gap: number): CanvasPoint {
+  const i = Math.floor((line.length - 1) / 2);
+  const a = line[i];
+  const b = line[i + 1] ?? a;
+  const far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const out = { x: (b.y - a.y) / far, y: -(b.x - a.x) / far };
+  const way = out.y < 0 || (out.y === 0 && out.x > 0) ? gap : -gap;
+  return { x: (a.x + b.x) / 2 + out.x * way, y: (a.y + b.y) / 2 + out.y * way };
 }
 
 function exportTrackLayoutPdf(
@@ -528,6 +553,18 @@ function exportTrackLayoutPdf(
       pdf.setLineCap("butt");
       const { at, out } = arcApex(piece, trackLength, trackWidth);
       drawPdfLabel(formatLength(pieceLength(piece)), toPdfX(at.x + out.x * 0.7), toPdfY(at.y + out.y * 0.7));
+      continue;
+    }
+    if (isFlexType(piece.type)) {
+      const path = piecePath(piece, trackLength, trackWidth);
+      if (piece.type === "tape") pdf.setLineWidth(Math.max(0.6, 0.05 * scale));
+      pdf.setLineCap("round");
+      for (let i = 1; i < path.length; i += 1) {
+        pdf.line(toPdfX(path[i - 1].x), toPdfY(path[i - 1].y), toPdfX(path[i].x), toPdfY(path[i].y));
+      }
+      pdf.setLineCap("butt");
+      const at = flexLabelAt(path, 0.5);
+      drawPdfLabel(formatLength(piece.length), toPdfX(at.x), toPdfY(at.y));
       continue;
     }
     pdf.line(
@@ -873,6 +910,16 @@ const [startLineMode, setStartLineMode] = useState(false);
 // Drawing a curve: click its two ends, then bend the line and click again.
 const [arcMode, setArcMode] = useState(false);
 const [arcDraft, setArcDraft] = useState<ArcDraft | null>(null);
+// Drawing a flexible barrier or masking tape: click each of its points, then
+// the last one again to finish.
+const [flexMode, setFlexMode] = useState<FlexType | "">("");
+const [flexDraft, setFlexDraft] = useState<FlexDraft>(NO_FLEX);
+// A selected one's point being dragged, and the one picked last (Delete takes it out).
+const flexDragRef = useRef<{ id: string; index: number; moved: boolean; x: number; y: number } | null>(null);
+const [flexPoint, setFlexPoint] = useState<{ id: string; index: number } | null>(null);
+const [flexSnap, setFlexSnap] = useState<CanvasPoint | null>(null);
+// Where a flexible barrier was picked up, from its middle (% of the track).
+const movingOffsetRef = useRef({ x: 0, y: 0 });
 // A selected curve's handle being dragged: its ends, or its apex.
 const arcDragRef = useRef<{ id: string; handle: "a" | "b" | "apex"; shape: number; moved: boolean } | null>(null);
 const [arcDragging, setArcDragging] = useState<{ id: string; smooth: boolean; snap: CanvasPoint | null } | null>(null);
@@ -1150,6 +1197,8 @@ useEffect(() => {
       setStartLineMode(false);
       setArcMode(false);
       setArcDraft(null);
+      setFlexMode("");
+      setFlexDraft(NO_FLEX);
       setGridPositions(cleanGrid(data.gridPositions));
       setSelectedGrid([]);
       setGridMode(false);
@@ -1393,7 +1442,7 @@ const inventoryIssues = useMemo(() => {
 
     const usedCounts = new Map<string, number>();
     for (const piece of placedPieces) {
-      if (piece.type === "arc") continue; // made to measure: not in track sets
+      if (piece.type === "arc" || isFlexType(piece.type)) continue; // made to measure: not in track sets
       const key = keyForPiece(piece);
       usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1);
     }
@@ -1483,8 +1532,10 @@ const inventoryIssues = useMemo(() => {
   }
 
 function getPieceEndpoints(
-  piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">
+  piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type" | "pts">
 ): [CanvasPoint, CanvasPoint] {
+  if (isFlexType(piece.type)) return pieceEnds(piece, safeLength, safeWidth);
+
   const centreX = (piece.x / 100) * safeLength;
   const centreY = (piece.y / 100) * safeWidth;
 
@@ -1523,14 +1574,22 @@ function getPieceEndpoints(
 function pieceInward(piece: PlacedPiece, end: CanvasPoint): CanvasPoint {
   const [a, b] = getPieceEndpoints(piece);
   const atEnd = distanceBetween(end, b) < distanceBetween(end, a);
+  if (isFlexType(piece.type)) {
+    const line = piecePath(piece, safeLength, safeWidth);
+    const [from, to] = atEnd ? [line[line.length - 1], line[line.length - 2]] : [line[0], line[1]];
+    const far = distanceBetween(from, to) || 1;
+    return { x: (to.x - from.x) / far, y: (to.y - from.y) / far };
+  }
   return arcInward(a, b, piece.type === "arc" ? piece.bend ?? 0 : 0, atEnd);
 }
 
 function getRequiredEndpoints(
   piece: PlacedPiece
 ): CanvasPoint[] {
-  // Markers are deliberately not required track endpoints.
+  // Markers are deliberately not required track endpoints, and a flexible
+  // barrier or tape can lie anywhere.
   if (
+    isFlexType(piece.type) ||
     piece.type === "yellow-marker" ||
     piece.type === "red-marker"
   ) {
@@ -1771,6 +1830,8 @@ function calculatePickingList(
   const straightLengths = new Map<number, number>();
   const ovalLengths = new Map<number, number>();
   const curveLengths = new Map<number, number>();
+  const flexLengths = new Map<number, number>();
+  let tape = 0;
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -1800,6 +1861,16 @@ function calculatePickingList(
     if (piece.type === "arc") {
       const length = pieceLength(piece);
       curveLengths.set(length, (curveLengths.get(length) ?? 0) + 1);
+      continue;
+    }
+
+    if (piece.type === "flex") {
+      flexLengths.set(piece.length, (flexLengths.get(piece.length) ?? 0) + 1);
+      continue;
+    }
+
+    if (piece.type === "tape") {
+      tape += piece.length;
       continue;
     }
 
@@ -1848,6 +1919,16 @@ function calculatePickingList(
         section: "Track Pieces",
       });
     });
+
+  Array.from(flexLengths.entries())
+    .sort(([first], [second]) => second - first)
+    .forEach(([length, quantity]) => {
+      rows.push({ key: `flex-${length}`, label: `${formatLength(length)} Flexible`, quantity, section: "Track Pieces" });
+    });
+
+  if (tape > 0) {
+    rows.push({ key: "tape", label: `${formatLength(Math.round(tape * 10) / 10)} Masking tape`, quantity: 1, section: "Track Pieces" });
+  }
 
   if (yellowMarker > 0) {
     rows.push({
@@ -2107,7 +2188,10 @@ function piecesCollide(
   piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type" | "bend">,
   otherPiece: PlacedPiece
 ) {
+    // (a flexible barrier is often laid against another)
     if (
+    isFlexType(piece.type) ||
+    isFlexType(otherPiece.type) ||
     piece.type === "yellow-marker" ||
     piece.type === "red-marker" ||
     otherPiece.type === "yellow-marker" ||
@@ -2246,6 +2330,10 @@ function findDisconnectedEndpoints(
     );
   }
 
+  const flexible = pieces.filter((piece) => piece.type === "flex").map((piece) => piecePath(piece, safeLength, safeWidth));
+  const isBesideFlexible = (endpoint: CanvasPoint) =>
+    flexible.some((line) => line.some((b, i) => i > 0 && pointToSegmentDistance(endpoint, line[i - 1], b) <= CONNECTION_TOLERANCE_METRES));
+
   const requiredEndpoints = pieces.flatMap((piece) =>
     getRequiredEndpoints(piece).map((endpoint) => ({
       instanceId: piece.instanceId,
@@ -2268,6 +2356,10 @@ function findDisconnectedEndpoints(
       );
 
       if (connectedToTrack) {
+        return false;
+      }
+
+      if (isBesideFlexible(endpoint)) {
         return false;
       }
 
@@ -2340,7 +2432,7 @@ function findBoundaryViolations(
      */
     const [start, end] = getPieceEndpoints(piece);
 
-    if (piece.type === "arc") {
+    if (piece.type === "arc" || isFlexType(piece.type)) {
       // By its centre line: a curve may end at the edge, at a slant.
       const amount = Math.max(
         ...piecePath(piece, safeLength, safeWidth).map((p) => Math.max(-p.x, p.x - safeLength, -p.y, p.y - safeWidth))
@@ -2740,6 +2832,9 @@ function snapPiecePosition(
   piece: Pick<PlacedPiece, "x" | "y" | "length" | "rotation" | "type">,
   otherPieces: PlacedPiece[]
 ) {
+ // (it goes just where it's put: only its points snap, as they're drawn)
+ if (isFlexType(piece.type)) return { x: piece.x, y: piece.y, rotation: piece.rotation };
+
  if (piece.type === "yellow-marker") {
   const snapped = snapYellowMarkerPosition(piece, otherPieces);
 
@@ -2801,6 +2896,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
+    if (otherPiece.type === "tape") continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const endpointPairs = [
@@ -2912,6 +3008,7 @@ if (piece.type === "red-marker") {
     | null = null;
 
   for (const otherPiece of otherPieces) {
+    if (otherPiece.type === "tape") continue;
     const [otherStart, otherEnd] = getPieceEndpoints(otherPiece);
 
     const targets = [otherStart, otherEnd];
@@ -3126,7 +3223,7 @@ function clearSelection() {
 }
 
   function startMarqueeSelection(event: React.PointerEvent<HTMLDivElement>) {
-    if (readOnly || measureMode || startLineMode || arcMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
+    if (readOnly || measureMode || startLineMode || arcMode || flexMode || draggingPiece || movingId || event.target !== event.currentTarget) return;
 
     const point = pointToCanvas(event.clientX, event.clientY);
     if (!point) return;
@@ -3142,6 +3239,7 @@ function clearSelection() {
 
     marqueeSelectionRef.current = selection;
     setMarqueeSelection(selection);
+    setFlexPoint(null);
     setSelectedMeasurementIndex(null);
     if (!additive) {
       setSelectedGrid([]);
@@ -3156,6 +3254,7 @@ function clearSelection() {
   function startMoving(event: React.PointerEvent, instanceId: string) {
     if (readOnly) return;
     setSelectedGrid([]);
+    setFlexPoint(null);
     event.stopPropagation();
     event.preventDefault();
     setSelectedMeasurementIndex(null);
@@ -3208,6 +3307,9 @@ function clearSelection() {
     // makes a single-piece move and a multi-piece move one clean undo step.
     movingStartStateRef.current = placedPieces;
     movingDidChangeRef.current = false;
+    // (a long flexible barrier or tape is held where it was picked up)
+    const at = isFlexType(clickedPiece.type) ? pointToCanvas(event.clientX, event.clientY) : null;
+    movingOffsetRef.current = at ? { x: at.x - clickedPiece.x, y: at.y - clickedPiece.y } : { x: 0, y: 0 };
     setMovingId(instanceId);
   }
 
@@ -3224,6 +3326,7 @@ function clearSelection() {
     if (readOnly) return;
     setStartLineMode((current) => !current);
     setArcMode(false);
+    setFlexMode("");
     setMeasureMode(false);
     setGridMode(false);
     setMeasurementStart(null);
@@ -3236,6 +3339,22 @@ function clearSelection() {
   function toggleArcMode() {
     if (readOnly) return;
     setArcMode((current) => !current);
+    setArcDraft(null);
+    setFlexMode("");
+    setMeasureMode(false);
+    setStartLineMode(false);
+    setGridMode(false);
+    setMeasurementStart(null);
+    setMeasurementCurrent(null);
+    setMeasurementSnapPoint(null);
+    clearSelection();
+  }
+
+  function toggleFlexMode(type: FlexType) {
+    if (readOnly) return;
+    setFlexMode((current) => (current === type ? "" : type));
+    setFlexDraft(NO_FLEX);
+    setArcMode(false);
     setArcDraft(null);
     setMeasureMode(false);
     setStartLineMode(false);
@@ -3265,7 +3384,7 @@ function clearSelection() {
         .filter((p) => distanceBetween(at, p) <= 0.35)
         .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
     return (
-      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p)).flatMap(getPieceEndpoints)) ??
+      nearest(placedPieces.filter((p) => p.instanceId !== but && !isMarker(p) && p.type !== "tape").flatMap(getPieceEndpoints)) ??
       nearest([{ x: at.x, y: 0 }, { x: at.x, y: safeWidth }, { x: 0, y: at.y }, { x: safeLength, y: at.y }])
     );
   }
@@ -3279,7 +3398,7 @@ function clearSelection() {
     let best = { bend, smooth: false };
     let gap = SMOOTH_SNAP;
     for (const piece of placedPieces) {
-      if (piece.instanceId === but || isMarker(piece)) continue;
+      if (piece.instanceId === but || isMarker(piece) || piece.type === "tape") continue;
       for (const end of getPieceEndpoints(piece)) {
         for (const atEnd of [false, true]) {
           if (distanceBetween(end, atEnd ? b : a) > 0.02) continue;
@@ -3406,7 +3525,7 @@ function clearSelection() {
     const line = piecePath(piece, safeLength, safeWidth).map((p) => `${p.x},${p.y}`).join(" ");
     const [a, b] = getPieceEndpoints(piece);
     const apex = arcApex(piece, safeLength, safeWidth).at;
-    const idle = !measureMode && !startLineMode && !gridMode && !arcMode;
+    const idle = !measureMode && !startLineMode && !gridMode && !arcMode && !flexMode;
     const handles = selected && selectedPieceIds.size === 1 && !piece.locked && !readOnly && idle;
     const dragging = arcDragging?.id === piece.instanceId ? arcDragging : null;
     const spot = (p: CanvasPoint) => ({ left: `${(p.x / safeLength) * 100}%`, top: `${(p.y / safeWidth) * 100}%` });
@@ -3441,6 +3560,247 @@ function clearSelection() {
           : arcLabel(piece, formatLength(pieceLength(piece)))}
         {dragging?.snap && <div className="snap-indicator" style={spot(dragging.snap)}><span></span></div>}
       </Fragment>
+    );
+  }
+
+  /**
+   * Where a point of a flexible barrier or tape snaps to, or null: the end of a
+   * barrier close by. Tape lies level, upright or at 45 degrees when it's nearly so.
+   */
+  function snapFlex(type: FlexType, at: CanvasPoint, from?: CanvasPoint, but = ""): CanvasPoint | null {
+    if (type === "tape") {
+      if (!from || distanceBetween(at, from) < 0.1) return null;
+      const way = Math.atan2(at.y - from.y, at.x - from.x);
+      const straight = Math.round(way / (Math.PI / 4)) * (Math.PI / 4);
+      if (Math.abs(way - straight) > (3 * Math.PI) / 180) return null;
+      const far = distanceBetween(at, from);
+      return { x: from.x + Math.cos(straight) * far, y: from.y + Math.sin(straight) * far };
+    }
+    return placedPieces
+      .filter((p) => p.instanceId !== but && !isMarker(p) && p.type !== "tape")
+      .flatMap(getPieceEndpoints)
+      .filter((p) => distanceBetween(at, p) <= FLEX_SNAP)
+      .reduce<CanvasPoint | null>((best, p) => (!best || distanceBetween(at, p) < distanceBetween(at, best) ? p : best), null);
+  }
+
+  /** What a piece through these points is, or null: too few, or two on top of each other. */
+  function flexFrom(type: FlexType, points: CanvasPoint[]) {
+    const saved = savedFlex(type, points, safeLength, safeWidth);
+    return saved && saved.pts.length === points.length * 2 ? saved : null;
+  }
+
+  /** Pixels to a metre on the screen now. */
+  const pixelsPerMetre = () => (canvasRef.current?.getBoundingClientRect().width ?? 800) / safeLength;
+
+  function moveFlexDraft(event: React.PointerEvent) {
+    const at = pointOnTrack(event.clientX, event.clientY);
+    if (!at || !flexMode) return;
+    setFlexDraft((draft) => {
+      const snap = snapFlex(flexMode, at, draft.points[draft.points.length - 1]);
+      return { ...draft, at: snap ?? at, snap: flexMode === "tape" ? null : snap };
+    });
+  }
+
+  function clickFlex(event: React.PointerEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    const at = pointOnTrack(event.clientX, event.clientY);
+    if (readOnly || !flexMode || !at || event.button !== 0) return;
+    const { points } = flexDraft;
+    const last = points[points.length - 1];
+    if (last && distanceBetween(at, last) * pixelsPerMetre() <= 9) {
+      finishFlex(points);
+      return;
+    }
+    const next = [...points, snapFlex(flexMode, at, last) ?? at];
+    if (next.length >= MOST_POINTS) finishFlex(next);
+    else setFlexDraft({ points: next, at: null, snap: null });
+  }
+
+  /** Ends what's being drawn at the last point put down. */
+  function finishFlex(points = flexDraft.points) {
+    const saved = flexMode && flexFrom(flexMode, points);
+    if (!flexMode || !saved) return;
+    const instanceId = `${flexMode}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    recordHistory();
+    setPlacedPieces((current) => [...current, { id: flexMode, type: flexMode, instanceId, ...saved }]);
+    setFlexMode("");
+    setFlexDraft(NO_FLEX);
+    setSelectedPieceId(instanceId);
+    setSelectedPieceIds(new Set([instanceId]));
+    setSaveMessage("");
+  }
+
+  /** Takes back the last point put down. */
+  const undoFlexPoint = () => setFlexDraft((draft) => ({ ...draft, points: draft.points.slice(0, -1) }));
+
+  /** A press on one of a selected one's points, or (fresh) on a place between two, which makes a new one there. */
+  function pressFlexPoint(event: React.PointerEvent, piece: PlacedPiece, index: number, fresh?: CanvasPoint) {
+    if (readOnly || event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (fresh) {
+      const points = flexPoints(piece, safeLength, safeWidth);
+      points.splice(index, 0, fresh);
+      if (!changeFlex(piece, points)) return;
+    }
+    flexDragRef.current = { id: piece.instanceId, index, moved: !!fresh, x: event.clientX, y: event.clientY };
+    setFlexPoint({ id: piece.instanceId, index });
+  }
+
+  /** Puts a piece through these points. (remember: a new step to undo) */
+  function changeFlex(piece: PlacedPiece, points: CanvasPoint[], remember = true) {
+    const saved = isFlexType(piece.type) && flexFrom(piece.type, points);
+    if (!saved) return false;
+    if (remember) recordHistory();
+    setPlacedPieces((current) => current.map((p) => (p.instanceId === piece.instanceId ? { ...p, ...saved } : p)));
+    setSaveMessage("");
+    return true;
+  }
+
+  function dragFlexPoint(clientX: number, clientY: number) {
+    const drag = flexDragRef.current;
+    const at = pointOnTrack(clientX, clientY);
+    const piece = drag && placedPieces.find((p) => p.instanceId === drag.id);
+    if (!drag || !at || !piece || !isFlexType(piece.type)) return;
+    if (!drag.moved && Math.hypot(clientX - drag.x, clientY - drag.y) < 3) return;
+    const points = flexPoints(piece, safeLength, safeWidth);
+    const snap = snapFlex(piece.type, at, points[drag.index > 0 ? drag.index - 1 : 1], piece.instanceId);
+    points[drag.index] = snap ?? at;
+    if (changeFlex(piece, points, !drag.moved)) drag.moved = true;
+    setFlexSnap(piece.type === "tape" ? null : snap);
+  }
+
+  /** Takes out one of its points; the last but one takes the whole piece. */
+  function deleteFlexPoint(piece: PlacedPiece, index: number) {
+    if (readOnly || piece.locked) return;
+    setFlexPoint(null);
+    const points = flexPoints(piece, safeLength, safeWidth);
+    if (points.length <= 2) {
+      recordHistory();
+      setPlacedPieces((current) => current.filter((p) => p.instanceId !== piece.instanceId));
+      clearSelection();
+      setSaveMessage("");
+      return;
+    }
+    points.splice(index, 1);
+    changeFlex(piece, points);
+  }
+
+  const onScreen = (p: CanvasPoint) => ({ left: `${(p.x / safeLength) * 100}%`, top: `${(p.y / safeWidth) * 100}%` });
+  const asLine = (points: CanvasPoint[]) => points.map((p) => `${p.x},${p.y}`).join(" ");
+
+  /** A flexible barrier in its red and white bands, or a strip of tape. */
+  const flexLines = (type: string, line: CanvasPoint[]) => (
+    <>
+      <polyline className={`placed-${type}-edge`} points={asLine(line)} />
+      <polyline className={`placed-${type}-line`} points={asLine(line)} />
+      {type === "flex" && <polyline className="placed-flex-bands" points={asLine(line)} />}
+    </>
+  );
+
+  /** A placed flexible barrier or strip of tape and, when it's the piece selected, its points. */
+  function renderFlex(piece: PlacedPiece) {
+    const line = piecePath(piece, safeLength, safeWidth);
+    const selected = selectedPieceIds.has(piece.instanceId);
+    const outside = validationEnabled && boundaryViolationIds.has(piece.instanceId);
+    const idle = !measureMode && !startLineMode && !gridMode && !arcMode && !flexMode;
+    const handles = selected && selectedPieceIds.size === 1 && !piece.locked && !readOnly && idle;
+    const points = handles ? flexPoints(piece, safeLength, safeWidth) : [];
+    const middles = handles && points.length < MOST_POINTS ? middlesOf(piece.type, points) : [];
+    const scale = pixelsPerMetre();
+    // Smaller dots when they're close together on the screen.
+    const closest = Math.min(...points.slice(1).map((p, i) => distanceBetween(p, points[i]) * scale));
+    const size = Math.min(7.5, Math.max(4, closest * 0.42));
+    const middle = line[Math.floor(line.length / 2)];
+    return (
+      <Fragment key={piece.instanceId}>
+        <svg
+          className={`placed-arc placed-${piece.type} ${selected ? "selected" : ""} ${outside ? "outside" : ""} ${piece.locked ? "locked" : ""}`}
+          viewBox={`0 0 ${safeLength} ${safeWidth}`}
+          preserveAspectRatio="none"
+        >
+          {selected && <polyline className="placed-arc-glow" points={asLine(line)} />}
+          {flexLines(piece.type, line)}
+          <polyline className="placed-arc-hit" data-instance-id={piece.instanceId} points={asLine(line)} onPointerDown={(event) => pressPiece(event, piece)} />
+        </svg>
+        {piece.locked && <span className="piece-lock-indicator" style={onScreen(middle)} aria-label="Locked">🔒</span>}
+        {middles.map((p, i) => distanceBetween(points[i], points[i + 1]) * scale >= 34 && (
+          <svg key={`new-${i}`} className="placed-arc-handle between" style={onScreen(p)} viewBox="-10 -10 20 20">
+            <title>Drag to add a point here</title>
+            <circle r={4} onPointerDown={(event) => pressFlexPoint(event, piece, i + 1, p)} />
+          </svg>
+        ))}
+        {points.map((p, i) => (
+          <svg
+            key={i}
+            className={`placed-arc-handle point ${flexPoint?.id === piece.instanceId && flexPoint.index === i ? "picked" : ""}`}
+            style={onScreen(p)}
+            viewBox="-10 -10 20 20"
+          >
+            <title>Drag to move this point. Right-click takes it out</title>
+            <circle
+              r={size}
+              onPointerDown={(event) => pressFlexPoint(event, piece, i)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                deleteFlexPoint(piece, i);
+              }}
+            />
+          </svg>
+        ))}
+        {handles && (
+          <div className="arc-hint">
+            {`${formatLength(piece.length)} long. Drag a dot to move that point, or a small one to add another. Right-click a dot to take it out`}
+          </div>
+        )}
+        {piece.type === "flex" && !selected && (
+          <span className="placed-length-canvas flex-length" style={onScreen(flexLabelAt(line, 22 / scale))}>{formatLength(piece.length)}</span>
+        )}
+        {handles && flexSnap && <div className="snap-indicator" style={onScreen(flexSnap)}><span></span></div>}
+      </Fragment>
+    );
+  }
+
+  /** The flexible barrier or tape being drawn, and what to do next. */
+  function renderFlexDraft(type: FlexType) {
+    const { points, at, snap } = flexDraft;
+    const last = points[points.length - 1];
+    const ahead = last && at && distanceBetween(last, at) >= 0.03 ? [...points, at] : points;
+    const saved = flexFrom(type, ahead);
+    const what = type === "tape" ? "tape" : "barrier";
+    return (
+      <>
+        <div className="arc-hint">
+          {points.length === 0
+            ? `Click where the ${what} starts`
+            : points.length === 1
+              ? "Click each point it goes through"
+              : "Click the next point, or the last one again to finish (or press Enter). Right-click takes one back"}
+        </div>
+        {saved && (
+          <svg className={`placed-arc placed-${type} selected`} viewBox={`0 0 ${safeLength} ${safeWidth}`} preserveAspectRatio="none">
+            {flexLines(type, piecePath({ type, ...saved }, safeLength, safeWidth))}
+          </svg>
+        )}
+        {saved && (
+          <span className="placed-length-canvas label-above" style={{ ...onScreen(ahead[ahead.length - 1]), marginTop: -14, zIndex: 21 }}>
+            {formatLength(saved.length)}
+          </span>
+        )}
+        {points.map((p, i) => <div key={i} className="measurement-start-marker" style={onScreen(p)} />)}
+        {snap && <div className="snap-indicator" style={onScreen(snap)}><span></span></div>}
+        <div
+          aria-label={`Draw the ${what}`}
+          style={{ position: "absolute", inset: 0, zIndex: 22, cursor: "crosshair", touchAction: "none" }}
+          onPointerMove={moveFlexDraft}
+          onPointerDown={clickFlex}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            undoFlexPoint();
+          }}
+        />
+      </>
     );
   }
 
@@ -3545,6 +3905,7 @@ function clearSelection() {
     setMeasureMode(false);
     setStartLineMode(false);
     setArcMode(false);
+    setFlexMode("");
     setMeasurementStart(null);
     setMeasurementCurrent(null);
     setMeasurementSnapPoint(null);
@@ -3821,6 +4182,7 @@ function changeSelectedLength(direction: -1 | 1) {
     selectedPiece.locked ||
 selectedPiece.type === "yellow-marker" ||
 selectedPiece.type === "red-marker" ||
+isFlexType(selectedPiece.type) ||
     availableLengths.length === 0
   ) {
     return;
@@ -4015,6 +4377,29 @@ useEffect(() => {
       return;
     }
 
+    if (flexMode) {
+      if (event.key === "Escape") {
+        setFlexMode("");
+        setFlexDraft(NO_FLEX);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        finishFlex();
+      } else if (event.key === "Backspace" || event.key === "Delete") {
+        event.preventDefault();
+        undoFlexPoint();
+      }
+      return;
+    }
+
+    if ((event.key === "Delete" || event.key === "Backspace") && flexPoint && selectedPieceIds.size === 1 && selectedPieceIds.has(flexPoint.id)) {
+      const piece = placedPieces.find((p) => p.instanceId === flexPoint.id);
+      if (piece && !piece.locked && flexPoint.index < (piece.pts?.length ?? 0) / 2) {
+        event.preventDefault();
+        deleteFlexPoint(piece, flexPoint.index);
+        return;
+      }
+    }
+
     if (event.key === "Delete" || event.key === "Backspace") {
       if (selectedMeasurementIndex !== null) {
         event.preventDefault();
@@ -4074,6 +4459,9 @@ useEffect(() => {
 }, [
   driveOpen,
   arcMode,
+  flexMode,
+  flexDraft,
+  flexPoint,
   readOnly,
   movingId,
   draggingPiece,
@@ -4321,6 +4709,7 @@ async function saveTrackDesign() {
   useEffect(() => {
     function handlePointerMove(event: PointerEvent) {
       if (draggingPiece) updateDragPreview(event.clientX, event.clientY);
+      if (flexDragRef.current) dragFlexPoint(event.clientX, event.clientY);
 
       const marquee = marqueeSelectionRef.current;
       if (marquee && canvasRef.current) {
@@ -4387,8 +4776,8 @@ if (movingId) {
 
       if (!movingPiece) return current;
 
-      const deltaX = point.x - movingPiece.x;
-      const deltaY = point.y - movingPiece.y;
+      const deltaX = point.x - movingOffsetRef.current.x - movingPiece.x;
+      const deltaY = point.y - movingOffsetRef.current.y - movingPiece.y;
 
       const movedCandidates = current.map((piece) => {
         if (!movingIds.has(piece.instanceId)) return piece;
@@ -4451,6 +4840,10 @@ if (movingId) {
     }
 
     function handlePointerUp(event: PointerEvent) {
+      if (flexDragRef.current) {
+        flexDragRef.current = null;
+        setFlexSnap(null);
+      }
       const point = pointToCanvas(event.clientX, event.clientY);
 
       const marquee = marqueeSelectionRef.current;
@@ -4847,7 +5240,7 @@ setSnapIndicator(null);
               onTablesChange={setPitTables}
               points={viewPoints}
               onPointsChange={setViewPoints}
-              pipes={placedPieces.flatMap((p) => {
+              pipes={placedPieces.filter((p) => p.type !== "tape").flatMap((p) => {
                 const path = piecePath(p, safeLength, safeWidth);
                 return path.slice(1).map((b, i): [number, number, number, number] => [path[i].x, path[i].y, b.x, b.y]);
               })}
@@ -5235,6 +5628,30 @@ inventoryIssues.length === 0 ? (
       </div>
     </div>
 
+    <div className="cad-tool-group cad-tool-group-curve">
+      <span className="cad-tool-group-label">Flexible barrier &amp; tape</span>
+      <div className="cad-tool-group-buttons">
+        <button
+          type="button"
+          className={`measure-button ${flexMode === "flex" ? "active" : ""}`}
+          onClick={() => toggleFlexMode("flex")}
+          disabled={readOnly}
+          title="A red and white barrier that bends through as many points as you like: click each one, then the last one again to finish. Select it later to move, add or take out points."
+        >
+          {flexMode === "flex" ? "Cancel" : "Draw flexible barrier"}
+        </button>
+        <button
+          type="button"
+          className={`measure-button ${flexMode === "tape" ? "active" : ""}`}
+          onClick={() => toggleFlexMode("tape")}
+          disabled={readOnly}
+          title="Masking tape stuck to the floor, to show where cars are put down or pulled off. Cars drive over it. Click each point, then the last one again to finish."
+        >
+          {flexMode === "tape" ? "Cancel" : "Lay tape"}
+        </button>
+      </div>
+    </div>
+
     <div className="cad-tool-group cad-tool-group-measure">
       <span className="cad-tool-group-label">Measure</span>
       <div className="cad-tool-group-buttons">
@@ -5245,6 +5662,7 @@ inventoryIssues.length === 0 ? (
             setMeasureMode((current) => !current);
             setStartLineMode(false);
             setArcMode(false);
+            setFlexMode("");
             setGridMode(false);
             setMeasurementStart(null);
             setMeasurementCurrent(null);
@@ -5504,9 +5922,11 @@ inventoryIssues.length === 0 ? (
 )}
 
 {arcMode && renderArcDraft()}
+{flexMode && renderFlexDraft(flexMode)}
 
 {placedPieces.map((piece) => {
 if (piece.type === "arc") return renderArc(piece);
+if (isFlexType(piece.type)) return renderFlex(piece);
 const lengthPercent =
   piece.type === "yellow-marker" || piece.type === "red-marker"
     ? (MARKER_DIAMETER_METRES / safeLength) * 100
@@ -5866,7 +6286,7 @@ className={`placed-piece ${piece.type} ${
           key={i}
           data-grid-position={place}
           opacity={placed ? 1 : 0.6}
-          style={{ pointerEvents: placed && !readOnly && !measureMode && !startLineMode && !gridMode && !arcMode ? "auto" : "none", cursor: "grab", touchAction: "none" }}
+          style={{ pointerEvents: placed && !readOnly && !measureMode && !startLineMode && !gridMode && !arcMode && !flexMode ? "auto" : "none", cursor: "grab", touchAction: "none" }}
           onPointerDown={(event) => startMovingGrid(event, i)}
           onPointerMove={moveGridDrag}
           onPointerUp={endGridDrag}
@@ -5976,7 +6396,7 @@ className={`placed-piece ${piece.type} ${
   })()
 )}
               
-              {placedPieces.length === 0 && !dragPreview && (
+              {placedPieces.length === 0 && !dragPreview && !flexMode && (
                 <div className="canvas-empty-message">
                   <span>+</span>
                   <strong>Your track design starts here</strong>

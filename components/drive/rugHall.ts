@@ -13,6 +13,7 @@ import { OPPOSITE, RIGHT_OF, type HallMargins, type HallSide } from "@/lib/hallM
 import { rostrumTreads } from "@/lib/rostrumStand";
 import type { ClubHallTools, Frame, MaterialName, Pair, Triple, WallName } from "./clubHall";
 import type { Rolls } from "./fodHall";
+import { linesOnFloor, type FloorLine } from "./floorLines";
 import { hallFittings, shade } from "./hallFittings";
 import { STEPS_ROOM, STEPS_RUN } from "./trackGeometry";
 
@@ -809,36 +810,13 @@ export function buildRugSide(options: RugSide) {
     hall.add(all);
   };
 
-  type Line = [Pair, Pair, number, number]; // from, to, how wide, colour
-  /** Straight lines on the floor, as one mesh. */
-  const onFloor = (lines: Line[], height: number, roughness: number) => {
-    const [positions, colours, indices]: number[][] = [[], [], []];
-    const paint = new THREE.Color();
-    lines.forEach(([[ax, ay], [bx, by], wide, colour], i) => {
-      const long = Math.hypot(bx - ax, by - ay);
-      const [ux, uy] = [((bx - ax) / long) * (wide / 2), ((by - ay) / long) * (wide / 2)];
-      paint.setHex(colour);
-      for (const [x, y] of [[ax - ux + uy, ay - uy - ux], [bx + ux + uy, by + uy - ux], [bx + ux - uy, by + uy + ux], [ax - ux - uy, ay - uy + ux]]) {
-        positions.push(x, height, y);
-        colours.push(paint.r, paint.g, paint.b);
-      }
-      for (const k of [0, 2, 1, 0, 3, 2]) indices.push(i * 4 + k);
-    });
-    const geometry = keep(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
-    mesh.receiveShadow = true;
-    hall.add(mesh);
-  };
+  const onFloor = (lines: FloorLine[], height: number, roughness: number) => linesOnFloor(keep, hall, lines, height, roughness);
 
   /** The orange tape they lay round the inside of the track's edge. */
   const edgeTape = () => {
     const [a, x, y] = [0.2, trackLength - 0.2, trackWidth - 0.2];
     const corners: Pair[] = [[a, a], [x, a], [x, y], [a, y]];
-    onFloor(corners.map((p, i): Line => [p, corners[(i + 1) % 4], 0.045, 0xdc3810]), 0.0015, 0.8);
+    onFloor(corners.map((p, i): FloorLine => [p, corners[(i + 1) % 4], 0.045, 0xdc3810]), 0.0015, 0.8);
   };
 
   /**
@@ -859,7 +837,7 @@ export function buildRugSide(options: RugSide) {
       plan.push([B, 25.2 + 3 * Math.cos(a), 3.5 + 3 * Math.sin(a), 25.2 + 3 * Math.cos(b), 3.5 + 3 * Math.sin(b)]);
       plan.push([K, 23.5 + 6.2 * Math.cos(a), 2.2 + 6.2 * Math.sin(a), 23.5 + 6.2 * Math.cos(b), 2.2 + 6.2 * Math.sin(b)]);
     }
-    const lines: Line[] = [];
+    const lines: FloorLine[] = [];
     for (const [colour, x0, y0, x1, y1] of plan)
       for (const flip of [false, true]) {
         const at = (x: number, y: number): Pair => {

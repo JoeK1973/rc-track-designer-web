@@ -22,9 +22,10 @@ import { ensureUserProfile } from "@/lib/userProfile";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
   length: number;
   bend?: number;
+  pts?: number[];
   rotation: number;
   x: number;
   y: number;
@@ -99,13 +100,14 @@ function TrackPreview({ track }: { track: TrackDesign }) {
             pointerEvents="none"
           />
           {pieces.map((piece) => {
-            if (piece.type === "arc") {
+            if (piece.type === "arc" || piece.type === "flex" || piece.type === "tape") {
               return (
                 <polyline
                   key={piece.instanceId}
                   points={piecePath(piece, trackLength, trackWidth).map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
                   className="track-preview-svg-piece"
+                  style={piece.type === "flex" ? { stroke: "#dc2626" } : piece.type === "tape" ? { stroke: "#d8a900" } : undefined}
                 />
               );
             }

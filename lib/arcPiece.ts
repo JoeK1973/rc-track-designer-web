@@ -7,6 +7,8 @@
 // is to the right of the way from its start to its end (on the plan, y down).
 // The most it can bend is a half circle.
 
+import { flexForRoom, flexPath, flexPoints, isFlexType } from "@/lib/flexPiece";
+
 export const ARC_MIN_LENGTH = 0.3;
 /** A bend smaller than this is a straight line. */
 const FLAT = 0.001;
@@ -17,7 +19,7 @@ const STEP_LENGTH = 0.5;
 export const SMOOTH_SNAP = 0.06;
 
 type Point = { x: number; y: number };
-type Piece = { type: string; length: number; x: number; y: number; rotation: number; bend?: number };
+type Piece = { type: string; length: number; x: number; y: number; rotation: number; bend?: number; pts?: number[] };
 
 export function cleanBend(bend: unknown, length: number): number {
   if (typeof bend !== "number" || !Number.isFinite(bend)) return 0;
@@ -101,7 +103,11 @@ export function smoothBend(a: Point, b: Point, into: Point, atEnd: boolean): num
 }
 
 /** The two ends of a piece in metres (a marker isn't one of these). */
-export function pieceEnds(p: Omit<Piece, "type">, trackLength: number, trackWidth: number): [Point, Point] {
+export function pieceEnds(p: Omit<Piece, "type"> & { type?: string }, trackLength: number, trackWidth: number): [Point, Point] {
+  if (p.type && isFlexType(p.type)) {
+    const points = flexPoints(p, trackLength, trackWidth);
+    if (points.length > 0) return [points[0], points[points.length - 1]];
+  }
   const cx = (p.x / 100) * trackLength;
   const cy = (p.y / 100) * trackWidth;
   const angle = (p.rotation * Math.PI) / 180;
@@ -113,6 +119,10 @@ export function pieceEnds(p: Omit<Piece, "type">, trackLength: number, trackWidt
 /** A piece's centre line in metres: two points, or those along a curve. */
 export function piecePath(p: Piece, trackLength: number, trackWidth: number): Point[] {
   const [a, b] = pieceEnds(p, trackLength, trackWidth);
+  if (isFlexType(p.type)) {
+    const line = flexPath(p, trackLength, trackWidth);
+    return line.length > 0 ? line : [a, b];
+  }
   return p.type === "arc" ? arcPoints(a, b, cleanBend(p.bend, p.length)) : [a, b];
 }
 
@@ -133,16 +143,19 @@ export function arcApex(p: Omit<Piece, "type">, trackLength: number, trackWidth:
   };
 }
 
-type RoomPiece = Piece & { arc?: Piece | true };
+type RoomPiece = Piece & { arc?: Piece | true; flex?: Piece | true };
 
 /**
  * A track's pieces as an online room carries them. A curve goes as the short
  * straights it's made of, so versions from before curves have the same
- * barriers; the first of them also carries the curve itself.
+ * barriers; the first of them also carries the curve itself. Flexible barriers
+ * go the same way, and masking tape by itself (tapeForRoom).
  */
 export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number, trackWidth: number): T[] {
   return pieces.flatMap((p): RoomPiece[] => {
     const plain: Piece = { type: p.type, length: p.length, x: p.x, y: p.y, rotation: p.rotation };
+    if (p.type === "tape") return [];
+    if (p.type === "flex") return flexForRoom(p, trackLength, trackWidth);
     if (p.type !== "arc") return [plain];
     plain.bend = cleanBend(p.bend, p.length);
     const points = piecePath(plain, trackLength, trackWidth);
@@ -160,11 +173,14 @@ export function piecesForRoom<T extends Piece>(pieces: T[], trackLength: number,
   }) as unknown as T[];
 }
 
-/** Undoes piecesForRoom. */
-export function piecesFromRoom<T>(pieces: T[]): T[] {
-  return pieces.flatMap((p) => {
-    const arc = (p as { arc?: unknown } | null)?.arc;
-    if (arc === true) return [];
-    return [arc && typeof arc === "object" ? (arc as T) : p];
+/** Undoes piecesForRoom. tape: the room's own list of it, if it has one. */
+export function piecesFromRoom<T>(pieces: T[], tape?: unknown): T[] {
+  const isTape = (p: unknown) => (p as { type?: unknown } | null)?.type === "tape";
+  const out = pieces.flatMap((p) => {
+    const sent = p as { arc?: unknown; flex?: unknown } | null;
+    const whole = sent?.arc ?? sent?.flex;
+    if (whole === true) return [];
+    return [whole && typeof whole === "object" ? (whole as T) : p];
   });
+  return Array.isArray(tape) && !out.some(isTape) ? [...out, ...(tape.filter(isTape) as T[])] : out;
 }

@@ -10,9 +10,11 @@ import { effectiveMargins, marginsWithMats, MIN_HALL, OPPOSITE, RIGHT_OF, type H
 import { rostrumSpot, type HallKind } from "@/lib/hallKind";
 import { matsOutline, matsSide, placeMats, type CrashMats } from "@/lib/crashMats";
 import { arcPoints, cleanBend } from "@/lib/arcPiece";
+import { flexPath, isFlexType } from "@/lib/flexPiece";
+import { boardFeet, cornerBounds, cornerSpot, type HallBoards } from "@/lib/hallBoards";
 import { makeRoom, placedTables, ROSTRUM_HALF, tableHalf, type PitTable } from "@/lib/pitTables";
 
-export type DrivePieceType = "straight" | "oval" | "arc" | "yellow-marker" | "red-marker";
+export type DrivePieceType = "straight" | "oval" | "arc" | "flex" | "tape" | "yellow-marker" | "red-marker";
 
 export type DrivePiece = {
   type: DrivePieceType;
@@ -24,6 +26,8 @@ export type DrivePiece = {
   rotation: number;
   /** A curve's bend (see lib/arcPiece). */
   bend?: number;
+  /** A flexible barrier's or strip of tape's points (see lib/flexPiece). */
+  pts?: number[];
 };
 
 export type DriveDirectionArrow = { x: number; y: number; rotation: number };
@@ -130,8 +134,10 @@ export type BuiltTrack = {
   segments: SegmentCollider[];
   circles: CircleCollider[];
   /** Pieces in metres, for rendering. */
-  /** A curve is several, one after another, with the same `curve` number. */
-  pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number; curve?: number }>;
+  /** A curve is several, one after another, with the same `curve` number, and a flexible barrier the same with a `flex` one. */
+  pipes: Array<{ a: Vec2; b: Vec2; oval: boolean; length: number; curve?: number; flex?: number }>;
+  /** Masking tape on the floor (rendering only): the points of each strip. */
+  tapes: Vec2[][];
   /** Corner markers (rendering, and bumps for the physics). */
   markers: Array<{ c: Vec2; colour: "yellow" | "red" }>;
   /** The markers' centres as x, y pairs (stepCar's markerBumps). */
@@ -151,6 +157,8 @@ export const PIPE_RADIUS = 0.033;
 export const OVAL_LOOP_RADIUS = 0.075;
 /** Markers are 30 cm diameter in the designer. */
 export const MARKER_RADIUS = 0.15;
+/** Each foot of the timing board's tripod, where it stands on the track. */
+const FOOT_RADIUS = 0.035;
 /** The perimeter is 100 mm square downpipe, its outside along the track's edges. */
 const FENCE_RADIUS = 0.05;
 /** The hall's walls: solid for cars that get over the perimeter (carPhysics.ts knows them by this radius). */
@@ -219,7 +227,9 @@ export function buildTrack(
   gridPositions: DriveGridPosition[] = [],
   pitTables: PitTable[] = [],
   /** Which hall it's in: only the club's has crash mats. */
-  hall: HallKind = ""
+  hall: HallKind = "",
+  /** The track's hallBoards: a timing board that stands on the track can be hit. */
+  boards: HallBoards | null = null
 ): BuiltTrack {
   const race = raceStart(ownLine, directionArrow, trackLength, trackWidth);
   const wallOfMats = matsSide(rostrum, race?.dir ?? null, hall);
@@ -228,6 +238,7 @@ export function buildTrack(
   const circles: CircleCollider[] = [];
   const pipes: BuiltTrack["pipes"] = [];
   const markers: BuiltTrack["markers"] = [];
+  const tapes: BuiltTrack["tapes"] = [];
   let curves = 0;
 
   for (const piece of pieces) {
@@ -237,6 +248,22 @@ export function buildTrack(
     if (piece.type === "yellow-marker" || piece.type === "red-marker") {
       // Rubber dishes on the carpet that cars drive over (bumps, not barriers).
       markers.push({ c: { x: cx, y: cy }, colour: piece.type === "yellow-marker" ? "yellow" : "red" });
+      continue;
+    }
+
+    if (isFlexType(piece.type)) {
+      // (tape's only stuck to the floor: nothing to hit)
+      const line = flexPath(piece, trackLength, trackWidth);
+      curves += 1;
+      if (piece.type === "tape") {
+        if (line.length > 1) tapes.push(line);
+        continue;
+      }
+      for (let i = 1; i < line.length; i += 1) {
+        const [from, to] = [line[i - 1], line[i]];
+        segments.push({ a: from, b: to, r: PIPE_RADIUS });
+        pipes.push({ a: from, b: to, oval: false, length: Math.hypot(to.x - from.x, to.y - from.y), flex: curves });
+      }
       continue;
     }
 
@@ -265,6 +292,13 @@ export function buildTrack(
       // The oval/hairpin loop sits around the "end" endpoint.
       circles.push({ c: b, r: OVAL_LOOP_RADIUS + PIPE_RADIUS });
     }
+  }
+
+  if (hall === "rugracers") {
+    const stand = rostrumPlacement(rostrum, trackLength, trackWidth, margins, pitTables, hall);
+    const nowhere = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 }; // (it's the track's corners there)
+    const board = cornerSpot(boards, rostrum, cornerBounds(hall, nowhere, trackLength, trackWidth), stand);
+    if (board) for (const c of boardFeet(board)) circles.push({ c, r: FOOT_RADIUS });
   }
 
   // The downpipe perimeter along the edges, and the walls round it.
@@ -359,7 +393,7 @@ export function buildTrack(
   if (mats) for (const wall of matsOutline(mats, margins, rostrum, trackLength, trackWidth, WALL_RADIUS)) segments.push({ ...wall, r: WALL_RADIUS });
 
   const bumps = markers.flatMap((m) => [m.c.x, m.c.y]);
-  return { segments, circles, pipes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
+  return { segments, circles, pipes, tapes, markers, bumps, start, startLine, matsSide: wallOfMats, mats, grid: cleanGrid(gridPositions).map((g) => ({ x: g.x, y: g.y, heading: deg(g.rotation) })) };
 }
 
 /**

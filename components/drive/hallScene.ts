@@ -33,6 +33,8 @@ import {
   type HallSide,
 } from "@/lib/hallMargins";
 import type { HallKind } from "@/lib/hallKind";
+import { FLEX_WIDE, TAPE_WIDE } from "@/lib/flexPiece";
+import { linesOnFloor, type FloorLine } from "./floorLines";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ROSTRUM_RISE, ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
@@ -238,6 +240,8 @@ const PIPE_CORNER = 0.011;
 const PIPE_WOOD = 0.092;
 /** The tape texture covers once round the beam and 0.3 m along it. */
 const TAPE_TILE = 0.3;
+/** How high a flexible barrier's hose stands. */
+const HOSE_H = 0.038;
 /**
  * A curve: two flat strips of flexible PVC on edge, one each side of a wooden
  * dowel at each end, which slides into the next piece and is taped there.
@@ -318,10 +322,10 @@ function beamSection(wide: number, high: number, corner: number) {
  * The curves among the pipes, each as the points along it. (One that runs
  * off the track's edge and back is more than one.)
  */
-function curvesOf(pipes: BuiltTrack["pipes"]) {
+function curvesOf(pipes: BuiltTrack["pipes"], key: "curve" | "flex" = "curve") {
   const out: Array<Array<{ x: number; y: number }>> = [];
   let number = -1;
-  for (const { a, b, curve } of pipes) {
+  for (const { a, b, [key]: curve } of pipes) {
     if (curve === undefined || Math.hypot(b.x - a.x, b.y - a.y) < 0.001) continue;
     const last = out[out.length - 1]?.at(-1);
     if (curve !== number || !last || Math.hypot(last.x - a.x, last.y - a.y) > 0.001) {
@@ -411,6 +415,59 @@ function addStrips({ positions, normals, indices }: Soup, points: Spot[]) {
       for (const v of k === 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) indices.push(base + v);
     }
   }
+}
+
+/**
+ * The flexible barriers, from the Rug Racers' photos: a low rounded hose in red
+ * and white bands, held down with grey tape across it (the game's _build_hoses).
+ */
+function addHoses(keep: Keep, hall: THREE.Group, runs: Spot[][]) {
+  if (runs.length === 0) return;
+  const soup = (): Soup => ({ positions: [], normals: [], uvs: [], indices: [] });
+  const [hose, bands] = [soup(), soup()];
+  const skirts: FloorLine[] = [];
+  const grey = 0x7f8286;
+  for (const points of runs) {
+    sweep(hose, points, FLEX_WIDE, HOSE_H, HOSE_H * 0.49);
+    const steps = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+    const total = steps.reduce((sum, s) => sum + s, 0);
+    // Tape at both ends and about every 1.5 m.
+    const gaps = Math.max(1, Math.round(total / 1.5));
+    for (let k = 0; k <= gaps; k += 1) {
+      let at = Math.min(Math.max(total - 0.04, 0.04), Math.max(0.04, (total * k) / gaps));
+      let i = 0;
+      while (i < steps.length - 1 && at > steps[i]) at -= steps[i++];
+      const u = heading(points[i], points[i + 1]);
+      const far = Math.min(at, steps[i]);
+      const mid = { x: points[i].x + u.x * far, y: points[i].y + u.y * far };
+      sweep(bands, [{ x: mid.x - u.x * 0.024, y: mid.y - u.y * 0.024 }, { x: mid.x + u.x * 0.024, y: mid.y + u.y * 0.024 }], FLEX_WIDE * 1.05, HOSE_H * 1.05, HOSE_H * 0.5);
+      skirts.push([[mid.x + u.y * 0.05, mid.y - u.x * 0.05], [mid.x - u.y * 0.05, mid.y + u.x * 0.05], 0.048, grey]);
+    }
+  }
+  // Its bands, 15 cm each: half of TAPE_TILE.
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 64;
+  const paint = canvas.getContext("2d")!;
+  paint.fillStyle = "#eeece6";
+  paint.fillRect(0, 0, 4, 32);
+  paint.fillStyle = "#c41f22"; // (a canvas is the other way up)
+  paint.fillRect(0, 32, 4, 32);
+  const skin = keep(new THREE.CanvasTexture(canvas));
+  skin.colorSpace = THREE.SRGBColorSpace;
+  skin.wrapS = THREE.RepeatWrapping;
+  skin.wrapT = THREE.RepeatWrapping;
+  skin.anisotropy = 8;
+  for (const [parts, material] of [
+    [hose, new THREE.MeshStandardMaterial({ map: skin, roughness: 0.45 })],
+    [bands, new THREE.MeshStandardMaterial({ color: grey, roughness: 0.6 })],
+  ] as const) {
+    const mesh = new THREE.Mesh(keep(soupGeometry(parts)), keep(material));
+    mesh.castShadow = parts === hose;
+    mesh.receiveShadow = true;
+    hall.add(mesh);
+  }
+  linesOnFloor(keep, hall, skirts, 0.0022, 0.6);
 }
 
 /** Adds a beam like beamGeometry's, bent along a line of points on the floor. */
@@ -1049,8 +1106,12 @@ export function buildEnvironment(
   }
 
   const allPipes = fitted(track.pipes, trackLength, trackWidth);
-  const pipes = allPipes.filter((pipe) => pipe.curve === undefined);
+  const pipes = allPipes.filter((pipe) => pipe.curve === undefined && pipe.flex === undefined);
   const curves = curvesOf(allPipes);
+  addHoses(keep, hall, curvesOf(allPipes, "flex"));
+  // Masking tape stuck to the floor.
+  const strips = track.tapes.flatMap((t) => t.slice(1).map((p, i): FloorLine => [[t[i].x, t[i].y], [p.x, p.y], TAPE_WIDE, 0xe6c86a]));
+  if (strips.length > 0) linesOnFloor(keep, hall, strips, 0.0017, 0.85);
 
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end

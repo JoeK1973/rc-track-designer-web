@@ -24,6 +24,7 @@ import type { Replay } from "@/components/drive/replay";
 import sample from "@/components/drive/sampleTrack.json";
 import styles from "./SimHome.module.css";
 import { piecesForRoom } from "@/lib/arcPiece";
+import { tapeForRoom } from "@/lib/flexPiece";
 import type { RoomTrack } from "@/lib/online/room";
 
 export type SimTrack = {
@@ -172,6 +173,7 @@ export function toRoomTrack(t: SimTrack): RoomTrack {
     startLine: cleanStartLine(startLine),
     gridPositions: cleanGrid(gridPositions),
     pieces: piecesForRoom(t.pieces, trackLength, trackWidth),
+    ...(tapeForRoom(t.pieces).length > 0 ? { tape: tapeForRoom(t.pieces) } : {}),
   };
 }
 

@@ -59,6 +59,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
+import { tapeForRoom } from "@/lib/flexPiece";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
 import { normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
@@ -112,7 +113,7 @@ import { keepReplay, saveReplay } from "./replayStore";
 import ReplayBar, { REPLAY_SPEEDS, type ReplayView } from "./ReplayBar";
 
 import type { HallMargins } from "@/lib/hallMargins";
-import { BOARD_CENTRE, BOARD_KEYS, cornerSpot, placeBoards, type HallBoards } from "@/lib/hallBoards";
+import { BOARD_CENTRE, BOARD_KEYS, cornerBounds, cornerSpot, placeBoards, type HallBoards } from "@/lib/hallBoards";
 import type { PitTable } from "@/lib/pitTables";
 import { fitViewPoint, POINT_EYE, pointLabels, type ViewPoint } from "@/lib/viewPoints";
 import { lapLog, spokenLap } from "@/lib/lapLog";
@@ -551,7 +552,7 @@ export default function TrackDriveSim(props: TrackDriveSimProps) {
   return (
     <SimOnTrack
       key={moved.key}
-      pieces={piecesFromRoom(track.pieces) as DrivePiece[]}
+      pieces={piecesFromRoom(track.pieces, track.tape) as DrivePiece[]}
       trackLength={track.trackLength}
       trackWidth={track.trackWidth}
       rostrum={track.rostrum as RostrumSide}
@@ -865,6 +866,7 @@ function SimOnTrack({
     startLine: cleanStartLine(startLine),
     gridPositions: cleanGrid(gridPositions),
     pieces: piecesForRoom(pieces, trackLength, trackWidth),
+    ...(tapeForRoom(pieces).length > 0 ? { tape: tapeForRoom(pieces) } : {}),
   });
 
   const startOnline = (race: OnlineRace) => {
@@ -994,7 +996,7 @@ function SimOnTrack({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions, pitTables, hall);
+    const track = buildTrack(pieces, trackLength, trackWidth, directionArrow, hallMargins, rostrum, startLine, gridPositions, pitTables, hall, hallBoards);
 
     // Create the WebGL context VR-ready from the start (like the WebXR samples)
     // rather than converting it when entering VR, which can reset the context.
@@ -1111,7 +1113,7 @@ function SimOnTrack({
       boards.push(board);
     }
     // The timing board in a corner, if the track has one, facing the drivers.
-    const corner = cornerSpot(hallBoards, rostrum, environment.bounds, environment.rostrum);
+    const corner = cornerSpot(hallBoards, rostrum, cornerBounds(hall, environment.bounds, trackLength, trackWidth), environment.rostrum);
     let timingStand: THREE.Object3D | null = null;
     if (corner) {
       const board = createTimingBoard(renderer.capabilities.getMaxAnisotropy());
@@ -1292,7 +1294,8 @@ function SimOnTrack({
     // The ghost: your best lap on this layout in this car class, in practice.
     const ghost = new Ghost();
     const ghostLayout = layoutKey([
-      pieces.map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : [])]),
+      // (masking tape doesn't change a lap)
+      pieces.filter((p) => p.type !== "tape").map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : []), ...(p.type === "flex" ? (p.pts ?? []) : [])]),
       trackLength,
       trackWidth,
       track.startLine && [track.startLine.a, track.startLine.b, track.startLine.dir],

@@ -5041,4 +5041,18 @@
 .placed-arc-handle{position:absolute;width:20px;height:20px;transform:translate(-50%,-50%);overflow:visible;pointer-events:none;z-index:17}
 .placed-arc-handle circle{fill:#ff8a1e;stroke:#fff;stroke-width:2px;pointer-events:auto;cursor:move;touch-action:none}
 .placed-arc-handle.apex circle{fill:#2563eb}
+/* Flexible barriers and masking tape (lib/flexPiece). */
+.placed-tape{z-index:3}
+.placed-arc .placed-flex-edge{stroke:#17212b;stroke-width:7px}
+.placed-arc .placed-flex-line{stroke:#fff;stroke-width:5px}
+.placed-arc .placed-flex-bands{stroke:#dc2626;stroke-width:5px;stroke-linecap:butt;stroke-dasharray:7 7}
+.placed-arc .placed-tape-edge{stroke:#a8842a;stroke-width:6px}
+.placed-arc .placed-tape-line{stroke:#f1d98a;stroke-width:4.4px}
+.placed-arc.outside .placed-flex-edge,.placed-arc.outside .placed-tape-edge{stroke:#ff5a45}
+.placed-arc.placed-flex .placed-arc-hit,.placed-arc.placed-tape .placed-arc-hit{stroke-width:18px}
+.placed-arc-handle.point circle{fill:#17212b}
+.placed-arc-handle.point.picked circle{fill:#2563eb}
+.placed-arc-handle.between{z-index:16}
+.placed-arc-handle.between circle{fill:#fff;stroke:#2563eb}
+.flex-length{transform:translate(-50%,-50%)}
 .arc-hint{position:absolute;left:50%;top:-34px;transform:translateX(-50%);z-index:21;white-space:nowrap;pointer-events:none;font-size:13px;font-weight:800;color:#fff;background:#17212b;border-radius:6px;padding:5px 10px}

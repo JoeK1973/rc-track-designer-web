@@ -10,6 +10,7 @@
 //   hallBoards: {..., timing: {on: true, corner: "top right"}}
 // Those that don't say have none, and older versions leave it out.
 
+import { type HallKind } from "@/lib/hallKind";
 import { effectiveMargins, HALL_SIDES, OPPOSITE, RIGHT_OF, WALL_DEPTH, type HallMargins, type HallSide } from "@/lib/hallMargins";
 
 export const BOARD_KEYS = ["info", "tv"] as const;
@@ -36,6 +37,8 @@ export const TIMING_SIZE: [number, number] = [0.95, 1.9];
 const TIMING_DEEP = 0.1;
 /** Its tripod's feet are this far out, so it stands at least this far from the walls. */
 export const TRIPOD = 0.5;
+/** The post they spread from is this far behind the board's face. */
+export const TRIPOD_BACK = 0.1;
 /** Kept clear either side of them. */
 const SPARE = 0.08;
 
@@ -71,6 +74,23 @@ export function cornerOf(boards: HallBoards | null | undefined, rostrum: HallSid
   if (boards?.timing?.corner) return boards.timing.corner;
   const sides = [OPPOSITE[rostrum], RIGHT_OF[rostrum]];
   return `${sides.includes("top") ? "top" : "bottom"} ${sides.includes("left") ? "left" : "right"}`;
+}
+
+/**
+ * The corners it can stand in: the hall's, but at the Rug Racers', who stand it on
+ * the track itself, the track's (inside the pipe round it).
+ */
+export function cornerBounds(hall: HallKind, bounds: HallBounds, trackLength: number, trackWidth: number): HallBounds {
+  const pipe = 0.1;
+  return hall === "rugracers" ? { minX: pipe, maxX: trackLength - pipe, minZ: pipe, maxZ: trackWidth - pipe } : bounds;
+}
+
+/** Its tripod's feet, for the cars to hit. */
+export function boardFeet(spot: CornerSpot): Array<{ x: number; y: number }> {
+  return [0, (Math.PI * 2) / 3, (-Math.PI * 2) / 3].map((turn) => ({
+    x: spot.x - Math.cos(spot.facing) * TRIPOD_BACK + Math.cos(spot.facing + turn) * (TRIPOD - 0.035),
+    y: spot.y - Math.sin(spot.facing) * TRIPOD_BACK + Math.sin(spot.facing + turn) * (TRIPOD - 0.035),
+  }));
 }
 
 /**

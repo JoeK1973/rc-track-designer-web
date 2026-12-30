@@ -10,7 +10,7 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { TIMING_SIZE, TRIPOD } from "@/lib/hallBoards";
+import { TIMING_SIZE, TRIPOD, TRIPOD_BACK } from "@/lib/hallBoards";
 import type { BoardState } from "@/lib/online/raceBoard";
 import { boardDigits, DIGITS } from "./infoBoard";
 
@@ -89,7 +89,7 @@ export function createTimingBoard(anisotropy: number) {
   };
   const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   // The tripod, behind it: a post, a bar under the board and three legs with their braces.
-  const back = -0.1;
+  const back = -TRIPOD_BACK;
   const parts = [
     painted(new THREE.BoxGeometry(width, height, 0.058).translate(0, middle, -0.03), 0x9e9e99),
     rod(at(0, 0.3, back), at(0, FEET + 0.95, back), 0.05),
