@@ -21,7 +21,12 @@ free up to 10 GB and the replays stop at 9. Requests that never finished arrivin
     npm test            # its own checks, with pretend storage, keys and people
     npm run pretend     # leaves it running on port 8798: start the website with NEXT_PUBLIC_HALL_REQUESTS_URL=http://127.0.0.1:8798
 
-## Putting it live (with Joe's OK)
+## It's live
+
+Since 30 Dec 2026, at https://rc-hall-requests.rc-shared-replays.workers.dev, on Joe's Cloudflare account. To change it: `npm test`, then
+(with Joe's OK) `npx wrangler deploy`. A change to the tables is a new file in `migrations/`, never an edit to an old one.
+
+## How it was put live
 
     npx wrangler login --scopes account:read user:read workers:write workers_scripts:write d1:write
     npx wrangler r2 bucket create rc-hall-requests
@@ -29,4 +34,4 @@ free up to 10 GB and the replays stop at 9. Requests that never finished arrivin
     npx wrangler d1 migrations apply rc-hall-requests --remote
     npx wrangler deploy                             # its address is SERVER in lib/hallRequests.ts
 
-Do this before the website goes live. Leave the bucket private.
+Leave the bucket private.

@@ -18,6 +18,5 @@
     "MOST_A_DAY_IN_ALL": 40
   },
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "rc-hall-requests" }],
-  // (the id is given by "wrangler d1 create" when it's put live)
-  "d1_databases": [{ "binding": "DB", "database_name": "rc-hall-requests", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "rc-hall-requests", "database_id": "857f6f74-d1b4-4dfd-ad42-2c078f9b90e9", "migrations_dir": "migrations" }]
 }
