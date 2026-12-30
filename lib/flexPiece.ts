@@ -1,14 +1,17 @@
 // Pieces drawn through as many points as wanted: the flexible red and white
 // strip ("flex"), a smooth curve through its points and a low bump to cars, and
 // tape stuck to the floor: masking tape ("tape"), straight between them, and
-// orange tape ("orange-tape"), which curves like the barrier. The game's
+// orange tape ("orange-tape"), which curves like the barrier. Curves of bot dots
+// ("orange-dots", "green-dots": lib/floorPiece) are drawn the same way. The game's
 // scripts/flex_piece.gd is a port: keep the two the same.
 //
 // Saved like any piece (x, y: % of the track; rotation: degrees) plus `pts`: its
 // points as x1, y1, x2, y2, ... in metres from (x, y), before it's turned.
 // `length` is how long it is, along the curve.
 
-export type FlexType = "flex" | "tape" | "orange-tape";
+import { dotsAlong, isDots, isFlat, type DotsType } from "@/lib/floorPiece";
+
+export type FlexType = "flex" | "tape" | "orange-tape" | DotsType;
 type Point = { x: number; y: number };
 type Piece = { type: string; length: number; x: number; y: number; rotation: number; pts?: number[] };
 
@@ -24,7 +27,7 @@ export const ORANGE_WIDE = 0.045; // (as the Rug Racers' round the edge)
 const STEP_ANGLE = 8;
 const STEP_LENGTH = 0.5;
 
-export const isFlexType = (type: unknown): type is FlexType => type === "flex" || isTape(type);
+export const isFlexType = (type: unknown): type is FlexType => type === "flex" || isTape(type) || isDots(type);
 /** Tape, of either kind: only seen, never felt. */
 export const isTape = (type: unknown): type is "tape" | "orange-tape" => type === "tape" || type === "orange-tape";
 
@@ -151,13 +154,23 @@ export function middlesOf(type: string, pts: Point[]): Point[] {
 
 /** Only what's saved of it. */
 export function plainFlex(p: Piece): Piece {
-  return { type: p.type, length: p.length, x: p.x, y: p.y, rotation: p.rotation, pts: cleanPoints(p.pts).flatMap((q) => [q.x, q.y]) };
+  const plain: Piece = { type: p.type, length: p.length, x: p.x, y: p.y, rotation: p.rotation };
+  if (isFlexType(p.type)) plain.pts = cleanPoints(p.pts).flatMap((q) => [q.x, q.y]);
+  return plain;
+}
+
+/** Whether a piece goes in a room's `laid` list: anything that isn't solid, but for the corner markers. */
+export const isLaid = (type: unknown) => isFlexType(type) || isFlat(type);
+
+/** Where a curve's dots are, in metres on the track. */
+export function flexDots(piece: Omit<Piece, "length">, trackLength: number, trackWidth: number): Point[] {
+  return dotsAlong(flexPath(piece, trackLength, trackWidth));
 }
 
 /**
- * The flexible barriers and tape on a track, for a room's own `laid` list. Older
- * versions ignore it: cars ride over both, so nothing they'd hit is missing.
+ * The flexible barriers, tape, low straights and dots on a track, for a room's own `laid`
+ * list. Older versions ignore it: cars ride over them all, so nothing they'd hit is missing.
  */
 export function laidForRoom<T extends Piece>(pieces: T[]): T[] {
-  return pieces.filter((p) => isFlexType(p.type) && cleanPoints(p.pts).length > 0).map((p) => plainFlex(p) as T);
+  return pieces.filter((p) => (isFlexType(p.type) ? cleanPoints(p.pts).length > 0 : isLaid(p.type))).map((p) => plainFlex(p) as T);
 }

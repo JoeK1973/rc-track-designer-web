@@ -37,7 +37,8 @@ import {
 import { EWS_ROLLS, ewsPitCarpet } from "./ewsHall";
 import type { HallKind } from "@/lib/hallKind";
 import { FLEX_WIDE, ORANGE_WIDE, TAPE_WIDE } from "@/lib/flexPiece";
-import { linesOnFloor, type FloorLine } from "./floorLines";
+import { DOT_HIGH, LOW_HIGH, LOW_WIDE } from "@/lib/floorPiece";
+import { dotsOnFloor, linesOnFloor, type FloorLine } from "./floorLines";
 import { MAT_HIGH, MAT_LEAN, MAT_LONG, MAT_SPARE, MAT_THICK } from "@/lib/crashMats";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ROSTRUM_RISE, ROSTRUM_STANDARD, rostrumHeightAt, rostrumTreads } from "@/lib/rostrumStand";
@@ -1146,6 +1147,10 @@ export function buildEnvironment(
   if (orange.length > 0) linesOnFloor(keep, hall, orange, 0.0016, 0.85);
   const strips = taped(track.tapes, TAPE_WIDE, 0xe6c86a);
   if (strips.length > 0) linesOnFloor(keep, hall, strips, 0.0019, 0.85);
+  // Low white straights, and bot dots.
+  const lows = track.lows.map(({ a, b }): FloorLine => [[a.x, a.y], [b.x, b.y], LOW_WIDE, 0xeeeeea]);
+  if (lows.length > 0) linesOnFloor(keep, hall, lows, LOW_HIGH, 0.45);
+  if (track.dots.length > 0) dotsOnFloor(keep, hall, track.dots, DOT_HIGH, 0.9);
 
   // Barrier pieces: square foam beams wrapped in glass-fibre filament tape,
   // screwed together, with a translucent strap loop ("woggle") on the end

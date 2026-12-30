@@ -1,6 +1,8 @@
 "use client";
 
-import { isFlexType } from "@/lib/flexPiece";
+import { flexDots, isFlexType } from "@/lib/flexPiece";
+import { CURVE_DOT, dotLabel, isDot, isDots, isFlat, isLow, type FlatType } from "@/lib/floorPiece";
+import FlatPieceShape from "@/components/FlatPieceShape";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, type User } from "firebase/auth";
@@ -22,7 +24,7 @@ import * as XLSX from "xlsx";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | FlatType | "yellow-marker" | "red-marker";
   length: number;
   bend?: number;
   pts?: number[];
@@ -83,7 +85,7 @@ function getPieceEndpoints(
   const centreX = (piece.x / 100) * trackLength;
   const centreY = (piece.y / 100) * trackWidth;
 
-  if (piece.type === "yellow-marker" || piece.type === "red-marker") {
+  if (piece.type === "yellow-marker" || piece.type === "red-marker" || isDot(piece.type)) {
     const centre = { x: centreX, y: centreY };
     return [centre, centre];
   }
@@ -108,7 +110,7 @@ function getRequiredEndpoints(
   trackLength: number,
   trackWidth: number
 ): CanvasPoint[] {
-  if (piece.type === "yellow-marker" || piece.type === "red-marker" || isFlexType(piece.type)) {
+  if (piece.type === "yellow-marker" || piece.type === "red-marker" || isFlexType(piece.type) || isFlat(piece.type)) {
     return [];
   }
 
@@ -274,6 +276,9 @@ function calculatePickingList(
   const flexLengths = new Map<number, number>();
   let tape = 0;
   let orangeTape = 0;
+  const lowLengths = new Map<number, number>();
+  const botDots = new Map<string, number>();
+  const addDots = (label: string, count: number) => botDots.set(label, (botDots.get(label) ?? 0) + count);
   let yellowMarker = 0;
   let redMarker = 0;
 
@@ -306,6 +311,12 @@ function calculatePickingList(
       tape += piece.length;
     } else if (piece.type === "orange-tape") {
       orangeTape += piece.length;
+    } else if (isLow(piece.type)) {
+      if (Number.isFinite(length) && length > 0) lowLengths.set(length, (lowLengths.get(length) ?? 0) + 1);
+    } else if (isDot(piece.type)) {
+      addDots(dotLabel(piece.type, length), 1);
+    } else if (isDots(piece.type)) {
+      addDots(dotLabel(piece.type, CURVE_DOT), flexDots(piece, trackLength, trackWidth).length);
     } else if (piece.type === "yellow-marker") {
       yellowMarker += 1;
     } else if (piece.type === "red-marker") {
@@ -341,6 +352,10 @@ function calculatePickingList(
       })
     );
 
+  Array.from(lowLengths.entries())
+    .sort(([a], [b]) => a - b)
+    .forEach(([length, quantity]) => rows.push({ key: `low-straight-${length}`, label: `${formatLength(length)} White straight (low)`, quantity }));
+
   Array.from(curveLengths.entries())
     .sort(([a], [b]) => a - b)
     .forEach(([length, quantity]) => rows.push({ key: `arc-${length}`, label: `${formatLength(length)} Curve`, quantity }));
@@ -350,6 +365,14 @@ function calculatePickingList(
     .forEach(([length, quantity]) => rows.push({ key: `flex-${length}`, label: `${formatLength(length)} Flexible`, quantity }));
   if (tape > 0) rows.push({ key: "tape", label: `${formatLength(Math.round(tape * 10) / 10)} Masking tape`, quantity: 1 });
   if (orangeTape > 0) rows.push({ key: "orange-tape", label: `${formatLength(Math.round(orangeTape * 10) / 10)} Orange tape`, quantity: 1 });
+
+  for (const type of ["orange-dot", "green-dot"]) {
+    for (const size of [0.25, 0.3]) {
+      const label = dotLabel(type, size);
+      const quantity = botDots.get(label) ?? 0;
+      if (quantity > 0) rows.push({ key: `${type}-${size}`, label, quantity });
+    }
+  }
 
   if (yellowMarker > 0) {
     rows.push({
@@ -409,6 +432,9 @@ function pickingRowSortKey(row: PickingListRow): [number, number] {
     ];
   }
 
+  if (row.key.startsWith("low-straight-")) return [1.4, Number(row.key.replace("low-straight-", ""))];
+  if (row.key.startsWith("orange-dot-")) return [1.91, Number(row.key.replace("orange-dot-", ""))];
+  if (row.key.startsWith("green-dot-")) return [1.92, Number(row.key.replace("green-dot-", ""))];
   if (row.key.startsWith("arc-")) return [1.5, Number(row.key.replace("arc-", ""))];
 
   const order: Record<string, number> = {
@@ -526,6 +552,10 @@ function TrackPreview({ track }: { track: TrackDesign }) {
           className="track-preview-svg"
         >
           {pieces.map((piece) => {
+            if (isDot(piece.type) || isDots(piece.type)) {
+              return <FlatPieceShape key={piece.instanceId} piece={piece} trackLength={trackLength} trackWidth={trackWidth} />;
+            }
+
             if (piece.type === "arc" || isFlexType(piece.type)) {
               return (
                 <polyline

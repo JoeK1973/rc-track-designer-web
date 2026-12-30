@@ -1,6 +1,8 @@
 "use client";
 
 import { isFlexType } from "@/lib/flexPiece";
+import { isDot, isDots, type FlatType } from "@/lib/floorPiece";
+import FlatPieceShape from "@/components/FlatPieceShape";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, type User } from "firebase/auth";
@@ -23,7 +25,7 @@ import { ensureUserProfile } from "@/lib/userProfile";
 
 type PreviewPiece = {
   instanceId: string;
-  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | "yellow-marker" | "red-marker";
+  type: "straight" | "oval" | "arc" | "flex" | "tape" | "orange-tape" | FlatType | "yellow-marker" | "red-marker";
   length: number;
   bend?: number;
   pts?: number[];
@@ -101,6 +103,10 @@ function TrackPreview({ track }: { track: TrackDesign }) {
             pointerEvents="none"
           />
           {pieces.map((piece) => {
+            if (isDot(piece.type) || isDots(piece.type)) {
+              return <FlatPieceShape key={piece.instanceId} piece={piece} trackLength={trackLength} trackWidth={trackWidth} />;
+            }
+
             if (piece.type === "arc" || isFlexType(piece.type)) {
               return (
                 <polyline

@@ -60,7 +60,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { piecesForRoom, piecesFromRoom } from "@/lib/arcPiece";
-import { isTape, laidForRoom } from "@/lib/flexPiece";
+import { isFlexType, isTape, laidForRoom } from "@/lib/flexPiece";
 import { normaliseRostrumHeight } from "@/lib/rostrumStand";
 import { deckHeight, normaliseHall, type HallKind } from "@/lib/hallKind";
 import { normaliseMargins } from "@/lib/hallMargins";
@@ -1305,7 +1305,7 @@ function SimOnTrack({
     const ghost = new Ghost();
     const ghostLayout = layoutKey([
       // (tape doesn't change a lap)
-      pieces.filter((p) => !isTape(p.type)).map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : []), ...(p.type === "flex" ? (p.pts ?? []) : [])]),
+      pieces.filter((p) => !isTape(p.type)).map((p) => [p.type, p.length, p.x, p.y, p.rotation, ...(p.type === "arc" ? [p.bend ?? 0] : []), ...(isFlexType(p.type) ? (p.pts ?? []) : [])]),
       trackLength,
       trackWidth,
       track.startLine && [track.startLine.a, track.startLine.b, track.startLine.dir],

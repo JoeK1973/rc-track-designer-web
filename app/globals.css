@@ -5052,6 +5052,17 @@
 .placed-arc .placed-orange-tape-line{stroke:#ff6a2b;stroke-width:4.4px}
 .placed-arc.outside .placed-flex-edge,.placed-arc.outside .placed-tape-edge,.placed-arc.outside .placed-orange-tape-edge{stroke:#ff5a45}
 .placed-arc.placed-flex .placed-arc-hit,.placed-arc.placed-tape .placed-arc-hit,.placed-arc.placed-orange-tape .placed-arc-hit{stroke-width:18px}
+/* Low white straights and bot dots (lib/floorPiece): flat, so under the barriers. */
+.placed-piece.low-straight:not(.selected),.placed-piece.orange-dot:not(.selected),.placed-piece.green-dot:not(.selected),.placed-orange-dots:not(.selected),.placed-green-dots:not(.selected){z-index:3}
+.track-set-manager-v2 .inventory-symbol-low::before{content:"";position:absolute;left:0;top:5px;width:36px;height:9px;background:rgba(255,255,255,.3);border:1.5px solid #f4f4f5;box-sizing:border-box}
+.track-set-manager-v2 .inventory-symbol-dot{height:26px}
+.placed-low{display:block;width:100%;min-height:7px;background:rgba(255,255,255,.3);border:1.5px solid #f4f4f5;box-sizing:border-box}
+.placed-piece.low-straight.selected .placed-low{box-shadow:0 0 0 3px rgba(255,138,30,.35)}
+.placed-piece.low-straight.locked .placed-low{opacity:.78}
+.piece-low{display:block;width:100%;height:9px;background:rgba(255,255,255,.3);border:1.5px solid #f4f4f5}
+.placed-arc .placed-dots circle{stroke-width:1.2px;vector-effect:non-scaling-stroke}
+.placed-arc.selected .placed-dots circle{stroke:#ff8a1e;stroke-width:2.5px}
+.placed-arc.outside .placed-dots circle{stroke:#ff5a45;stroke-width:2.5px}
 .placed-arc-handle.point circle{fill:#17212b}
 .placed-arc-handle.point.picked circle{fill:#2563eb}
 /* Its buttons in the designer: beside the curve's, with room for three. */

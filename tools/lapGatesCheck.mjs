@@ -21,6 +21,8 @@ for (const c of JSON.parse(readFileSync(process.argv[2] ?? new URL("./lapGateCas
     segments: every(c.segments, 5).map(([x1, y1, x2, y2, r]) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, r })),
     circles: every(c.circles, 3).map(([x, y, r]) => ({ c: { x, y }, r })),
     strips: c.strips,
+    lows: [],
+    dots: [],
     startLine: { a: { x: ax, y: ay }, b: { x: bx, y: by }, centre: { x: cx, y: cy }, dir: { x: dx, y: dy } },
   };
   const field = buildDistanceField(track, c.length, c.width);

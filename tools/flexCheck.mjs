@@ -1,4 +1,4 @@
-// Checks flexible barriers, masking tape and the Rug Racers' timing board
+// Checks flexible barriers, tape, low straights, bot dots and the Rug Racers' timing board
 // (lib/flexPiece.ts, lib/arcPiece.ts, trackGeometry.ts) against the Godot game's,
 // with the cases its tools/design_model_test.gd wrote:
 //   node tools/flexCheck.mjs [cases.json]
@@ -6,8 +6,10 @@ import { register } from "node:module";
 import { readFileSync } from "node:fs";
 register("./eventCrossLoader.mjs", import.meta.url);
 const FP = await import("../lib/flexPiece.ts");
+const FL = await import("../lib/floorPiece.ts");
 const AP = await import("../lib/arcPiece.ts");
 const TG = await import("../components/drive/trackGeometry.ts");
+const LL = await import("../components/drive/laneLine.ts");
 const HB = await import("../lib/hallBoards.ts");
 const HK = await import("../lib/hallKind.ts");
 
@@ -54,6 +56,28 @@ for (const c of cases.rooms) {
   check("the tape isn't a bump", now.strips, TG.buildTrack([flex, straight], c.length, c.width, null).strips);
   check("the orange kind too", now.orangeTapes.map(flat), [FP.flexPath(orange, c.length, c.width)].map(flat));
   check("but it's on the floor", now.tapes.map(flat), [FP.flexPath(tape, c.length, c.width)].map(flat));
+}
+for (const c of cases.dots) check(`dots ${c.pts}`, flat(FL.dotsAlong(FP.runThrough("orange-dots", points(c.pts)))), c.dots);
+for (const c of cases.flat) {
+  check("the flat ones laid on a room's floor", FP.laidForRoom(c.pieces), c.laid);
+  const sent = AP.piecesForRoom(c.pieces, c.length, c.width);
+  check("and not among its barriers", sent.length + c.laid.length, c.pieces.length);
+  const now = TG.buildTrack(AP.piecesFromRoom(sent, c.laid), c.length, c.width, null);
+  check("the same dots", now.dots.map((d) => [d.c.x, d.c.y, d.r, d.colour]), c.dots, 1e-5); // (single precision in the game)
+  check("nothing more to hit or feel", [now.segments.length, now.strips.length, now.bumps.length], [c.segments, 0, 0]);
+  // Computer drivers' field against the edges the game keeps them off (it's in 5 cm squares).
+  const field = LL.buildDistanceField(now, c.length, c.width);
+  let worst = 0;
+  for (let i = 0; i < 400; i += 1) {
+    const p = { x: -0.3 + 0.05 * ((i * 37) % 400), y: -0.3 + 0.05 * ((i * 11) % 200) };
+    let d = Infinity;
+    for (let k = 0; k < c.edges.length; k += 5) {
+      const q = TG.closestPointOnSegment(p, { x: c.edges[k], y: c.edges[k + 1] }, { x: c.edges[k + 2], y: c.edges[k + 3] });
+      d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y) - c.edges[k + 4]);
+    }
+    worst = Math.max(worst, Math.abs(d - field.at(p.x, p.y)));
+  }
+  check("computer drivers keep off the same", worst, 0, 1e-4);
 }
 for (const c of cases.boards) {
   const boards = HB.normaliseBoards({ timing: { on: true, corner: c.corner } });

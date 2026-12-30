@@ -8,6 +8,7 @@
 // two barriers), pointing in the direction the car had been travelling.
 
 import { FLEX_WIDE } from "@/lib/flexPiece";
+import { LOW_WIDE } from "@/lib/floorPiece";
 import { closestPointOnSegment, type BuiltTrack, type Vec2 } from "./trackGeometry";
 
 const CELL = 0.05;
@@ -40,6 +41,16 @@ export function buildDistanceField(track: BuiltTrack, trackLength: number, track
       for (let k = 0; k < track.strips.length; k += 4) {
         const q = closestPointOnSegment(p, { x: track.strips[k], y: track.strips[k + 1] }, { x: track.strips[k + 2], y: track.strips[k + 3] });
         const d = Math.hypot(p.x - q.x, p.y - q.y) - FLEX_WIDE / 2;
+        if (d < best) best = d;
+      }
+      // (and off the low straights and dots, which mark the track's edge)
+      for (const l of track.lows) {
+        const q = closestPointOnSegment(p, l.a, l.b);
+        const d = Math.hypot(p.x - q.x, p.y - q.y) - LOW_WIDE / 2;
+        if (d < best) best = d;
+      }
+      for (const c of track.dots) {
+        const d = Math.hypot(p.x - c.c.x, p.y - c.c.y) - c.r;
         if (d < best) best = d;
       }
       for (const c of track.circles) {
