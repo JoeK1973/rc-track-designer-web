@@ -18,6 +18,7 @@ import { BUMP_HEIGHT, BUMP_RADIUS, STRIP_HEIGHT } from "./carPhysics";
 import { barnFloor, FOD_ROLLS, tapedCarpet } from "./fodHall";
 import { HOLBEACH_ROLLS } from "./holbeachHall";
 import { CREWE_FLOOR, CREWE_ROLLS, creweLines } from "./creweHall";
+import { stokeLines } from "./stokeHall";
 import { KETTERING_ROLLS, KETTERING_STORE, ketteringCourts } from "./ketteringHall";
 import { UMCC_FLOOR, UMCC_ROLLS, UMCC_STAGE_FRONT, umccLines } from "./umccHall";
 import { buildRugSide, RUG_ROLLS } from "./rugHall";
@@ -691,6 +692,7 @@ export function buildEnvironment(
   const kettering = hallKind === "kettering";
   const umcc = hallKind === "umcc";
   const crewe = hallKind === "crewe";
+  const stoke = hallKind === "stoke";
   const disposables: Array<{ dispose: () => void }> = [];
   const keep: Keep = (item) => {
     disposables.push(item);
@@ -776,6 +778,7 @@ export function buildEnvironment(
       floorMaterial.roughness = 0.55;
       if (holbeach) floorMaterial.color.setRGB(1, 0.78, 0.46); // golden, not pale
       else if (kettering) floorMaterial.color.setRGB(1.75, 1.7, 1.25); // golden maple
+      else if (stoke) floorMaterial.color.setRGB(2.1, 2.55, 3.1); // pale maple
       else if (rug) floorMaterial.color.setRGB(2.1, 2.7, 3.6); // paler and greyer
       else floorMaterial.color.set(0xfff4e6);
       floorMaterial.needsUpdate = true;
@@ -835,7 +838,7 @@ export function buildEnvironment(
       for (const [p, q] of pieces(z0, z1, x > 0 && x < carpetW, 0, carpetD))
         add(w, q - p, x, (p + q) / 2);
   };
-  if (!fod && !rug && !ews && !kettering && !umcc && !crewe) {
+  if (!fod && !rug && !ews && !kettering && !umcc && !crewe && !stoke) {
     courtRect(0.9, lineMaterials[0], -0.002);
     if (!holbeach) courtRect(1.6, lineMaterials[1], -0.0021);
     if (!holbeach) courtRect(2.2, lineMaterials[2], -0.0022);
@@ -893,6 +896,10 @@ export function buildEnvironment(
     floorMaterial.roughness = 0.42;
     const ahead: [number, number] = [Math.round(Math.cos(placement.facing)), Math.round(Math.sin(placement.facing))];
     linesOnFloor(keep, hall, creweLines(bounds, ahead, [0, 0, carpetW, carpetD]), -0.002, 0.4);
+  }
+  if (stoke) {
+    const ahead: [number, number] = [Math.round(Math.cos(placement.facing)), Math.round(Math.sin(placement.facing))];
+    linesOnFloor(keep, hall, stokeLines(bounds, ahead, [0, 0, carpetW, carpetD]), -0.002, 0.4);
   }
   if (umcc) {
     floorMaterial.map = null; // vinyl, all one colour
@@ -1056,7 +1063,7 @@ export function buildEnvironment(
     })
   );
   const firstRoll = umcc ? UMCC_ROLLS.first! : 0;
-  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth - firstRoll, right: trackLength - firstRoll, top: firstRoll, left: firstRoll }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : ews ? EWS_ROLLS : kettering ? KETTERING_ROLLS : umcc ? UMCC_ROLLS : crewe ? CREWE_ROLLS : FOD_ROLLS);
+  if (hallKind) tapedCarpet(carpetMaterial, club.noise, alongX, { bottom: trackWidth - firstRoll, right: trackLength - firstRoll, top: firstRoll, left: firstRoll }[rostrumSide], holbeach ? HOLBEACH_ROLLS : rug ? RUG_ROLLS : ews ? EWS_ROLLS : kettering ? KETTERING_ROLLS : umcc ? UMCC_ROLLS : crewe || stoke ? CREWE_ROLLS : FOD_ROLLS);
   const carpet = new THREE.Mesh(
     keep(scaleUv(new THREE.PlaneGeometry(carpetW, carpetD), carpetW / CARPET_TILE, carpetD / CARPET_TILE)),
     carpetMaterial
@@ -1494,7 +1501,7 @@ export function buildEnvironment(
   bannerBack.position.copy(banner.position).setX(banner.position.x - 0.004);
   bannerBack.rotation.y = -Math.PI / 2;
   rostrum.add(bannerBack);
-  if (crewe) rostrum.remove(banner, bannerBack); // (its banners were the makers' own)
+  if (crewe || stoke) rostrum.remove(banner, bannerBack); // (their banners were the makers' own)
   // Steps up at both ends, as many as it takes.
   const treads = rostrumTreads(rostrumHeight, STEPS_RUN);
   const foot = treads[0].out + treads[0].deep / 2;

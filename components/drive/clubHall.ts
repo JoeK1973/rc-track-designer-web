@@ -21,6 +21,7 @@ import { buildFodHall, fodBays, fodRidge, PAINTED_WALL, viewMaterial } from "./f
 import { buildHolbeachHall, HOLBEACH_VIEW, HOLBEACH_WALL, holbeachBays, holbeachRidge } from "./holbeachHall";
 import { buildEwsHall, EWS_SHEET, EWS_WALL, ewsBays, ewsRidge } from "./ewsHall";
 import { buildCreweHall, CREWE_GLOW, CREWE_ROOF, CREWE_WALL, creweBays, creweRidge, creweSigns } from "./creweHall";
+import { buildStokeHall, STOKE_GLOW, STOKE_ROOF, STOKE_WALL, stokeBays, stokeRidge } from "./stokeHall";
 import { buildKetteringHall, KETTERING_GLOW, KETTERING_ROOF, KETTERING_WALL, ketteringBays, ketteringRidge, ketteringSigns, streetMaterial } from "./ketteringHall";
 import { buildRugHall, rugDim, rugLight, RUG_ROOF, RUG_SHEET, RUG_WALL, rugBays, rugRidge } from "./rugHall";
 import { buildUmccHall, UMCC_GLOOM, UMCC_GLOW, UMCC_LAMP_CUT, UMCC_WALL, umccRidge, umccSigns } from "./umccHall";
@@ -73,7 +74,7 @@ const GREEN = 0x146b3c;
 
 /** How high the ridge of a hall this wide is. */
 export const ridgeHeight = (hallWidth: number, hallLength: number, kind: HallKind = "") =>
-  kind === "crewe" ? creweRidge() : kind === "umcc" ? umccRidge() : kind === "kettering" ? ketteringRidge(hallLength) : kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
+  kind === "stoke" ? stokeRidge() : kind === "crewe" ? creweRidge() : kind === "umcc" ? umccRidge() : kind === "kettering" ? ketteringRidge(hallLength) : kind === "ews" ? ewsRidge(hallWidth) : kind === "rugracers" ? rugRidge(hallLength) : kind === "holbeach" ? holbeachRidge(hallLength) : kind === "fod" ? fodRidge(hallWidth) : EAVES + Math.min(MAX_RISE, (hallWidth / 2) * Math.tan(PITCH));
 
 /* ------------------------------------------------------------------ */
 /* Materials                                                           */
@@ -388,7 +389,7 @@ export type ClubHallOptions = {
   trackWidth: number;
   random: () => number;
   anisotropy: number;
-  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts, rugHall.ts, ewsHall.ts, ketteringHall.ts, umccHall.ts and creweHall.ts. */
+  /** Which hall: the other clubs' walls and roofs are in fodHall.ts, holbeachHall.ts, rugHall.ts, ewsHall.ts, ketteringHall.ts, umccHall.ts, creweHall.ts and stokeHall.ts. */
   kind?: HallKind;
   /** The middles of the track's own tables. */
   tables?: THREE.Vector3[];
@@ -431,6 +432,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   const kettering = kind === "kettering";
   const umcc = kind === "umcc";
   const crewe = kind === "crewe";
+  const stoke = kind === "stoke";
 
   // A frame for each wall: origin at its left-hand bottom corner as seen from
   // inside the hall, x along it to the right, y up, z into the hall.
@@ -471,7 +473,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
   if (!doorBay) count = 2;
   const plain = doorBay ? (length - DOOR_BAY) / (count - 1) : length / 2;
   /** Distances from the rostrum wall of the corners and the columns between. */
-  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : kettering ? ketteringBays(width) : umcc ? [0, width] : crewe ? creweBays(width) : [0];
+  const bays = fod ? fodBays(length) : holbeach ? holbeachBays(width) : rug ? rugBays(width) : ews ? ewsBays(length) : kettering ? ketteringBays(width) : umcc ? [0, width] : crewe ? creweBays(width) : stoke ? stokeBays(width) : [0];
   for (let i = 0; i < count && !kind; i += 1) bays.push(bays[i] + (i === 1 && doorBay ? DOOR_BAY : plain));
 
   // Merged geometry -----------------------------------------------------
@@ -1283,6 +1285,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
     else if (ews) buildEwsHall(tools, gaps, options.tables ?? []);
     else if (kettering) buildKetteringHall(tools, gaps);
     else if (crewe) buildCreweHall(tools, gaps);
+    else if (stoke) buildStokeHall(tools, gaps);
     else if (umcc) lampPlaces.push(...buildUmccHall(tools, stage));
     else bare = buildFodHall(tools, gaps);
   } else {
@@ -1299,7 +1302,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
 
   const noise = keep(makeNoiseTexture(random, anisotropy));
   const along = "varying vec2 vAlong;\n";
-  const painted = holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : kettering ? KETTERING_WALL : umcc ? UMCC_WALL : crewe ? CREWE_WALL : PAINTED_WALL;
+  const painted = holbeach ? HOLBEACH_WALL : rug ? RUG_WALL : ews ? EWS_WALL : kettering ? KETTERING_WALL : umcc ? UMCC_WALL : crewe ? CREWE_WALL : stoke ? STOKE_WALL : PAINTED_WALL;
   const materials: Record<MaterialName, () => THREE.Material> = {
     wall: () =>
       patched(kind ? `painted-${kind}` : "wall", { roughness: kind ? 0.8 : 0.92 }, noise, {
@@ -1316,9 +1319,9 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
         vertex: "vKind = info.x;\nvAlong = uv;",
         fragmentHead: ROOF_FRAGMENT_HEAD,
         // (daylight still comes in at a rooflight)
-        colour: `${kettering || umcc ? KETTERING_ROOF : crewe ? CREWE_ROOF : ROOF_FRAGMENT}\nif (vKind < 0.25 || vKind > 0.75) diffuseColor.rgb *= ${(light?.roof ?? (rug ? RUG_ROOF : 1)).toFixed(2)};`,
+        colour: `${kettering || umcc ? KETTERING_ROOF : crewe ? CREWE_ROOF : stoke ? STOKE_ROOF : ROOF_FRAGMENT}\nif (vKind < 0.25 || vKind > 0.75) diffuseColor.rgb *= ${(light?.roof ?? (rug ? RUG_ROOF : 1)).toFixed(2)};`,
         key: `-${kind}`,
-        glow: kettering ? KETTERING_GLOW : umcc ? UMCC_GLOW : crewe ? CREWE_GLOW : ROOF_GLOW,
+        glow: kettering ? KETTERING_GLOW : umcc ? UMCC_GLOW : crewe ? CREWE_GLOW : stoke ? STOKE_GLOW : ROOF_GLOW,
       }),
     oak: () =>
       patched("oak", { vertexColors: true, roughness: 0.45 }, noise, {

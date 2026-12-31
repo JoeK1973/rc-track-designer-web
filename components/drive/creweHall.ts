@@ -40,7 +40,6 @@ const DARK_JOINT = 0x3a2f28;
 const PALE_LINE = 0xc4ccc6;
 const MAT_BLUE = 0x1c1f8c;
 const NET_GREEN = 0x0d5a42;
-const RIM_ORANGE = 0xe04a2c;
 const GREY_DOOR = 0x3e4246;
 const DARK_RAIL = 0x4a4e52;
 const PALE_OAK = 0xc88f4a;
@@ -195,7 +194,7 @@ type Hole = { u0: number; u1: number; y0: number; y1: number };
 /** Everything in it, into the hall's batches. */
 export function buildCreweHall(tools: ClubHallTools, gaps: Record<WallName, number>) {
   const { walls, length, width, bays, noBoards, add, box, bar, disc, shapes } = tools;
-  const { taken, poly, room, frameRound, exitBox, curtain } = hallFittings(tools, DOOR_HEAD);
+  const { taken, poly, room, frameRound, exitBox, curtain, ring, clearBoard } = hallFittings(tools, DOOR_HEAD);
   const { a, b, c, d } = walls;
   /** How far in the side panels come. */
   const inset = Math.min(SHOULDER[0], length * 0.15);
@@ -340,24 +339,6 @@ export function buildCreweHall(tools: ClubHallTools, gaps: Record<WallName, numb
     poly("sign", side, [[u - hw, y - hh, z], [u + hw, y - hh, z], [u + hw, y + hh, z], [u - hw, y + hh, z]], [0, 0, 1], 0xffffff, false, [uv(0, 1), uv(1, 1), uv(1, 0), uv(0, 0)]);
   };
 
-  /** A ring and its net, held out by its bracket: x, y, z is the middle of the ring. */
-  const ring = (side: Frame, [x, y, z]: Triple, bracket: number) => {
-    const RIM = 0.228;
-    const SIDES = 18;
-    const STRANDS = 10;
-    const RADII = [RIM, 0.19, 0.155, 0.135, 0.14];
-    const ROWS = 4;
-    const round = (angle: number, radius: number, down = 0): Triple => [x + Math.cos(angle) * radius, y - down, z + Math.sin(angle) * radius];
-    box("satin", side, RIM_ORANGE, [x, y - 0.01, z - RIM - bracket / 2], [0.16, 0.06, bracket]);
-    for (let i = 0; i < SIDES; i += 1) bar("satin", side, RIM_ORANGE, round((Math.PI * 2 * i) / SIDES, RIM), round((Math.PI * 2 * (i + 1)) / SIDES, RIM), [0.02, 0.02]);
-    for (let k = 0; k < ROWS; k += 1)
-      for (let i = 0; i < STRANDS; i += 1)
-        for (const turn of [-0.5, 0.5]) {
-          const from = (Math.PI * 2 * (i + 0.5 * (k % 2))) / STRANDS;
-          bar("matte", side, WHITE, round(from, RADII[k], (0.42 * k) / ROWS), round(from + (turn * Math.PI * 2) / STRANDS, RADII[k + 1], (0.42 * (k + 1)) / ROWS), [0.008, 0.008]);
-        }
-  };
-
   /** A white backboard with a black edge and target, its middle at u, standing z off the wall. */
   const backboard = (side: Frame, u: number, low: number, [w, h]: Pair, z: number) => {
     const y = low + h / 2;
@@ -386,20 +367,6 @@ export function buildCreweHall(tools: ClubHallTools, gaps: Record<WallName, numb
     }
     for (const y of [3.05, 3.15]) bar("satin", side, WHITE, [far, y, 0.1], [u + way * 0.4, y, Z - 0.05], [0.06, 0.06]);
     backboard(side, u, 2.9, [1.8, 1.05], Z);
-  };
-
-  /** A clear backboard in a white frame, its middle at u. */
-  const clearBoard = (side: Frame, u: number, z: number) => {
-    const [W, LOW, HIGH] = [1.8, 2.9, 3.95];
-    const y = (LOW + HIGH) / 2;
-    box("clear", side, 0xd9e6f2, [u, y, z], [W, HIGH - LOW, 0.01]);
-    for (const s of [-1, 1]) {
-      box("satin", side, WHITE, [u + (s * W) / 2, y, z], [0.05, HIGH - LOW, 0.05]);
-      box("satin", side, WHITE, [u, y + (s * (HIGH - LOW)) / 2, z], [W + 0.05, 0.05, 0.05]);
-      box("satin", side, WHITE, [u + s * 0.28, LOW + 0.37, z], [0.05, 0.45, 0.02]);
-    }
-    for (const up of [0.17, 0.57]) box("satin", side, WHITE, [u, LOW + up, z], [0.61, 0.05, 0.02]);
-    ring(side, [u, 3.05, z + 0.38], 0.15);
   };
 
   /** The end hoop swung back along the wall, on a tall frame that goes up to the roof. */
