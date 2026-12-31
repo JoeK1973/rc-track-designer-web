@@ -3,7 +3,7 @@
 // The Godot game's tools/ready_test.gd goes through the same.
 import { register } from "node:module";
 register("./eventCrossLoader.mjs", import.meta.url);
-const { OnlineRace } = await import("../components/drive/onlineRace.ts");
+const { OnlineRace, DRIVES } = await import("../components/drive/onlineRace.ts");
 
 let failures = 0;
 const check = (what, ok, detail = "") => {
@@ -116,7 +116,7 @@ h.endEvent();
 
 // A driver whose version can't say isn't waited for.
 const old = join("g3");
-old.connection.peers.get("h").handleControl("g3", { t: "hello", name: "Old", livery: "blaze", drives: 2 });
+old.connection.peers.get("h").handleControl("g3", { t: "hello", name: "Old", livery: "blaze", drives: DRIVES });
 check("an older version: not asked, not waited for", h.getSnapshot().players.find((p) => p.id === "g3").ready === null && !old.asksReady() && !h.notReady().some((p) => p.id === "g3"));
 
 console.log(`${failures} failure${failures === 1 ? "" : "s"}`);
