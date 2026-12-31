@@ -5,7 +5,7 @@
 // that texture. The Godot game's scripts/info_board.gd is the same.
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { modelLoader } from "./modelLoader";
 import type { BoardState } from "@/lib/online/raceBoard";
 
 const COLUMNS = 32;
@@ -43,7 +43,7 @@ export function createInfoBoard() {
   const disposables: Array<{ dispose: () => void }> = [texture, leds];
   let shown = "";
   let disposed = false;
-  new GLTFLoader().load("/models/info_board.glb", (gltf) => {
+  modelLoader().load("/models/info_board.glb", (gltf) => {
     gltf.scene.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;

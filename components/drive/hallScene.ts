@@ -4,7 +4,7 @@
 // driver rostrum.
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { modelLoader } from "./modelLoader";
 import {
   rostrumPlacement,
   GRID_MARK,
@@ -761,9 +761,9 @@ export function buildEnvironment(
       )
     );
   const floorPhotos = fod || ews || umcc || crewe ? Promise.reject<THREE.Texture[]>(new Error("no wood here")) : Promise.all([
-    photo("wood_floor_diff_2k.jpg", true),
-    photo("wood_floor_nor_gl_2k.jpg", false),
-    photo("wood_floor_arm_2k.jpg", false),
+    photo("wood_floor_diff_2k.webp", true),
+    photo("wood_floor_nor_gl_2k.webp", false),
+    photo("wood_floor_arm_2k.webp", false),
   ]);
   if (!fod && !ews && !umcc && !crewe) pictures.push(floorPhotos);
   void floorPhotos
@@ -1102,7 +1102,7 @@ export function buildEnvironment(
   const wood = keep(new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.8 }));
   const joint = keep(new THREE.MeshStandardMaterial({ color: 0x555450, roughness: 0.8 }));
   for (const [material, file] of [[plastic, holbeach ? "pipe_worn" : rug ? "pipe_rug" : ews ? "pipe_ews" : kettering ? "pipe_kettering" : umcc ? "pipe_umcc" : "pipe_diff"], [wood, "pine_diff"]] as const) {
-    picture(`/textures/downpipe/${file}.jpg`, true)
+    picture(`/textures/downpipe/${file}.webp`, true)
       .then((map) => {
         material.map = map;
         material.color.set(0xffffff);
@@ -1472,7 +1472,7 @@ export function buildEnvironment(
   const bannerWide = Math.min(span * 0.6, 3.2);
   const bannerHigh = (bannerWide * 400) / 2048;
   const bannerMaterial = keep(new THREE.MeshStandardMaterial({ color: 0xf4d21c, roughness: 0.6 }));
-  if (!hallKind) picture("/textures/banner/frome_banner.png", true)
+  if (!hallKind) picture("/textures/banner/frome_banner.webp", true)
     .then((texture) => {
       bannerMaterial.map = texture;
       bannerMaterial.color.set(0xf5f5f5);
@@ -1746,7 +1746,7 @@ export function buildEnvironment(
   // (tools/blender/build_props.py) replace the simple versions once loaded.
   let disposed = false;
   const propsReady = new Promise<boolean>((resolve) => {
-    new GLTFLoader().load(
+    modelLoader().load(
       "/models/props.glb",
       (gltf) => {
         if (disposed) return resolve(false);
@@ -1828,7 +1828,7 @@ export function buildEnvironment(
   // The tables placed one at a time (the game's tools/blender/make_pit_table.py).
   const tablesReady = new Promise<boolean>((resolve) => {
     if (!ownTables.length) return resolve(false);
-    new GLTFLoader().load(
+    modelLoader().load(
       "/models/pit_table.glb",
       (gltf) => {
         if (disposed) return resolve(false);

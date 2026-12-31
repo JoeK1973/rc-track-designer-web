@@ -1341,7 +1341,7 @@ export function buildClubHall(parent: THREE.Object3D, keep: Keep, options: ClubH
       if (kettering) material.map = keep(ketteringSigns(anisotropy));
       else if (umcc) material.map = keep(umccSigns(anisotropy));
       else if (crewe) material.map = keep(creweSigns(anisotropy));
-      else picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.png", true)
+      else picture(rug ? RUG_SHEET : ews ? EWS_SHEET : "/textures/banner/forest_oak_barn.webp", true)
         .then((map) => {
           material.map = map;
           material.needsUpdate = true;

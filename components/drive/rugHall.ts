@@ -60,7 +60,7 @@ const CELLS = {
   green: [0, 1800, 1024, 248], yellow: [1024, 1800, 1024, 248], score: [1750, 0, 298, 260],
 } as const;
 type Cell = keyof typeof CELLS;
-export const RUG_SHEET = "/textures/banner/rug_banners.png";
+export const RUG_SHEET = "/textures/banner/rug_banners.webp";
 
 /** A corner of a banner's place on the sheet, inside its edge (pictures are read from the bottom up here). */
 function cellUv(cell: Cell, across: number, down: number): Pair {

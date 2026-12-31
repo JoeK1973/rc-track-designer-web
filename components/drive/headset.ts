@@ -5,9 +5,12 @@
 import * as THREE from "three";
 import { inHeadsetBrowser } from "./simPrefs";
 
+/** Light enough for a headset as they are, so they have no second file. */
+const LIGHT_ALREADY = ["f1_car", "classic_car"];
+
 /** A car model's file: with fewer triangles and smaller pictures for a headset
  * (made with gltf-transform: weld, simplify, then pictures at most 1024 wide). */
-export const carFile = (name: string) => (inHeadsetBrowser() ? `/models/light/${name}.glb` : `/models/${name}.glb`);
+export const carFile = (name: string) => (inHeadsetBrowser() && !LIGHT_ALREADY.includes(name) ? `/models/light/${name}.glb` : `/models/${name}.glb`);
 
 /** The slowest rate the headset offers that's still 60 or more: a rate it can't
  * keep up with is halved, which looks like blurring. */
