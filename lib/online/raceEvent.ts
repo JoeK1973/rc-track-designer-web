@@ -27,8 +27,8 @@ export const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 export const MAX_HEAT = 8;
 export const CLASS_NAMES: Record<string, string> = {
   beginner: "Beginner",
-  club: "Club",
-  pro: "Pro 17.5T",
+  club: "Novice",
+  pro: "Club Racer",
   modified: "Modified",
   frontie: "Frontie",
   mtc: "MTC",

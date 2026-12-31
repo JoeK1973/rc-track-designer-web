@@ -1,9 +1,11 @@
-// Lap records: each driver's best lap on a website track in a car class
+// Lap records: each driver's best lap on a website track in a car class (by
+// its board's name: boardOf in carPhysics.ts)
 // (lapRecords/{trackId}_{speedClass}_{uid}, see firestore.rules), shared with
 // the Godot game (scripts/firebase_client.gd). Written only when a driver
 // beats their own.
 
 import { collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { boardOf } from "@/components/drive/carPhysics";
 import { db } from "@/lib/firestore";
 
 export type LapRecord = { uid: string; name: string; speedClass: string; time: number; setupName: string };
@@ -32,7 +34,7 @@ export class RecordKeeper {
   ) {}
 
   private ref(speedClass: string) {
-    return doc(db, "lapRecords", `${this.track.id}_${speedClass}_${this.uid}`);
+    return doc(db, "lapRecords", `${this.track.id}_${boardOf(speedClass)}_${this.uid}`);
   }
 
   private async look(speedClass: string) {
@@ -51,7 +53,7 @@ export class RecordKeeper {
         await setDoc(this.ref(speedClass), {
           trackId: this.track.id,
           trackName: this.track.name.slice(0, 80),
-          speedClass,
+          speedClass: boardOf(speedClass),
           uid: this.uid,
           name: (await this.driver()).slice(0, 40),
           time,

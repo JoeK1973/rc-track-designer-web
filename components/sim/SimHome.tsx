@@ -23,6 +23,7 @@ import SetupSheet from "@/components/drive/SetupSheet";
 import Replays from "./Replays";
 import ControllerSetup from "@/components/drive/ControllerSetup";
 import sample from "@/components/drive/sampleTrack.json";
+import GearsNotice from "./GearsNotice";
 import styles from "./SimHome.module.css";
 import TrackPicker, { SAMPLE, toTrack, type Drive, type HostMode } from "./TrackPicker";
 
@@ -90,6 +91,7 @@ export default function SimHome() {
       <div className={styles.panel}>
         {page === "home" && (
           <div className={styles.home}>
+            <GearsNotice />
             <h1 className={styles.title}>RC Track Designer</h1>
             <p className={styles.subtitle}>1/10 electric touring car racing</p>
             <button type="button" className={styles.big} onClick={() => (setHostMode(false), setPage("single"))}>

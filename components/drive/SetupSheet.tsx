@@ -20,6 +20,8 @@ import {
   helpFor,
   partsOf,
   hasField,
+  leastFdr,
+  ownField,
   loadSavedSetups,
   nameFor,
   suits,
@@ -83,6 +85,7 @@ const fixesFor = (fixes: string[], cls: SpeedClass) =>
 export default function SetupSheet({ setup, speedClass, limits = {}, onChange: changed, onClose }: Props) {
   const onChange = (next: CarSetup) => changed(forClass(next, speedClass));
   const has = (field: FieldDef) => hasField(field, setup, speedClass);
+  const sections = useMemo(() => SETUP_SECTIONS.map((section) => ({ ...section, fields: section.fields.map((field) => ownField(field, speedClass)) })), [speedClass]);
   const baseline = useMemo(() => baselineFor(speedClass), [speedClass]);
   const [everySaved, setSaved] = useState<CarSetup[]>(() => loadSavedSetups());
   const saved = everySaved.filter((item) => suits(item, speedClass));
@@ -132,8 +135,8 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     let next = writeValue(setup, field, axle, value);
     if (field.key === "gearPinion" || field.key === "gearSpur") {
       const makes = geared(next.gearPinion, next.gearSpur, speedClass);
-      if (makes < FDRS[0] - FDR_CLOSE || makes > FDRS[1] + FDR_CLOSE) {
-        flash(`Those gears would make it ${makes.toFixed(2)}: the final drive ratio can be from ${FDRS[0]} to ${FDRS[1]}`);
+      if (makes < leastFdr(speedClass) - FDR_CLOSE || makes > FDRS[1] + FDR_CLOSE) {
+        flash(`Those gears would make it ${makes.toFixed(2)}: the final drive ratio can be from ${leastFdr(speedClass)} to ${FDRS[1]}`);
         return;
       }
       next = { ...next, fdr: makes };
@@ -231,6 +234,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     const label = `${field.label}${field.axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
     if (field.worked) return shown(Number(value).toFixed(2), Math.abs(Number(value) - Number(readValue(baseline, field, axle))) > FDR_CLOSE);
+    if (field.fixed) return shown(String(value), false);
     if (field.options) {
       return (
         <select
@@ -393,7 +397,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
 
         <div className={styles.sheetBody}>
           <div className={styles.sheetTable}>
-            {SETUP_SECTIONS.filter((section) => section.fields.some(has)).map((section) => (
+            {sections.filter((section) => section.fields.some(has)).map((section) => (
               <section key={section.title}>
                 <h3>{section.title}</h3>
                 {section.fields.some((field) => field.axle && has(field)) && (
@@ -462,7 +466,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
                       </>
                     )}
                   </>
-                ) : (
+                ) : info.field.fixed ? null : (
                   <>
                     <p>
                       <b>▲</b> {effectText(info.field, null, "up")}

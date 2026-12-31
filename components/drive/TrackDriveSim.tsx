@@ -2822,7 +2822,7 @@ function SimOnTrack({
         best: formatTime(bestLap),
         valid: lapValid && !gates.cut,
         speedKmh: Math.abs(car.forwardSpeed) * 3.6,
-        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current),
+        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current).replace("Open", motorRef.current),
         places: [],
       };
       if (!online && versus.active) {

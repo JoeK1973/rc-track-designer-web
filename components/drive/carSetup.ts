@@ -17,8 +17,9 @@ export type TyreCompound = "soft" | "medium" | "hard";
 export type TrackGrip = "low" | "medium" | "high";
 export type FrontAxleType = "gearDiff" | "spool";
 
-/** The MTC's motors (see MOTORS). */
-export type Motor = "21.5T" | "17.5T";
+/** The MTC's motors (see MOTORS) and Modified's (MODIFIED_MOTORS). */
+export type Motor = "21.5T" | "17.5T" | ModifiedMotor;
+type ModifiedMotor = "4.5T" | "5T" | "5.5T" | "6T" | "6.5T" | "7T" | "7.5T" | "8.5T" | "10.5T";
 
 export type AxleSettings = {
   /** Chassis height at rest, mm. */
@@ -49,7 +50,7 @@ export type AxleSettings = {
 };
 
 /** The classes (SPEED_CLASSES in carPhysics.ts), which each have their own setup. */
-export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Club", pro: "Pro 17.5T", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
+export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Novice", pro: "Club Racer", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
 /** ... or one of the flat formula cars? Their settings are a part of their own (the F1's "pan", the Classic's "classic") and PAN_SHARED. */
@@ -144,7 +145,7 @@ export type CarSetup = {
   gearSpur: number;
   /** The MTC's wheelbase, mm (MTC_BASES). */
   mtcBase: number;
-  /** The MTC's motor, and its timing in degrees (the 17.5T's is fixed). Other classes keep the baseline's. */
+  /** The MTC's motor, and its timing in degrees (the 17.5T's is fixed). Modified has its own motors; other classes keep the baseline's. */
   motor: Motor;
   motorTiming: number;
   /** ESC punch, 1 (soft) … 10 (aggressive). */
@@ -288,9 +289,13 @@ export type FieldDef = {
   pan?: boolean;
   /** The Formula Classic's own (in ClassicSettings). */
   classic?: boolean;
-  /** Only in this class, and only with this motor. */
-  onlyClass?: SpeedClass;
+  /** Only in these classes, and only with this motor. */
+  onlyClass?: SpeedClass[];
   onlyMotor?: Motor;
+  /** Only shown: the class's rules leave no choice. */
+  fixed?: boolean;
+  /** What's different about it in some classes (see ownField). */
+  own?: Partial<Record<SpeedClass, Partial<FieldDef>>>;
   /** Only shown: other settings make it. */
   worked?: boolean;
   min?: number;
@@ -301,11 +306,14 @@ export type FieldDef = {
   help: { up: string; down: string; upRear?: string; downRear?: string; note?: string };
 };
 
+/** A setting as that class has it. */
+export const ownField = (field: FieldDef, cls: SpeedClass): FieldDef => (field.own?.[cls] ? { ...field, ...field.own[cls] } : field);
+
 /** Whether a class's sheet has this setting, as it's set now (keep the same as the game's setup_sheet.gd). */
 export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
   isPan(cls)
     ? field[ownPart(cls)!] === true || PAN_SHARED.includes(field.key as never)
-    : !field.pan && !field.classic && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
+    : !field.pan && !field.classic && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass.includes(cls)) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
 /** The settings the formula cars share with the rest. */
 export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate", "steeringAngle"] as const;
@@ -1213,7 +1221,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         label: "Wheelbase",
         unit: "mm",
         axle: false,
-        onlyClass: "mtc",
+        onlyClass: ["mtc"],
         options: [
           { value: 210, label: "210" },
           { value: 225, label: "225" },
@@ -1418,15 +1426,25 @@ export const SETUP_SECTIONS: SectionDef[] = [
         key: "motor",
         label: "Motor",
         axle: false,
-        onlyClass: "mtc",
+        onlyClass: ["mtc", "modified"],
         options: [
           { value: "21.5T", label: "21.5T" },
           { value: "17.5T", label: "17.5T (45°)" },
         ],
         help: {
-          up: "17.5T: a little more power and top speed, with its timing fixed at 45°.",
-          down: "21.5T: pulls well from low speed, and you set its timing yourself.",
+          up: "17.5T: quicker out of corners, with its timing fixed at 45°. Good on tight tracks.",
+          down: "21.5T: faster down a long straight with plenty of timing, which you set yourself.",
           note: "Both race in the same class. Suit the final drive ratio to the motor and the track.",
+        },
+        own: {
+          modified: {
+            options: ["10.5T", "8.5T", "7.5T", "7T", "6.5T", "6T", "5.5T", "5T", "4.5T"].map((turns) => ({ value: turns, label: turns })),
+            help: {
+              up: "Fewer turns: more power and revs. Gear it down (a higher final drive ratio) to match.",
+              down: "More turns: gentler, and easier on the tyres. It can take a lower final drive ratio.",
+              note: "Modified can race any motor. The 4.5T and 5T are the usual ones on-road.",
+            },
+          },
         },
       },
       {
@@ -1434,7 +1452,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
         label: "Motor Timing",
         unit: "°",
         axle: false,
-        onlyClass: "mtc",
+        onlyClass: ["mtc", "frontie"],
         onlyMotor: "21.5T",
         min: 0,
         max: 60,
@@ -1444,6 +1462,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
           down: "Less timing: more pull from low speed, lower top speed.",
           note: "Most power is at about 55°. With more timing, try a slightly higher final drive ratio.",
         },
+        own: { frontie: { fixed: true, help: { up: "", down: "", note: "The Frontie's motor has fixed timing, so this can't be changed." } } },
       },
       {
         key: "gearPinion",
@@ -1659,23 +1678,49 @@ export function normaliseSetup(value: unknown): CarSetup {
   return merged as CarSetup;
 }
 
+type MotorDef = { revs: number; pull: number; fixed: boolean };
+
+/** What timing alone does, for the cars with one motor and open timing. */
+const TIMED: MotorDef = { revs: 1, pull: 1, fixed: false };
+
 /**
  * The MTC's motors: revs and pull against the 21.5T at 40° (which the class's
- * numbers in carPhysics.ts are for). The 21.5T at its best timing is meant to
- * be very nearly as quick as the 17.5T, never quicker, as they share a class.
+ * numbers in carPhysics.ts are for). They share a class, so each has to be worth
+ * choosing (Joe, 31 Dec 2026): the 17.5T is quicker out of corners, the 21.5T on
+ * full timing faster down a long straight.
  * Keep the same as MOTORS in the game's car_setup.gd.
  */
-const MOTORS: Record<Motor, { revs: number; pull: number; fixed: boolean }> = {
-  "21.5T": { revs: 1, pull: 1, fixed: false },
-  "17.5T": { revs: 1.14, pull: 0.93, fixed: true },
+const MOTORS: Partial<Record<Motor, MotorDef>> = {
+  "21.5T": { revs: 0.95, pull: 0.93, fixed: false },
+  "17.5T": { revs: 1, pull: 1.15, fixed: true },
 };
 
+/** What Modified can have, against the 5T its class's numbers are for: from Hobbywing's kV and watts. The same as the game's MODIFIED_MOTORS. */
+const against5T = (kv: number, watts: number): MotorDef => ({ revs: kv / 6500, pull: ((watts / 443) * 6500) / kv, fixed: true });
+const MODIFIED_MOTORS: Partial<Record<Motor, MotorDef>> = {
+  "4.5T": against5T(7340, 457),
+  "5T": against5T(6500, 443),
+  "5.5T": against5T(5900, 426),
+  "6T": against5T(5500, 415),
+  "6.5T": against5T(5120, 402),
+  "7T": against5T(4800, 364),
+  "7.5T": against5T(4420, 346),
+  "8.5T": against5T(3970, 298),
+  "10.5T": against5T(4500, 260),
+};
+
+/** The Frontie's motor has fixed timing: only for the sheet to show. */
+const FRONTIE_TIMING = 45;
+
+/** The motors a class can choose from (none: it has just the one). */
+const motorsFor = (cls: SpeedClass) => (cls === "mtc" ? MOTORS : cls === "modified" ? MODIFIED_MOTORS : {});
+
 /** Timing gives revs for pull, and past about 55° costs more than it gives. */
-function motorOf(name: Motor, timing: number) {
-  const motor = MOTORS[name] ?? MOTORS["21.5T"];
+function timed(motor: MotorDef, timing: number) {
   const more = motor.fixed ? 0 : (timing - DEFAULT_SETUP.motorTiming) / 10;
   return { revs: motor.revs * (1 + 0.08 * more), pull: motor.pull * (1 - 0.02 * more - 0.015 * Math.max(0, more) ** 2) };
 }
+const motorOf = (name: Motor, timing: number) => timed(MODIFIED_MOTORS[name] ?? MOTORS[name] ?? MOTORS["21.5T"]!, timing);
 
 /**
  * The belt cars' gears. inside: the ratio of the pulleys between the spur gear and the diffs;
@@ -1696,6 +1741,8 @@ const MTC_BASES = [210, 225, 237];
 const PINIONS = [18, 45] as const;
 const SPURS = [70, 100] as const;
 export const FDRS = [3.5, 9] as const;
+/** The lowest a class can have: the rules hold the front-wheel drive ones to 4.5 (LEAST_FDR in the game's car_setup.gd). */
+export const leastFdr = (cls: SpeedClass) => (cls === "frontie" || cls === "mtc" ? 4.5 : FDRS[0]);
 /** The F1 Modern's, which has no pulleys: its ratio is spur / pinion. */
 const F1_PINIONS = [23, 38] as const;
 const F1_SPURS = [76, 92] as const;
@@ -1729,7 +1776,7 @@ export const steeringAngleOf = (cls: SpeedClass) => Math.round((FEELS[cls === "p
  * The gears that go with a ratio: these, if they make it, else the nearest that do. The ratio is
  * what the car drives by, and all that older setups have. usual: the spur it starts with.
  */
-function fitGears(pinion: number, spur: number, ratio: number, inside: number, pinions: readonly [number, number], spurs: readonly [number, number], usual: number, near = FDR_CLOSE) {
+function fitGears(pinion: number, spur: number, ratio: number, inside: number, pinions: readonly [number, number], spurs: readonly [number, number], usual: number, near = FDR_CLOSE, least = 0) {
   const fits = (v: number, [least, most]: readonly [number, number]) => typeof v === "number" && v >= least && v <= most;
   if (fits(pinion, pinions) && fits(spur, spurs) && Math.abs((spur / pinion) * inside - ratio) <= FDR_CLOSE) return { pinion, spur, ratio };
   let best = Infinity;
@@ -1737,6 +1784,7 @@ function fitGears(pinion: number, spur: number, ratio: number, inside: number, p
     for (let small = pinions[0]; small <= pinions[1]; small += 1) {
       // (of those that make it, the spur nearest its usual one)
       const off = Math.abs((big / small) * inside - ratio);
+      if ((big / small) * inside < least - FDR_CLOSE) continue;
       const score = (off <= near ? 0 : off * 1000) + Math.abs(big - usual) * 0.001 + off * 0.01;
       if (score < best) {
         best = score;
@@ -1769,15 +1817,15 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   }
   const box = GEARBOXES[cls];
   if (box) {
-    const fit = fitGears(s.gearPinion, s.gearSpur, Number(s.fdr), box.inside, PINIONS, SPURS, box.spur, FDR_NEAR);
+    const fit = fitGears(s.gearPinion, s.gearSpur, Math.max(Number(s.fdr), leastFdr(cls)), box.inside, PINIONS, SPURS, box.spur, FDR_NEAR, leastFdr(cls));
     Object.assign(s, { gearPinion: fit.pinion, gearSpur: fit.spur, fdr: fit.ratio });
   } else Object.assign(s, { gearPinion: DEFAULT_SETUP.gearPinion, gearSpur: DEFAULT_SETUP.gearSpur });
   // (setups from before it could be set have the car's usual angle)
   const angle = typeof s.steeringAngle === "number" && Number.isFinite(s.steeringAngle) ? s.steeringAngle : 0;
   s.steeringAngle = angle > 0 ? Math.round(angle * 100) / 100 : steeringAngleOf(cls);
-  if (cls !== "mtc" || !(s.motor in MOTORS)) s.motor = DEFAULT_SETUP.motor;
+  if (!(s.motor in motorsFor(cls))) s.motor = cls === "modified" ? "5T" : DEFAULT_SETUP.motor;
   const timing = Number(s.motorTiming);
-  s.motorTiming = cls === "mtc" && !MOTORS[s.motor].fixed && Number.isFinite(timing) ? Math.min(60, Math.max(0, timing)) : DEFAULT_SETUP.motorTiming;
+  s.motorTiming = cls === "mtc" && !MOTORS[s.motor]!.fixed && Number.isFinite(timing) ? Math.min(60, Math.max(0, timing)) : cls === "frontie" ? FRONTIE_TIMING : DEFAULT_SETUP.motorTiming;
   return s;
 }
 
@@ -1804,8 +1852,27 @@ const TOURING_BASELINE = {
   dragBrake: 0,
 };
 
+/** The final drive ratios they started at before the real motors: the touring cars' (5.5 until 26 Dec 2026), then the others'. */
+const OLD_STARTS = [4.8, 5.5];
+/** What each starts geared at. Keep the same as START_FDR in the game's car_setup.gd. */
+const START_FDR: Partial<Record<SpeedClass, number>> = { beginner: 3.5, club: 3.5, pro: 4, modified: 7.5, frontie: 4.5, mtc: 4.9 };
+
 /** The setup a class starts with, and goes back to with the sheet's Baseline button. */
-export const baselineFor = (cls: SpeedClass): CarSetup => forClass(frontDrive(cls) || isPan(cls) ? null : TOURING_BASELINE, cls);
+export const baselineFor = (cls: SpeedClass): CarSetup => forClass({ ...(frontDrive(cls) || isPan(cls) ? {} : TOURING_BASELINE), ...(START_FDR[cls] ? { fdr: START_FDR[cls] } : {}) }, cls);
+
+/**
+ * What a setup made before the real motors has to change to, if anything: its final drive ratio then and now. A ratio
+ * that's still one the sim used to start with moves to the class's new one. Anyone's own stays, unless it's below the
+ * least the class can have now. The game's new_gears is the same.
+ */
+export function newGears(value: unknown, cls: SpeedClass): { from: number; to: number } | null {
+  const was = value && typeof value === "object" ? (value as Partial<CarSetup>).fdr : undefined;
+  const start = START_FDR[cls];
+  if (!start || typeof was !== "number") return null;
+  const old = OLD_STARTS.find((fdr) => Math.abs(was - fdr) <= FDR_NEAR && (!frontDrive(cls) || fdr === DEFAULT_SETUP.fdr));
+  if (old) return { from: old, to: start };
+  return was < leastFdr(cls) - FDR_CLOSE ? { from: was, to: leastFdr(cls) } : null;
+}
 
 /**
  * Whether a saved setup can be for that class. Those from before each class had
@@ -1830,7 +1897,50 @@ export function nameFor(list: CarSetup[], wanted: string, cls: SpeedClass) {
 
 export type CarSetups = Record<SpeedClass, CarSetup>;
 
+const GEARS_MOVED = "rc-sim-gears-moved";
+const GEARS_NEWS = "rc-sim-gears-news";
+/** The setups whose gears have been moved for the new motors: each class's final drive ratio then and now. */
+export type GearsNews = Partial<Record<SpeedClass, { from: number; to: number }>>;
+
+/** Once in each browser: gears nobody chose, from before the real motors, move to the class's new ones (newGears). Named setups stay as they are. */
+export function moveOldGears() {
+  try {
+    const store = window.localStorage;
+    if (store.getItem(GEARS_MOVED)) return;
+    const news: GearsNews = {};
+    for (const cls of Object.keys(START_FDR) as SpeedClass[]) {
+      const raw = store.getItem(`${CURRENT_KEY}-${cls}`) ?? (frontDrive(cls) ? null : store.getItem(CURRENT_KEY));
+      const given = raw ? (JSON.parse(raw) as CarSetup) : null;
+      const gears = newGears(given, cls);
+      if (!given || !gears) continue;
+      saveCurrentSetup(forClass({ ...given, fdr: gears.to }, cls));
+      news[cls] = gears;
+    }
+    if (Object.keys(news).length) store.setItem(GEARS_NEWS, JSON.stringify(news));
+    store.setItem(GEARS_MOVED, "1");
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** What's still to be said about it (null: nothing), and that it's been said. */
+export function gearsNews(): GearsNews | null {
+  try {
+    return JSON.parse(window.localStorage.getItem(GEARS_NEWS) ?? "null") as GearsNews | null;
+  } catch {
+    return null;
+  }
+}
+export function gearsNewsSeen() {
+  try {
+    window.localStorage.removeItem(GEARS_NEWS);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function loadCurrentSetups(): CarSetups {
+  moveOldGears();
   const load = (cls: SpeedClass) => {
     try {
       const store = window.localStorage;
@@ -2201,7 +2311,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
   // punch, an expert's 8.7 s on Frome Track 4 needs about that).
   const mu = 2.5 * TYRE_GRIP[s.tyre] * TRACK_GRIP[s.trackGrip] * size.grip;
   const speedFactor = d.fdr / s.fdr;
-  const motor = car === "mtc" ? motorOf(s.motor, s.motorTiming) : { revs: 1, pull: 1 };
+  const motor = car === "mtc" || (car === "tc" && s.motor in MODIFIED_MOTORS) ? motorOf(s.motor, s.motorTiming) : { revs: 1, pull: 1 };
 
   return {
     ...phys,
@@ -2381,7 +2491,7 @@ function derivePan(setup: CarSetup): DerivedSetup {
   const cornerR = 94 * size.bite;
   const yawDamping = 0.012 * Math.min(3, Math.max(0.2, 1 + yaw)) * size.yaw;
   const speedFactor = d.ratio / s.ratio;
-  const motor = motorOf("21.5T", s.timing);
+  const motor = timed(TIMED, s.timing);
   const maxSpeedFactor = speedFactor * motor.revs;
   const driveFactor = motor.pull / speedFactor;
   const punchRate = (2 + setup.punch * 1.6) * (size.punch ?? 1);
