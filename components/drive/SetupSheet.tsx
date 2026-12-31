@@ -20,6 +20,7 @@ import {
   helpFor,
   partsOf,
   hasField,
+  leastFdr,
   loadSavedSetups,
   nameFor,
   suits,
@@ -132,8 +133,8 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     let next = writeValue(setup, field, axle, value);
     if (field.key === "gearPinion" || field.key === "gearSpur") {
       const makes = geared(next.gearPinion, next.gearSpur, speedClass);
-      if (makes < FDRS[0] - FDR_CLOSE || makes > FDRS[1] + FDR_CLOSE) {
-        flash(`Those gears would make it ${makes.toFixed(2)}: the final drive ratio can be from ${FDRS[0]} to ${FDRS[1]}`);
+      if (makes < leastFdr(speedClass) - FDR_CLOSE || makes > FDRS[1] + FDR_CLOSE) {
+        flash(`Those gears would make it ${makes.toFixed(2)}: the final drive ratio can be from ${leastFdr(speedClass)} to ${FDRS[1]}`);
         return;
       }
       next = { ...next, fdr: makes };
@@ -230,7 +231,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     const differs = value !== readValue(baseline, field, axle);
     const label = `${field.label}${field.axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
-    if (field.worked) return shown(Number(value).toFixed(2), Math.abs(Number(value) - Number(readValue(baseline, field, axle))) > FDR_CLOSE);
+    if (field.worked) return shown(Number(value).toFixed(field.step === 1 ? 0 : 2), Math.abs(Number(value) - Number(readValue(baseline, field, axle))) > FDR_CLOSE);
     if (field.options) {
       return (
         <select

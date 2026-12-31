@@ -712,7 +712,7 @@ function SimOnTrack({
   const derivedNow = useMemo(() => deriveSetup(heldTo(carSetup, speedClass, { minFdr, tyres })), [carSetup, speedClass, minFdr, tyres]);
   const derivedRef = useRef(derivedNow);
   derivedRef.current = derivedNow;
-  // (the MTC's says which motor it has)
+  // (the MTC's and Modified's say which motor it has)
   const motorRef = useRef(carSetup.motor);
   motorRef.current = carSetup.motor;
   const setupNameRef = useRef("");
@@ -2309,7 +2309,7 @@ function SimOnTrack({
             lapValid = lapValid && gates.round();
             const whole = lapValid && lapClass !== "" && !onlineRef.current;
             if (ghostRuns()) ghost.endLap(time, whole);
-            if (whole) recordsRef.current?.lap(lapClass, time, setupNameRef.current);
+            if (whole && !SPEED_CLASSES[lapClass as SpeedClass].unposted) recordsRef.current?.lap(lapClass, time, setupNameRef.current);
             // (not the slowing-down laps after a race)
             if (!(race.active && race.finished) && !(versus.active && versus.finished && !versus.over)) lapLog.add(time, lapValid, SPEED_CLASSES[settingsRef.current.speedClass].label);
             if (lapValid) {
@@ -2822,7 +2822,7 @@ function SimOnTrack({
         best: formatTime(bestLap),
         valid: lapValid && !gates.cut,
         speedKmh: Math.abs(car.forwardSpeed) * 3.6,
-        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current),
+        speedClass: SPEED_CLASSES[settingsRef.current.speedClass].label.replace("21.5T/17.5T", motorRef.current).replace("Open", motorRef.current),
         places: [],
       };
       if (!online && versus.active) {

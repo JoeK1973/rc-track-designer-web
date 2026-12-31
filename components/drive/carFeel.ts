@@ -36,6 +36,8 @@ export type Feel = {
   rolling: number;
   /** How much of a light knock a barrier gives back. */
   lightBounce: number;
+  /** The air's (N for each (m/s)²). */
+  drag: number;
 };
 
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
@@ -43,9 +45,11 @@ const PLAIN: Feel = {
   mass: 1.3, inertia: 0.012, rollInertia: 0.0043, pitchInertia: 0.0165, // (battery and motor sit near the middle)
   maxSteer: rad(21.5), steerFast: 1.1, servo: 10.5, // (a 0.10 s/60° servo)
   shape: 1.3, shareFront: 0.6, shareRear: 0.6, lockGrip: 0.75,
-  brakeFront: 0, spool: 0, downFront: 0, downRear: 0, rolling: 0.35, lightBounce: 0.8,
+  brakeFront: 0, spool: 0, downFront: 0, downRear: 0, rolling: 0.35, lightBounce: 0.8, drag: 0.012,
 };
-const TC: Feel = { ...PLAIN, spool: 0.1, downFront: 1, downRear: 1 };
+/** A touring car shell's: about 0.021 m² from the front, with a drag coefficient near 0.43. */
+const SLEEK = 0.0055;
+const TC: Feel = { ...PLAIN, drag: SLEEK, spool: 0.1, downFront: 1, downRear: 1 };
 
 /** The standard cars' (shared: never change them). */
 export const FEELS: Record<FeelId, Feel> = {
@@ -57,7 +61,7 @@ export const FEELS: Record<FeelId, Feel> = {
     maxSteer: rad(25), steerFast: 0.85, shareFront: 0.8, shareRear: 0.25, shape: 1.2, brakeFront: 0.1, lightBounce: 0.45,
   },
   // (from a test driver's report, as are the F1 car's and the Formula Classic's)
-  fwd: { ...PLAIN, shareFront: 1.2, shareRear: 0.4, maxSteer: rad(25), servo: 30, shape: 1.19 },
+  fwd: { ...PLAIN, drag: SLEEK, shareFront: 1.2, shareRear: 0.4, maxSteer: rad(25), servo: 30, shape: 1.19 },
   mtc: { ...PLAIN, shareFront: 1.2, mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
   // (their back tyres do all the pushing and stopping)
   f1: {

@@ -30,29 +30,81 @@ export type SpeedClass = "beginner" | "club" | "pro" | "modified" | "frontie" | 
  * no-load speed (the drive force falls to nothing there, like a motor's torque
  * curve); the setup's FDR scales it (maxSpeedFactor).
  */
-const SPEED_PER_KV = (7.7 / 5.5 / 60) * (Math.PI * 2) * 0.032;
+const WHEEL_PER_KV = (1 / 5.5 / 60) * (Math.PI * 2) * 0.032; // and for each volt
+const SPEED_PER_KV = 7.7 * WHEEL_PER_KV;
+/** The motors' watts are at 7.4 V, and go by the square of the volts. */
+const RATED = 7.4 * 7.4;
+/** The share of its power a car with belts and diffs gets to the wheels. */
+const BELTS = 0.88;
+/** A motor's top speed (m/s), and its pull at a standstill (m/s²): it's at its best at half its top speed. tyre: the wheels' size, against a touring car's. */
+const motored = (kv: number, volts: number, watts: number, mass: number, tyre = 1) => ({
+  kv,
+  volts,
+  maxSpeed: kv * volts * WHEEL_PER_KV * tyre,
+  drive: (4 * watts * BELTS * volts) / (RATED * mass * kv * WHEEL_PER_KV * tyre),
+});
+export type ClassInfo = {
+  label: string;
+  kv: number;
+  /** What its battery gives in a race, on average. */
+  volts?: number;
+  maxSpeed: number;
+  drive: number;
+  steer: number;
+  front: number;
+  fwd?: boolean;
+  rwd?: boolean;
+  car?: CarId;
+  feel?: FeelId;
+  /** Its speed controller holds the motor to this many rpm. */
+  mostRevs?: number;
+  /** Its laps aren't put on the leaderboards while its new motor's tried out. */
+  unposted?: boolean;
+};
 /**
  * drive: pull at a standstill per kg (m/s²) before grip limits it.
  * steer: share of the steering lock the class gets; front: front tyre grip
- * (beginner cars run a gentler dual rate and a safer, understeery setup,
- * plus a 90% ESC throttle limit on top speed).
+ * (beginner cars run a gentler dual rate and a safer, understeery setup).
+ *
+ * The motors are Hobbywing's (kV, volts, watts), but for the formula cars', which are as they were. Where each
+ * number comes from is in the game's car_physics.gd: keep them the same.
  */
-export const SPEED_CLASSES: Record<SpeedClass, { label: string; kv: number; maxSpeed: number; drive: number; steer: number; front: number; fwd?: boolean; rwd?: boolean; car?: CarId; feel?: FeelId }> = {
-  beginner: { label: "Beginner (2300kV)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 0.9, drive: 10, steer: 0.88, front: 0.92 },
-  club: { label: "Club (3450kV)", kv: 3450, maxSpeed: 3450 * SPEED_PER_KV, drive: 16, steer: 1, front: 1 },
+export const SPEED_CLASSES: Record<SpeedClass, ClassInfo> = {
+  beginner: { label: "Beginner (25.5T)", ...motored(1600, 8.05, 86, 1.3), steer: 0.88, front: 0.92, unposted: true },
+  club: { label: "Club (21.5T)", ...motored(2600, 7.9, 166, 1.3), steer: 1, front: 1, unposted: true },
   // A touring car on a 17.5 turn motor, with its own handling (alsoPro in carFeel.ts), to compare with Club.
-  pro: { label: "Pro 17.5T", kv: 2300, maxSpeed: 3450 * SPEED_PER_KV * 1.3, drive: 32, steer: 1, front: 1, feel: "pro" },
-  modified: { label: "Modified (5000kV)", kv: 5000, maxSpeed: 5000 * SPEED_PER_KV, drive: 19, steer: 1, front: 1 },
-  // The front-wheel drive "frontie": a 17.5 turn motor on taller gearing (4.1:1).
-  frontie: { label: "Frontie (17.5T)", kv: 2300, maxSpeed: 2300 * SPEED_PER_KV * 1.485, drive: 12.6, steer: 1, front: 1, fwd: true, car: "fwd" },
-  // The MTC: a small front-wheel drive car, with a 21.5 turn motor (3.1:1);
+  pro: { label: "Pro 17.5T", ...motored(3150, 7.75, 213, 1.3), steer: 1, front: 1, feel: "pro", unposted: true },
+  // Any motor (MODIFIED_MOTORS in carSetup.ts): these are the 5T's numbers, which it starts with.
+  modified: { label: "Modified (Open)", ...motored(6500, 7.65, 443, 1.3), steer: 1, front: 1, unposted: true },
+  // The front-wheel drive "frontie": a 17.5 turn motor, which its speed controller holds to 17,500 rpm, as the BRCA's 2026 rules have it.
+  frontie: { label: "Frontie (17.5T)", ...motored(2450, 7.8, 157, 1.3), steer: 1, front: 1, fwd: true, car: "fwd", mostRevs: 17500, unposted: true },
+  // The MTC: a small front-wheel drive car on 54.6 mm tyres, with a 21.5 turn motor (4.9:1);
   // the setup sheet has a 17.5 turn one too (MOTORS in carSetup.ts).
-  mtc: { label: "MTC (21.5T/17.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.5, drive: 10, steer: 1, front: 1, fwd: true, car: "mtc" },
+  mtc: { label: "MTC (21.5T/17.5T)", ...motored(2600, 8.05, 166, 1.2, 0.0273 / 0.032), steer: 1, front: 1, fwd: true, car: "mtc", unposted: true },
   // The F1 car: light, rear-wheel drive, with a 21.5 turn motor (2.9:1).
   f1: { label: "F1 Modern (21.5T)", kv: 1800, maxSpeed: 1800 * SPEED_PER_KV * 1.944, drive: 12.5, steer: 1, front: 1, rwd: true, car: "f1" },
   // The Formula Classic: rear-wheel drive, with a 21 turn brushed motor (4:1).
   classic: { label: "Formula Classic (21T brushed)", kv: 2700, maxSpeed: 2700 * SPEED_PER_KV * 1.17875, drive: 10.8, steer: 1, front: 1, rwd: true, car: "classic" },
 };
+
+/**
+ * What each pulls with while it's turning: pull at a standstill (m/s²) and top speed (m/s), as "drive" and
+ * "maxSpeed" are, which the setup's gears scale the same way. It's the pull the cars' handling was settled
+ * with; all of the motor's comes in as they straighten up. Keep the same as BENDS in the game's car_physics.gd.
+ */
+const BENDS: Partial<Record<SpeedClass, readonly [number, number]>> = {
+  beginner: [13.67, 7.11],
+  club: [21.86, 11.85],
+  pro: [38.46, 17.51],
+  modified: [12.17, 36.62],
+  frontie: [15.4, 13.11],
+  mtc: [11.21, 11.31],
+};
+/** And never less than this much of its standing pull, or past its old top speed it would have none. */
+const BENDS_LEAST = 0.25;
+
+/** What a speed controller that holds the motor to so many revs lets through (0 to 1), at this share of its top speed: it all goes in the last hundredth. */
+const underLimit = (cls: ClassInfo, share: number) => clamp((cls.mostRevs! / (cls.kv * cls.volts!) - share) / 0.01, 0, 1);
 
 /** Which car this class races. */
 export const carOf = (speedClass: string): CarId => (speedClass in SPEED_CLASSES && SPEED_CLASSES[speedClass as SpeedClass].car) || "tc";
@@ -88,7 +140,6 @@ export const CAR = {
   optimumCamber: -0.4,
   /** Share of longitudinal load transfer that goes straight through the links. */
   geometricPitch: 0.4,
-  drag: 0.012,
 };
 
 /** Tyre squash once a wheel hangs at its droop stop (N/m, N s/m). */
@@ -724,8 +775,16 @@ export function stepCar(
   let frontSpin = 1;
   let rearSpin = 1;
   if (throttle > 0) {
-    const headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
-    const pull = throttle * cls.drive * s.driveFactor * m * headroom;
+    let headroom = Math.max(0, 1 - Math.max(0, u) / maxSpeed);
+    if (cls.mostRevs) headroom *= underLimit(cls, Math.max(0, u) / maxSpeed);
+    let pull = throttle * cls.drive * s.driveFactor * m * headroom;
+    const bends = BENDS[speedClass];
+    if (bends) {
+      // Turning: its wheels are turned, or it's leaning on its tyres.
+      const held = throttle * bends[0] * s.driveFactor * m * Math.max(BENDS_LEAST, 1 - Math.max(0, u) / (bends[1] * s.maxSpeedFactor));
+      const turning = Math.max(smooth(0.08, 0.3, Math.abs(car.steer) / Math.max(1e-6, steerLimit)), smooth(0.12, 0.4, Math.abs(car.fyF + car.fyR) / Math.max(1, front.peak + rear.peak)));
+      pull += (Math.min(pull, held) - pull) * turning;
+    }
     const demand = pull * (fwd ? 1 : rwd ? 0 : 0.5);
     const demandR = fwd ? 0 : pull - demand;
     // A diff sends drive to the wheel with least grip; locking lets the
@@ -763,7 +822,7 @@ export function stepCar(
   const rolling = (Math.abs(u) > 0.02 ? (body.rolling + s.toeDrag * Math.abs(u)) * Math.sign(u) : 0) * ground;
   let longFront = driveFront - brakeFront * brakeSign - rolling / 2;
   let longRear = driveRear - brakeRear * brakeSign - rolling / 2;
-  const drag = CAR.drag * u * Math.abs(u); // air, at the centre of mass
+  const drag = body.drag * u * Math.abs(u); // air, at the centre of mass
 
   // Slip at each axle's contact patch (the ground under the axle), in the
   // car's heading frame.
