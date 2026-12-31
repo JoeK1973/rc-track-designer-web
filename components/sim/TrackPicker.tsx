@@ -38,6 +38,7 @@ export type SimTrack = {
   rostrum: RostrumSide;
   rostrumHeight: number;
   hall: HallKind;
+  hallTurned: boolean;
   hallMargins: HallMargins | null;
   hallBoards: HallBoards | null;
   pitTables: PitTable[];
@@ -141,6 +142,7 @@ export function toTrack(id: string, d: Record<string, unknown>): SimTrack {
     rostrum: (["top", "bottom", "left", "right"].includes(String(d.rostrum)) ? d.rostrum : "bottom") as RostrumSide,
     rostrumHeight: normaliseRostrumHeight(d.rostrumHeight),
     hall: normaliseHall(d.hall),
+    hallTurned: d.hallTurned === true,
     hallMargins: normaliseMargins(d.hallMargins),
     hallBoards: normaliseBoards(d.hallBoards),
     pitTables: normalisePitTables(d.pitTables),
@@ -156,7 +158,7 @@ export const SAMPLE = toTrack("sample", sample as unknown as Record<string, unkn
 
 /** A track as an online room carries it. */
 export function toRoomTrack(t: SimTrack): RoomTrack {
-  const { name, trackLength, trackWidth, rostrum, rostrumHeight, hall, hallMargins, hallBoards, pitTables, viewPoints, startLine, gridPositions } = t;
+  const { name, trackLength, trackWidth, rostrum, rostrumHeight, hall, hallTurned, hallMargins, hallBoards, pitTables, viewPoints, startLine, gridPositions } = t;
   const arrow = t.directionArrow;
   return {
     name,
@@ -165,6 +167,7 @@ export function toRoomTrack(t: SimTrack): RoomTrack {
     rostrum,
     rostrumHeight,
     ...(hall ? { hall } : {}),
+    ...(hallTurned ? { hallTurned } : {}),
     hallMargins,
     hallBoards,
     pitTables,

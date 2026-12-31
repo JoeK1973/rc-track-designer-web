@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { LAMP_ON_WALL } from "./rugHall";
 import type { ClubHallTools, Frame, Pair, Triple, WallName } from "./clubHall";
 import { paintedWall, type Rolls } from "./fodHall";
-import type { FloorLine } from "./floorLines";
+import { offCarpet, type FloorLine } from "./floorLines";
 import { hallFittings, shade } from "./hallFittings";
 
 /** The real hall: from the drivers' wall to the windows, and across (m). */
@@ -171,22 +171,7 @@ export function umccLines(bounds: { minX: number; maxX: number; minZ: number; ma
   };
   return plan.flatMap(([c, x0, y0, x1, y1]): FloorLine[] => {
     const [p, q] = [place(x0, y0), place(x1, y1)];
-    const step: Pair = [q[0] - p[0], q[1] - p[1]];
-    // The part of it (from, to: 0 to 1) that's over the carpet.
-    let [from, to] = [0, 1];
-    for (const k of [0, 1]) {
-      const [low, high] = [carpet[k], carpet[k + 2]];
-      if (Math.abs(step[k]) < 1e-6) {
-        if (p[k] < low || p[k] > high) to = -1;
-        continue;
-      }
-      const cuts = [(low - p[k]) / step[k], (high - p[k]) / step[k]].sort((a, b) => a - b);
-      [from, to] = [Math.max(from, cuts[0]), Math.min(to, cuts[1])];
-    }
-    const piece = (a: number, b: number): FloorLine => [[p[0] + step[0] * a, p[1] + step[1] * a], [p[0] + step[0] * b, p[1] + step[1] * b], 0.05, colours[c]];
-    if (to <= from) return [piece(0, 1)];
-    const long = Math.hypot(...step);
-    return ([[0, from], [to, 1]] as Pair[]).filter(([a, b]) => (b - a) * long > 0.02).map(([a, b]) => piece(a, b));
+    return offCarpet([p, q, 0.05, colours[c]], carpet);
   });
 }
 

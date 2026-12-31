@@ -917,6 +917,8 @@ export default function TrackDesigner() {
   const [rostrum, setRostrum] = useState<RostrumPosition>("bottom");
   const [rostrumHeight, setRostrumHeight] = useState(ROSTRUM_STANDARD);
   const [hall, setHall] = useState<HallKind>("");
+  /** The drivers stand across it from where the club has them: kept as it was saved, until the hall's changed. */
+  const [hallTurned, setHallTurned] = useState(false);
   /** Its gaps and rostrum height before it was put in the Forest of Dean hall. */
   const [clubGaps, setClubGaps] = useState<{ margins: HallMargins | null; height: number } | null>(null);
   // null: a saved track that has never had any margins set.
@@ -1236,6 +1238,7 @@ useEffect(() => {
       }
       setRostrumHeight(normaliseRostrumHeight(data.rostrumHeight));
       setHall(normaliseHall(data.hall));
+      setHallTurned(data.hallTurned === true);
       setClubGaps(null);
       setHallMargins(normaliseMargins(data.hallMargins));
       setHallBoards(normaliseBoards(data.hallBoards));
@@ -1468,6 +1471,7 @@ useEffect(() => {
       setRostrumHeight(clubGaps ? clubGaps.height : ROSTRUM_STANDARD);
     }
     setHall(kind);
+    setHallTurned(false);
   }
 
   const selectedSet = useMemo(
@@ -4750,6 +4754,7 @@ async function copyPublicTrack() {
         rostrum,
         rostrumHeight,
         ...(hall ? { hall } : {}),
+        ...(hallTurned ? { hallTurned } : {}),
         ...(hallMargins ? { hallMargins } : {}),
         ...(hallBoards ? { hallBoards } : {}),
         pitTables,
@@ -4894,6 +4899,7 @@ async function saveTrackDesign() {
       rostrum,
       rostrumHeight,
       hall,
+      hallTurned,
       ...(hallMargins ? { hallMargins } : {}),
       ...(hallBoards ? { hallBoards } : {}),
       pitTables,
@@ -5386,6 +5392,7 @@ setSnapIndicator(null);
     rostrum={rostrum}
     rostrumHeight={rostrumHeight}
     hall={hall}
+    hallTurned={hallTurned}
     hallMargins={hallMargins}
     hallBoards={hallBoards}
     pitTables={pitTables}
@@ -5457,7 +5464,7 @@ setSnapIndicator(null);
                 ))}
               </select>
             </label>
-            <label title="Which hall the track is in. The Forest of Dean, Holbeach, Rug Racers, Essex Winter Series, Kettering and UMCC Belfast ones come at their real size, with the track where the club puts it">
+            <label title="Which hall the track is in. The Forest of Dean, Holbeach, Rug Racers, Essex Winter Series, Kettering, UMCC Belfast and Crewe ones come at their real size, with the track where the club puts it">
               Hall
               <select value={hall} disabled={readOnly} onChange={(e) => changeHall(normaliseHall(e.target.value))}>
                 {HALL_KINDS.map((kind) => (

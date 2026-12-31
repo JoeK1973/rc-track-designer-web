@@ -53,6 +53,7 @@ export default function SimHome() {
         rostrum={drive.track.rostrum}
         rostrumHeight={drive.track.rostrumHeight}
         hall={drive.track.hall}
+        hallTurned={drive.track.hallTurned}
         hallMargins={drive.track.hallMargins}
         hallBoards={drive.track.hallBoards}
         pitTables={drive.track.pitTables}
@@ -463,7 +464,7 @@ function Options({ onBack }: { onBack: () => void }) {
       <p className={styles.section}>Car setup and controllers</p>
       <div className={styles.row}>
         <button type="button" className={styles.button} onClick={() => setSetups(loadCurrentSetups())}>
-          🔧 Setup sheet ({SETUP_CLASSES[setupClass]})…
+          🔧 Setup Sheet ({SETUP_CLASSES[setupClass]})…
         </button>
         <button type="button" className={styles.button} onClick={() => setBindings(loadBindings())}>
           🎮 Controllers…

@@ -693,8 +693,8 @@ export function stepCar(
   // near the front tyres' peak slip, plus a servo-like slew rate.
   const frontNow = axleGrip(loadFront, latTransferF, s.mu, s.cornerF, 1, m);
   const peakSlip = (Math.tan(Math.PI / (2 * body.shape)) * body.shape * frontNow.peak) / Math.max(1, frontNow.stiffness);
-  const maxSteer = body.maxSteer * s.steerRate;
-  let steerLimit = Math.min(maxSteer, peakSlip * body.steerFast + (L * s.mu * G) / Math.max(1, u * u));
+  const maxSteer = body.maxSteer * s.steerLock * s.steerRate;
+  let steerLimit = Math.min(maxSteer, (peakSlip * body.steerFast + (L * s.mu * G) / Math.max(1, u * u)) * s.steerLock);
   if (frontNow.peak <= 1e-6) steerLimit = maxSteer;
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit * cls.steer;
   const servoRate = body.servo;

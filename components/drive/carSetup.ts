@@ -87,6 +87,9 @@ export type PanSettings = {
   rearTyre: TyreCompound;
   rearWing: "low" | "middle" | "high";
   ratio: number;
+  /** Its gears, which make the ratio (F1_PINIONS). */
+  panPinion: number;
+  panSpur: number;
   timing: number;
   rearBrake: number;
   rearDrag: number;
@@ -135,8 +138,12 @@ export type CarSetup = {
   frontWeight: number;
   tyre: TyreCompound;
   trackGrip: TrackGrip;
-  /** Final drive ratio. */
+  /** Final drive ratio, which the pinion and spur gear make (GEARBOXES). */
   fdr: number;
+  gearPinion: number;
+  gearSpur: number;
+  /** The MTC's wheelbase, mm (MTC_BASES). */
+  mtcBase: number;
   /** The MTC's motor, and its timing in degrees (the 17.5T's is fixed). Other classes keep the baseline's. */
   motor: Motor;
   motorTiming: number;
@@ -148,12 +155,14 @@ export type CarSetup = {
   dragBrake: number;
   /** Steering dual rate, %. */
   steeringRate: number;
+  /** The most the front wheels turn, degrees (0: as far as the class's car usually does, which forClass fills in). */
+  steeringAngle: number;
   pan: PanSettings;
   classic: ClassicSettings;
 };
 
 export const DEFAULT_SETUP: CarSetup = {
-  name: "Baseline carpet",
+  name: "Baseline Carpet",
   front: {
     rideHeight: 5.0,
     downstop: 5.5,
@@ -192,12 +201,16 @@ export const DEFAULT_SETUP: CarSetup = {
   tyre: "medium",
   trackGrip: "medium",
   fdr: 5.5,
+  gearPinion: 25,
+  gearSpur: 84,
+  mtcBase: 225,
   motor: "21.5T",
   motorTiming: 40,
   punch: 6,
   brakeStrength: 85,
   dragBrake: 18,
   steeringRate: 100,
+  steeringAngle: 0,
   pan: {
     frontRide: 4.5,
     frontDroop: 1,
@@ -224,6 +237,8 @@ export const DEFAULT_SETUP: CarSetup = {
     rearTyre: "medium",
     rearWing: "middle",
     ratio: 2.7,
+    panPinion: 30,
+    panSpur: 81,
     timing: 40,
     rearBrake: 65,
     rearDrag: 10,
@@ -276,6 +291,8 @@ export type FieldDef = {
   /** Only in this class, and only with this motor. */
   onlyClass?: SpeedClass;
   onlyMotor?: Motor;
+  /** Only shown: other settings make it. */
+  worked?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -291,7 +308,7 @@ export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
     : !field.pan && !field.classic && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass === cls) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
 /** The settings the formula cars share with the rest. */
-export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate"] as const;
+export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate", "steeringAngle"] as const;
 
 /** Where a setting is kept in a setup: null is the top. */
 export type Part = "front" | "rear" | "pan" | "classic" | null;
@@ -301,12 +318,12 @@ export type SectionDef = { title: string; fields: FieldDef[] };
 
 const ARB_OPTIONS: Option[] = [
   { value: 0, label: "None" },
-  { value: 1.0, label: "1.0 mm" },
-  { value: 1.1, label: "1.1 mm" },
-  { value: 1.2, label: "1.2 mm" },
-  { value: 1.3, label: "1.3 mm" },
-  { value: 1.4, label: "1.4 mm" },
-  { value: 1.6, label: "1.6 mm" },
+  { value: 1.0, label: "1.0" },
+  { value: 1.1, label: "1.1" },
+  { value: 1.2, label: "1.2" },
+  { value: 1.3, label: "1.3" },
+  { value: 1.4, label: "1.4" },
+  { value: 1.6, label: "1.6" },
 ];
 
 const oils = (...list: number[]): Option[] => list.map((v) => ({ value: v, label: v.toLocaleString("en-GB") }));
@@ -319,11 +336,11 @@ const TYRE_OPTIONS: Option[] = [
 
 export const SETUP_SECTIONS: SectionDef[] = [
   {
-    title: "Front end",
+    title: "Front End",
     fields: [
       {
         key: "frontRide",
-        label: "Ride height",
+        label: "Ride Height",
         unit: "mm",
         axle: false,
         pan: true,
@@ -353,14 +370,14 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "kingpinSpring",
-        label: "Kingpin springs",
+        label: "Kingpin Springs",
         axle: false,
         pan: true,
         options: [
           { value: 0.8, label: "Soft" },
           { value: 1.2, label: "Medium" },
           { value: 1.7, label: "Hard" },
-          { value: 2.3, label: "Very hard" },
+          { value: 2.3, label: "Very Hard" },
         ],
         help: {
           up: "Harder front springs: sharper when you first turn, then steadier in the middle of the corner. For high grip.",
@@ -370,7 +387,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "kingpinOil",
-        label: "Kingpin oil",
+        label: "Kingpin Oil",
         unit: "cSt",
         axle: false,
         pan: true,
@@ -398,7 +415,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontToe",
-        label: "Toe (+ in / − out)",
+        label: "Toe (+ In / − Out)",
         unit: "°",
         axle: false,
         pan: true,
@@ -427,13 +444,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontWidth",
-        label: "Track width",
+        label: "Track Width",
         unit: "mm",
         axle: false,
         pan: true,
         min: 184,
         max: 190,
-        step: 1,
+        step: 0.25,
         help: {
           up: "Wider front: easier to drive, less steering.",
           down: "Narrower front: more steering and a faster reaction.",
@@ -442,11 +459,11 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Rear pod",
+    title: "Rear Pod",
     fields: [
       {
         key: "rearRide",
-        label: "Ride height",
+        label: "Ride Height",
         unit: "mm",
         axle: false,
         pan: true,
@@ -475,10 +492,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "centreSpring",
-        label: "Centre spring",
+        label: "Centre Spring",
+        unit: "N/mm",
         axle: false,
         pan: true,
-        options: [0.6, 0.8, 1, 1.3, 1.7, 2.3].map((v) => ({ value: v, label: `${v.toFixed(1)} N/mm` })),
+        min: 0.6,
+        max: 2.3,
+        step: 0.1,
         help: {
           up: "Harder centre spring: less steering as you turn in.",
           down: "Softer centre spring: more aggressive turn-in, more rear grip and better over bumps.",
@@ -487,7 +507,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "centreOil",
-        label: "Centre damper oil",
+        label: "Centre Damper Oil",
         unit: "cSt",
         axle: false,
         pan: true,
@@ -499,10 +519,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "sideSpring",
-        label: "Side springs",
+        label: "Side Springs",
+        unit: "N/mm",
         axle: false,
         pan: true,
-        options: [0.5, 0.65, 0.8, 1, 1.3, 1.7, 2.3].map((v) => ({ value: v, label: `${v.toFixed(2)} N/mm` })),
+        min: 0.4,
+        max: 2.3,
+        step: 0.05,
         help: {
           up: "Harder side springs: more steering, more aggressive.",
           down: "Softer side springs: more rear hold, easier to drive.",
@@ -511,7 +534,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "sidePreload",
-        label: "Side spring preload",
+        label: "Side Spring Preload",
         unit: "mm",
         axle: false,
         pan: true,
@@ -526,7 +549,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "sideOil",
-        label: "Side damper oil",
+        label: "Side Damper Oil",
         unit: "cSt",
         axle: false,
         pan: true,
@@ -538,7 +561,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "podPivot",
-        label: "Pivot height",
+        label: "Pivot Height",
         unit: "mm",
         axle: false,
         pan: true,
@@ -553,7 +576,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "podAngle",
-        label: "Pod angle (anti-squat)",
+        label: "Pod Angle (Anti-Squat)",
         unit: "°",
         axle: false,
         pan: true,
@@ -567,13 +590,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearWidth",
-        label: "Track width",
+        label: "Track Width",
         unit: "mm",
         axle: false,
         pan: true,
         min: 184,
         max: 190,
-        step: 1,
+        step: 0.25,
         help: {
           up: "Wider rear: more rear grip, easier to drive.",
           down: "Narrower rear: more steering, harder to drive.",
@@ -581,11 +604,11 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "axleDiff",
-        label: "Diff oil",
+        label: "Diff Oil",
         unit: "cSt",
         axle: false,
         pan: true,
-        options: [...oils(500, 1000, 2000, 3000, 5000, 10000), { value: 1000000, label: "Locked axle" }],
+        options: [...oils(500, 1000, 2000, 3000, 5000, 10000), { value: 1000000, label: "Locked Axle" }],
         help: {
           up: "Thicker, or a locked axle: steadier off the power and on the brakes, less steering in slow corners.",
           down: "Thinner: turns more freely.",
@@ -593,7 +616,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearWing",
-        label: "Rear wing",
+        label: "Rear Wing",
         axle: false,
         pan: true,
         options: [
@@ -609,11 +632,11 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Front suspension",
+    title: "Front Suspension",
     fields: [
       {
         key: "coilSpring",
-        label: "Kingpin springs",
+        label: "Kingpin Springs",
         axle: false,
         classic: true,
         options: [
@@ -629,7 +652,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "coilRide",
-        label: "Ride height",
+        label: "Ride Height",
         unit: "mm",
         axle: false,
         classic: true,
@@ -644,7 +667,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "coilToe",
-        label: "Toe (+ in / − out)",
+        label: "Toe (+ In / − Out)",
         unit: "°",
         axle: false,
         classic: true,
@@ -660,17 +683,17 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "T-plate & rubbing discs",
+    title: "T-Plate & Rubbing Discs",
     fields: [
       {
         key: "tPlate",
-        label: "T-plate",
+        label: "T-Plate",
         axle: false,
         classic: true,
         options: [
-          { value: "soft", label: "Soft (glass fibre)" },
+          { value: "soft", label: "Soft (Glass Fibre)" },
           { value: "standard", label: "Standard" },
-          { value: "stiff", label: "Stiff (carbon)" },
+          { value: "stiff", label: "Stiff (Carbon)" },
         ],
         help: {
           up: "Stiffer plate: the back leans less, so it turns harder. For high grip.",
@@ -680,7 +703,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rollScrew",
-        label: "T-plate screws, slackness",
+        label: "T-Plate Screws, Slackness",
         unit: "mm",
         axle: false,
         classic: true,
@@ -695,7 +718,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "discNut",
-        label: "Disc spring nut",
+        label: "Disc Spring Nut",
         axle: false,
         classic: true,
         options: [
@@ -711,7 +734,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "discGrease",
-        label: "Disc grease",
+        label: "Disc Grease",
         axle: false,
         classic: true,
         options: [
@@ -726,7 +749,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "axleHeight",
-        label: "Rear axle spacers",
+        label: "Rear Axle Spacers",
         unit: "mm",
         axle: false,
         classic: true,
@@ -741,12 +764,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "topDeck",
-        label: "Upper deck",
+        label: "Upper Deck",
         axle: false,
         classic: true,
         options: [
           { value: "none", label: "None" },
-          { value: "glass", label: "Glass fibre" },
+          { value: "glass", label: "Glass Fibre" },
           { value: "carbon", label: "Carbon" },
         ],
         help: {
@@ -758,7 +781,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Rear shock",
+    title: "Rear Shock",
     fields: [
       {
         key: "shockSpring",
@@ -778,7 +801,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "shockPreload",
-        label: "Spring spacers",
+        label: "Spring Spacers",
         unit: "mm",
         axle: false,
         classic: true,
@@ -805,11 +828,11 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Ride height & droop",
+    title: "Ride Height & Droop",
     fields: [
       {
         key: "rideHeight",
-        label: "Ride height",
+        label: "Ride Height",
         unit: "mm",
         axle: true,
         min: 3.5,
@@ -858,7 +881,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "toe",
-        label: "Toe (+ in / − out)",
+        label: "Toe (+ In / − Out)",
         unit: "°",
         axle: true,
         min: -3,
@@ -873,12 +896,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "trackWidth",
-        label: "Track width",
+        label: "Track Width",
         unit: "mm",
         axle: true,
         min: 184,
         max: 190,
-        step: 0.5,
+        step: 0.25,
         help: {
           up: "Wider front: less front grip and steering response, easier to drive, reduces traction rolling.",
           down: "Narrower front: more front grip and steering response; for low–medium grip tracks.",
@@ -888,7 +911,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rollCentre",
-        label: "Roll centre (1 low – 5 high)",
+        label: "Roll Centre (1 Low – 5 High)",
         axle: true,
         min: 1,
         max: 5,
@@ -903,7 +926,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "axleShim",
-        label: "Wheelbase shims",
+        label: "Wheelbase Shims",
         unit: "mm",
         axle: true,
         min: -2,
@@ -917,7 +940,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "antiGeometry",
-        label: "Anti-dive (F) / anti-squat (R)",
+        label: "Anti-Dive (F) / Anti-Squat (R)",
         unit: "°",
         axle: true,
         min: 0,
@@ -933,11 +956,11 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Shocks & anti-roll bars",
+    title: "Shocks & Anti-Roll Bars",
     fields: [
       {
         key: "spring",
-        label: "Spring (C rate)",
+        label: "Spring (C Rate)",
         axle: true,
         min: 2.0,
         max: 3.4,
@@ -951,7 +974,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "shockOil",
-        label: "Shock oil",
+        label: "Shock Oil",
         unit: "cSt",
         axle: true,
         min: 150,
@@ -964,7 +987,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "pistonHoles",
-        label: "Piston holes",
+        label: "Piston Holes",
         axle: true,
         min: 2,
         max: 6,
@@ -976,7 +999,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "shockPosition",
-        label: "Shock position",
+        label: "Shock Position",
         axle: true,
         options: [
           { value: "upright", label: "Upright" },
@@ -992,7 +1015,8 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "antiRollBar",
-        label: "Anti-roll bar",
+        label: "Anti-Roll Bar",
+        unit: "mm",
         axle: true,
         options: ARB_OPTIONS,
         help: {
@@ -1006,7 +1030,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Steering & drivetrain",
+    title: "Steering & Drivetrain",
     fields: [
       {
         key: "caster",
@@ -1023,12 +1047,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontAxle",
-        label: "Front axle",
+        label: "Front Axle",
         axle: false,
         fourWheel: true,
         options: [
-          { value: "gearDiff", label: "Gear diff" },
-          { value: "spool", label: "Solid axle (spool)" },
+          { value: "gearDiff", label: "Gear Diff" },
+          { value: "spool", label: "Solid Axle (Spool)" },
         ],
         help: {
           up: "Solid axle: lots of on-power steering and strong four-wheel braking, but less off-power steering.",
@@ -1037,7 +1061,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontDiffOil",
-        label: "Front diff oil",
+        label: "Front Diff Oil",
         unit: "cSt",
         axle: false,
         options: [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000].map((v) => ({
@@ -1052,7 +1076,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearDiffOil",
-        label: "Rear diff oil",
+        label: "Rear Diff Oil",
         unit: "cSt",
         axle: false,
         fourWheel: true,
@@ -1066,8 +1090,22 @@ export const SETUP_SECTIONS: SectionDef[] = [
         },
       },
       {
+        key: "steeringAngle",
+        label: "Steering Angle",
+        unit: "°",
+        axle: false,
+        min: 12,
+        max: 35,
+        step: 0.5,
+        help: {
+          up: "The front wheels turn further: sharper turn-in and tighter corners, and easier to scrub or spin.",
+          down: "The front wheels turn less: calmer, but wider in slow corners.",
+          note: "The most the front wheels turn, at full lock. At speed the game still turns them less, in proportion, so they don't just slide.",
+        },
+      },
+      {
         key: "steeringRate",
-        label: "Steering dual rate",
+        label: "Steering Dual Rate",
         unit: "%",
         axle: false,
         min: 50,
@@ -1081,7 +1119,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: "Weight, tyres & track",
+    title: "Weight, Tyres & Track",
     fields: [
       {
         key: "wheelbase",
@@ -1100,7 +1138,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "balance",
-        label: "Weight on the front",
+        label: "Weight on the Front",
         unit: "%",
         axle: false,
         pan: true,
@@ -1114,7 +1152,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontTyre",
-        label: "Front tyres",
+        label: "Front Tyres",
         axle: false,
         pan: true,
         options: TYRE_OPTIONS,
@@ -1125,7 +1163,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearTyre",
-        label: "Rear tyres",
+        label: "Rear Tyres",
         axle: false,
         pan: true,
         options: TYRE_OPTIONS,
@@ -1150,7 +1188,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "frontFoam",
-        label: "Front tyres",
+        label: "Front Tyres",
         axle: false,
         classic: true,
         options: TYRE_OPTIONS,
@@ -1161,7 +1199,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearFoam",
-        label: "Rear tyres",
+        label: "Rear Tyres",
         axle: false,
         classic: true,
         options: TYRE_OPTIONS,
@@ -1171,8 +1209,24 @@ export const SETUP_SECTIONS: SectionDef[] = [
         },
       },
       {
+        key: "mtcBase",
+        label: "Wheelbase",
+        unit: "mm",
+        axle: false,
+        onlyClass: "mtc",
+        options: [
+          { value: 210, label: "210" },
+          { value: 225, label: "225" },
+          { value: 237, label: "237" },
+        ],
+        help: {
+          up: "Longer: steadier at speed, less steering in hairpins.",
+          down: "Shorter: more steering, less steady at speed.",
+        },
+      },
+      {
         key: "frontWeight",
-        label: "Front weight",
+        label: "Front Weight",
         unit: "%",
         axle: false,
         min: 46,
@@ -1186,7 +1240,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "tyre",
-        label: "Tyre compound",
+        label: "Tyre Compound",
         axle: false,
         options: [
           { value: "soft", label: "Soft" },
@@ -1197,12 +1251,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "trackGrip",
-        label: "Carpet grip",
+        label: "Carpet Grip",
         axle: false,
         options: [
-          { value: "low", label: "Low (dusty)" },
+          { value: "low", label: "Low (Dusty)" },
           { value: "medium", label: "Medium" },
-          { value: "high", label: "High (rubbered in)" },
+          { value: "high", label: "High (Rubbered In)" },
         ],
         help: {
           up: "Higher-grip carpet: more grip; stiffer settings and higher roll centres work better.",
@@ -1215,9 +1269,40 @@ export const SETUP_SECTIONS: SectionDef[] = [
     title: "Electronics",
     fields: [
       {
-        key: "ratio",
-        label: "Final drive ratio",
+        key: "panPinion",
+        label: "Pinion",
+        unit: "T",
         axle: false,
+        pan: true,
+        min: 23,
+        max: 38,
+        step: 1,
+        help: {
+          up: "Bigger pinion: more rollout, so more top speed and softer acceleration.",
+          down: "Smaller pinion: harder acceleration, lower top speed.",
+          note: "Rollout is how far the car goes for each turn of the motor.",
+        },
+      },
+      {
+        key: "panSpur",
+        label: "Spur Gear",
+        unit: "T",
+        axle: false,
+        pan: true,
+        min: 76,
+        max: 92,
+        step: 1,
+        help: {
+          up: "Bigger spur: harder acceleration, lower top speed. A finer change than the pinion.",
+          down: "Smaller spur: more rollout and top speed.",
+          note: "Rollout is how far the car goes for each turn of the motor.",
+        },
+      },
+      {
+        key: "ratio",
+        label: "Final Drive Ratio",
+        axle: false,
+        worked: true,
         pan: true,
         min: 2,
         max: 4,
@@ -1225,12 +1310,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
         help: {
           up: "Higher ratio: harder acceleration, lower top speed.",
           down: "Lower ratio: higher top speed, softer acceleration.",
-          note: "The motor drives the axle directly, so the numbers are about half a touring car's.",
+          note: "The pinion and spur gear set it. There are no pulleys, so the numbers are about half a touring car's.",
         },
       },
       {
         key: "timing",
-        label: "Motor timing",
+        label: "Motor Timing",
         unit: "°",
         axle: false,
         pan: true,
@@ -1244,7 +1329,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearBrake",
-        label: "Brake strength",
+        label: "Brake Strength",
         unit: "%",
         axle: false,
         pan: true,
@@ -1259,13 +1344,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "rearDrag",
-        label: "Drag brake",
+        label: "Drag Brake",
         unit: "%",
         axle: false,
         pan: true,
         min: 0,
         max: 40,
-        step: 2,
+        step: 1,
         help: {
           up: "More drag brake: slows more when you lift off, and unsettles the back.",
           down: "Less drag brake: coasts more freely, steadier.",
@@ -1288,7 +1373,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "ballDiff",
-        label: "Ball diff",
+        label: "Ball Diff",
         axle: false,
         classic: true,
         min: 1,
@@ -1302,7 +1387,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "classicBrake",
-        label: "Brake strength",
+        label: "Brake Strength",
         unit: "%",
         axle: false,
         classic: true,
@@ -1317,13 +1402,13 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "classicDrag",
-        label: "Drag brake",
+        label: "Drag Brake",
         unit: "%",
         axle: false,
         classic: true,
         min: 0,
         max: 40,
-        step: 2,
+        step: 1,
         help: {
           up: "More drag brake: slows more when you lift off, and unsettles the back.",
           down: "Less drag brake: coasts more freely, steadier.",
@@ -1346,7 +1431,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "motorTiming",
-        label: "Motor timing",
+        label: "Motor Timing",
         unit: "°",
         axle: false,
         onlyClass: "mtc",
@@ -1361,20 +1446,48 @@ export const SETUP_SECTIONS: SectionDef[] = [
         },
       },
       {
-        key: "fdr",
-        label: "Final drive ratio",
+        key: "gearPinion",
+        label: "Pinion",
+        unit: "T",
         axle: false,
+        min: 18,
+        max: 45,
+        step: 1,
+        help: {
+          up: "Bigger pinion: lower FDR, so more top speed and softer acceleration.",
+          down: "Smaller pinion: higher FDR, so harder acceleration and lower top speed.",
+        },
+      },
+      {
+        key: "gearSpur",
+        label: "Spur Gear",
+        unit: "T",
+        axle: false,
+        min: 70,
+        max: 100,
+        step: 1,
+        help: {
+          up: "Bigger spur: higher FDR, so harder acceleration and lower top speed. A finer change than the pinion.",
+          down: "Smaller spur: lower FDR, so more top speed and softer acceleration.",
+        },
+      },
+      {
+        key: "fdr",
+        label: "Final Drive Ratio",
+        axle: false,
+        worked: true,
         min: 3.5,
         max: 9,
         step: 0.1,
         help: {
           up: "Higher FDR: harder acceleration, lower top speed.",
           down: "Lower FDR: higher top speed, softer acceleration.",
+          note: "How many times the motor turns for each turn of the wheels. The pinion and spur gear set it, along with the pulleys that drive the wheels (an internal ratio of 1.636:1).",
         },
       },
       {
         key: "punch",
-        label: "ESC punch",
+        label: "ESC Punch",
         axle: false,
         min: 1,
         max: 10,
@@ -1386,7 +1499,7 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "brakeStrength",
-        label: "Brake strength",
+        label: "Brake Strength",
         unit: "%",
         axle: false,
         min: 30,
@@ -1396,12 +1509,12 @@ export const SETUP_SECTIONS: SectionDef[] = [
       },
       {
         key: "dragBrake",
-        label: "Drag brake",
+        label: "Drag Brake",
         unit: "%",
         axle: false,
         min: 0,
         max: 40,
-        step: 2,
+        step: 1,
         help: {
           up: "More drag brake: the car slows more off-throttle and turns in more easily.",
           down: "Less drag brake: the car coasts more freely off-throttle.",
@@ -1564,19 +1677,104 @@ function motorOf(name: Motor, timing: number) {
   return { revs: motor.revs * (1 + 0.08 * more), pull: motor.pull * (1 - 0.02 * more - 0.015 * Math.max(0, more) ** 2) };
 }
 
+/**
+ * The belt cars' gears. inside: the ratio of the pulleys between the spur gear and the diffs;
+ * spur: the one it starts with. Final drive ratio = spur / pinion x inside.
+ * Keep all of this the same as GEARBOXES and the rest in the game's car_setup.gd.
+ */
+const GEARBOXES: Partial<Record<SpeedClass, { inside: number; spur: number }>> = {
+  beginner: { inside: 36 / 22, spur: 85 },
+  club: { inside: 36 / 22, spur: 85 },
+  pro: { inside: 36 / 22, spur: 85 },
+  modified: { inside: 36 / 22, spur: 85 },
+  frontie: { inside: 36 / 22, spur: 84 },
+  mtc: { inside: 1.636, spur: 84 },
+};
+/** The MTC's wheelbases (mm). What it handles like is measured at 225. */
+const MTC_BASES = [210, 225, 237];
+/** The fewest and most teeth, and the ratios they may make. */
+const PINIONS = [18, 45] as const;
+const SPURS = [70, 100] as const;
+export const FDRS = [3.5, 9] as const;
+/** The F1 Modern's, which has no pulleys: its ratio is spur / pinion. */
+const F1_PINIONS = [23, 38] as const;
+const F1_SPURS = [76, 92] as const;
+/** Two final drive ratios this close are the same one, to the two places the sheet shows. */
+export const FDR_CLOSE = 0.005;
+/** Finding gears for a ratio, this close will do if they're nearer the usual size. */
+const FDR_NEAR = 0.015;
+/** The Formula Classic's spur gear, which doesn't change. */
+const CLASSIC_SPUR = 93;
+
+/** The final drive ratio a class's gears make. */
+export const geared = (pinion: number, spur: number, cls: SpeedClass) => (spur / pinion) * (GEARBOXES[cls]?.inside ?? 1);
+
+/** The ratio of a car with no pulleys, as its own drivers would say it: spur / pinion. */
+export const plainRatio = (setup: CarSetup, cls: SpeedClass) => (cls === "f1" ? setup.pan.ratio : CLASSIC_SPUR / setup.classic.pinion);
+
+/** How far such a car goes for a turn of its motor (mm). */
+export const rolloutOf = (setup: CarSetup, cls: SpeedClass) => (2000 * Math.PI * (CARS[carOfClass(cls)].wheelBack ?? CARS[carOfClass(cls)].wheel)) / plainRatio(setup, cls);
+const carOfClass = (cls: SpeedClass): CarId => (cls === "frontie" ? "fwd" : cls === "mtc" || cls === "f1" || cls === "classic" ? cls : "tc");
+
+/** The MTC's wheelbase nearest to that. */
+export function mtcBaseOf(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return DEFAULT_SETUP.mtcBase;
+  return MTC_BASES.reduce((best, base) => (Math.abs(base - v) < Math.abs(best - v) ? base : best), DEFAULT_SETUP.mtcBase);
+}
+
+/** How far a class's front wheels usually turn (degrees). */
+export const steeringAngleOf = (cls: SpeedClass) => Math.round((FEELS[cls === "pro" ? "pro" : carOfClass(cls)].maxSteer * 1800) / Math.PI) / 10;
+
+/**
+ * The gears that go with a ratio: these, if they make it, else the nearest that do. The ratio is
+ * what the car drives by, and all that older setups have. usual: the spur it starts with.
+ */
+function fitGears(pinion: number, spur: number, ratio: number, inside: number, pinions: readonly [number, number], spurs: readonly [number, number], usual: number, near = FDR_CLOSE) {
+  const fits = (v: number, [least, most]: readonly [number, number]) => typeof v === "number" && v >= least && v <= most;
+  if (fits(pinion, pinions) && fits(spur, spurs) && Math.abs((spur / pinion) * inside - ratio) <= FDR_CLOSE) return { pinion, spur, ratio };
+  let best = Infinity;
+  for (let big = spurs[0]; big <= spurs[1]; big += 1) {
+    for (let small = pinions[0]; small <= pinions[1]; small += 1) {
+      // (of those that make it, the spur nearest its usual one)
+      const off = Math.abs((big / small) * inside - ratio);
+      const score = (off <= near ? 0 : off * 1000) + Math.abs(big - usual) * 0.001 + off * 0.01;
+      if (score < best) {
+        best = score;
+        pinion = small;
+        spur = big;
+      }
+    }
+  }
+  const made = (spur / pinion) * inside;
+  return { pinion, spur, ratio: Math.abs(made - ratio) > FDR_CLOSE ? made : ratio };
+}
+
 /** A setup as that class can have it (keep the same as the game's car_setup.gd). */
 export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   const given = normaliseSetup(value);
   const base = cloneSetup(DEFAULT_SETUP);
-  const { name, trackGrip, punch, steeringRate } = given; // (PAN_SHARED)
+  const { name, trackGrip, punch, steeringRate, steeringAngle } = given; // (PAN_SHARED)
   const part = ownPart(cls);
   const s: CarSetup = part
-    ? { ...base, name, trackGrip, punch, steeringRate, [part]: given[part], car: cls }
+    ? { ...base, name, trackGrip, punch, steeringRate, steeringAngle, [part]: given[part], car: cls }
     : { ...given, pan: base.pan, classic: base.classic, car: cls };
   if (frontDrive(cls)) {
     s.frontAxle = "gearDiff";
     s.rearDiffOil = DEFAULT_SETUP.rearDiffOil;
   }
+  s.mtcBase = cls === "mtc" ? mtcBaseOf(s.mtcBase) : DEFAULT_SETUP.mtcBase;
+  if (cls === "f1") {
+    const fit = fitGears(s.pan.panPinion, s.pan.panSpur, Number(s.pan.ratio), 1, F1_PINIONS, F1_SPURS, DEFAULT_SETUP.pan.panSpur);
+    s.pan = { ...s.pan, panPinion: fit.pinion, panSpur: fit.spur, ratio: fit.ratio };
+  }
+  const box = GEARBOXES[cls];
+  if (box) {
+    const fit = fitGears(s.gearPinion, s.gearSpur, Number(s.fdr), box.inside, PINIONS, SPURS, box.spur, FDR_NEAR);
+    Object.assign(s, { gearPinion: fit.pinion, gearSpur: fit.spur, fdr: fit.ratio });
+  } else Object.assign(s, { gearPinion: DEFAULT_SETUP.gearPinion, gearSpur: DEFAULT_SETUP.gearSpur });
+  // (setups from before it could be set have the car's usual angle)
+  const angle = typeof s.steeringAngle === "number" && Number.isFinite(s.steeringAngle) ? s.steeringAngle : 0;
+  s.steeringAngle = angle > 0 ? Math.round(angle * 100) / 100 : steeringAngleOf(cls);
   if (cls !== "mtc" || !(s.motor in MOTORS)) s.motor = DEFAULT_SETUP.motor;
   const timing = Number(s.motorTiming);
   s.motorTiming = cls === "mtc" && !MOTORS[s.motor].fixed && Number.isFinite(timing) ? Math.min(60, Math.max(0, timing)) : DEFAULT_SETUP.motorTiming;
@@ -1586,7 +1784,7 @@ export function forClass(value: unknown, cls: SpeedClass): CarSetup {
 /** A setup as a race meeting's rules let it be raced (raceEvent.ts): the sheet itself isn't changed. The game's held_to is the same. */
 export function heldTo(setup: CarSetup, cls: SpeedClass, limits: { minFdr?: number; tyres?: "foam" | "rubber" }): CarSetup {
   let s = setup;
-  if (limits.minFdr !== undefined && !isPan(cls) && s.fdr < limits.minFdr) s = { ...s, fdr: limits.minFdr };
+  if (limits.minFdr !== undefined && !isPan(cls) && s.fdr < limits.minFdr - FDR_CLOSE) s = { ...s, fdr: limits.minFdr };
   if (cls === "classic" && limits.tyres && s.classic.tyreKind !== limits.tyres) s = { ...s, classic: { ...s.classic, tyreKind: limits.tyres } };
   return s;
 }
@@ -1612,10 +1810,11 @@ export const baselineFor = (cls: SpeedClass): CarSetup => forClass(frontDrive(cl
 /**
  * Whether a saved setup can be for that class. Those from before each class had
  * its own don't say, so they can be for any (with a spool, only the 4WD ones;
- * never the formula cars, whose settings are their own).
+ * never the formula cars, whose settings are their own). The game has classes the
+ * website hasn't: their setups are never offered here.
  */
 export const suits = (saved: CarSetup, cls: SpeedClass) =>
-  saved.car && saved.car in SETUP_CLASSES ? saved.car === cls : !isPan(cls) && (!frontDrive(cls) || saved.frontAxle !== "spool");
+  saved.car ? saved.car === cls : !isPan(cls) && (!frontDrive(cls) || saved.frontAxle !== "spool");
 
 /**
  * The name a class's setup is saved under: with the class added if that name is
@@ -1681,6 +1880,8 @@ export type DerivedSetup = {
   a: number;
   b: number;
   L: number;
+  /** Its wheelbase before any shims (m). */
+  base: number;
   /** CG height (m). */
   h: number;
   /** Track (tyre contact centres) front / rear (m). */
@@ -1720,6 +1921,8 @@ export type DerivedSetup = {
   brakeDecel: number;
   dragDecel: number;
   steerRate: number;
+  /** Its steering angle as set, against its car's usual one. */
+  steerLock: number;
   gripF: PhaseGrip;
   gripR: PhaseGrip;
   /** Extra rear grip change while braking (front diff effect). */
@@ -1818,12 +2021,17 @@ export const partOf = (setup: DerivedSetup, car: FeelId = "tc"): DerivedSetup =>
 
 function physical(setup: CarSetup, car: CarId) {
   const size = CARS[car];
-  const { wheel, tyre, long, wide, ahead } = size;
-  const L = size.length + (setup.front.axleShim + setup.rear.axleShim) / 1000;
+  const { wheel, tyre, wide } = size;
+  // (all of the MTC is longer or shorter: its weight and body stay as far along it)
+  const base = car === "mtc" ? mtcBaseOf(setup.mtcBase) / 1000 : size.length;
+  const longer = base / size.length;
+  const long = size.long * longer;
+  const ahead = size.ahead * longer;
+  const L = base + (setup.front.axleShim + setup.rear.axleShim) / 1000;
   // The CG stays put in the chassis; ballast sets where it is.
   const frontWeight = setup.frontWeight + size.nose;
-  const shift = car === "tc" ? 0 : (-size.length * size.nose) / 100;
-  const a = size.length * (1 - frontWeight / 100) + setup.front.axleShim / 1000;
+  const shift = car === "tc" ? 0 : (-base * size.nose) / 100;
+  const a = base * (1 - frontWeight / 100) + setup.front.axleShim / 1000;
   const b = L - a;
   const rideAvg = (setup.front.rideHeight + setup.rear.rideHeight) / 2;
   const h = 0.0165 + rideAvg / 1000;
@@ -1847,7 +2055,7 @@ function physical(setup: CarSetup, car: CarId) {
   // rear droop and front bottoming.
   const pitchUpMax = Math.min(droopF / 1000 / a, Math.max(0.5, setup.rear.rideHeight - 1.5) / 1000 / b);
   const pitchDownMax = Math.min(droopR / 1000 / b, Math.max(0.5, setup.front.rideHeight - 1.5) / 1000 / a);
-  return { feel: FEELS[car], wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, shift, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
+  return { feel: FEELS[car], wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, shift, base, L, a, b, h, tf, tr, hrf, hrr, kRollF, kRollR, cRollF, cRollR, kPitch, cPitch, pitchUpMax, pitchDownMax, droopF, droopR };
 }
 
 const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 0.04, rearOff: 0.0 };
@@ -1868,7 +2076,14 @@ const CLASSIC_BRAKES = 16;
 
 export function deriveSetup(setup: CarSetup): DerivedSetup {
   const tc = derive(setup, "tc");
-  return { ...tc, pro: alsoPro(tc), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup) };
+  const all = { pro: alsoPro(tc), fwd: derive(setup, "fwd"), mtc: derive(setup, "mtc"), f1: derivePan(setup), classic: deriveClassic(setup) };
+  if (setup.steeringAngle > 0) {
+    for (const s of [tc, ...Object.values(all)]) {
+      const lock = (setup.steeringAngle * Math.PI) / 180 / s.feel.maxSteer;
+      s.steerLock = Math.abs(lock - 1) < 1e-6 ? 1 : lock;
+    }
+  }
+  return { ...tc, ...all };
 }
 
 function derive(setup: CarSetup, car: CarId): DerivedSetup {
@@ -1888,6 +2103,11 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
   const rOff: number[] = [];
   let response = 0;
   let yaw = 0;
+
+  // A longer car is lazier to turn in and settles sooner (an estimate, per 10 mm).
+  const dLong = car === "mtc" ? (mtcBaseOf(s.mtcBase) / 1000 - size.length) * 100 : 0;
+  response -= 0.06 * dLong;
+  yaw += 0.1 * dLong;
 
   // Droop (downstops and ride height).
   const dDroopF = droopOf(s.front) - droopOf(d.front);
@@ -2000,6 +2220,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     brakeDecel: 12 * (s.brakeStrength / 100),
     dragDecel: 12 * (s.dragBrake / 100),
     steerRate: s.steeringRate / 100,
+    steerLock: 1,
     // Off-power (lifting or braking) the car stays settled: at carpet grip a
     // front that bit harder here snapped the car round on a lift.
     // On power the front pulls the car wide, as a real one does on exit.
@@ -2168,7 +2389,8 @@ function derivePan(setup: CarSetup): DerivedSetup {
   const dragDecel = 9.6 * s.rearDrag / 100;
   const steerRate = setup.steeringRate / 100;
   return {
-    pan, a, b, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.f1, wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, rideF, rideR, kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideGap, droopF, droopR, rollCamberF, rollCamberR, antiDiveFactor, camberF, camberR, caster, rearLock, mu, gripF, gripR, cornerF, cornerR, yawDamping, maxSpeedFactor, driveFactor, punchRate, brakeDecel, dragDecel, steerRate,
+    pan, a, b, base: L, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.f1, wheel, wheelBack: size.wheelBack ?? wheel, tyre, long, wide, ahead, rideF, rideR, kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideGap, droopF, droopR, rollCamberF, rollCamberR, antiDiveFactor, camberF, camberR, caster, rearLock, mu, gripF, gripR, cornerF, cornerR, yawDamping, maxSpeedFactor, driveFactor, punchRate, brakeDecel, dragDecel, steerRate,
+    steerLock: 1,
     sideArm: 0.05,
     // What it hasn't got.
     rub: 0,
@@ -2255,7 +2477,7 @@ function deriveClassic(setup: CarSetup): DerivedSetup {
   const mu = 2.5 * TRACK_GRIP[setup.trackGrip] * size.grip * (rubber ? 0.91 : 1);
   const speedFactor = s.pinion / d.pinion;
   return {
-    pan: true, a, b, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.classic, wheel: size.wheel, wheelBack: size.wheelBack ?? size.wheel, tyre: size.tyre, long: size.long, wide: size.wide, ahead: size.ahead, rideF, rideR,
+    pan: true, a, b, base: L, L, h, tf, tr, hrf, hrr, shift, feel: FEELS.classic, wheel: size.wheel, wheelBack: size.wheelBack ?? size.wheel, tyre: size.tyre, long: size.long, wide: size.wide, ahead: size.ahead, rideF, rideR,
     kWheelF, kWheelR, cWheelF, cWheelR, kSide, cSide, sideArm: 0.05, sideGap, rub, droopF, droopR, rollCamberF: 1, rollCamberR: 0, antiDiveFactor: 1,
     camberF: -1.5, camberR: 0, caster: 4, rearLock, mu,
     gripF: { mid: clampGrip(CLASSIC_GRIP.front + fMid) * TYRE_GRIP[s.frontFoam], on: CLASSIC_GRIP.frontOn + fOn, off: CLASSIC_GRIP.frontOff + fOff },
@@ -2269,6 +2491,7 @@ function deriveClassic(setup: CarSetup): DerivedSetup {
     brakeDecel: CLASSIC_BRAKES * s.classicBrake / 100,
     dragDecel: 12 * s.classicDrag / 100,
     steerRate: setup.steeringRate / 100,
+    steerLock: 1,
     // What it hasn't got.
     kRollF: 0, kRollR: 0, cRollF: 0, cRollR: 0, kPitch: 0, cPitch: 0, pitchUpMax: 0, pitchDownMax: 0, frontLock: 0, rearBrakeGrip: 0, toeDrag: 0, kBarF: 0, kBarR: 0,
   };

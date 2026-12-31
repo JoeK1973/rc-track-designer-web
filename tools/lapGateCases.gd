@@ -46,7 +46,16 @@ func _case(main, t: Dictionary) -> Dictionary:
 		_drive(g, "half missed", 0.0, [[quarter + 3, half + 3]]),
 		_drive(g, "missed, then gone back for", 0.0, [[half + 3, quarter + 3], [quarter + 3, half + 3]]),
 	]
-	return {"name": t.name, "length": main.track_length, "width": main.track_width,
+	# Put down by the marshal beside each gate it hadn't got to: which count as going through it.
+	var puts := []
+	for k in g.at.size():
+		for off: Vector2 in [Vector2(0.1, 0), Vector2(-0.1, 0), Vector2(0.4, 0.2), Vector2(0.7, 0)]:
+			g.begin()
+			g.done = k
+			var p: Vector2 = g.points[g.at[k]] + g.ways[k] * off.x + g.ways[k].orthogonal() * off.y
+			g.put_at(p)
+			puts.append([k, p.x, p.y, g.done])
+	return {"puts": puts, "name": t.name, "length": main.track_length, "width": main.track_width,
 		"segments": Array(b.segments), "strips": Array(b.strips), "circles": Array(b.circles),
 		"line": [b.line_ax, b.line_ay, b.line_bx, b.line_by, b.line_cx, b.line_cy, b.line_dx, b.line_dy],
 		"points": Array(g.points).map(func(p: Vector2) -> Array: return [p.x, p.y]), "gates": gates, "drives": drives}

@@ -480,6 +480,17 @@ input.sheetInput::-webkit-inner-spin-button {
   margin: 0;
 }
 
+/* (a figure other settings make: no box to type in) */
+.sheetShown {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  opacity: 0.85;
+}
+
 .sheetChanged {
   border-color: #f2b632;
   background: rgba(242, 182, 50, 0.12);

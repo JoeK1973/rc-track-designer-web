@@ -17,7 +17,7 @@ const box = [
 const NAMES = ["x", "y", "z", "heading", "speed", "roll", "pitch", "wheels"];
 let failures = 0;
 for (const { class: cls, what, ahead, out } of given.cases) {
-  const s = CS.deriveSetup(what === "sheet" ? CS.forClass(given.setup, cls) : CS.baselineFor(cls));
+  const s = CS.deriveSetup(what === "sheet" || what === "tight" ? CS.forClass(what === "sheet" ? given.setup : given.tight, cls) : CS.baselineFor(cls));
   const [segments, circles, bumps] = what === "box" ? box : [[], [], []];
   const c = P.createCarState(0, 0, 0);
   let most = Math.abs(P.aheadOf(cls, s) - ahead);

@@ -4,6 +4,27 @@ import * as THREE from "three";
 
 export type FloorLine = [[number, number], [number, number], number, number]; // from, to, how wide, colour
 
+/** What's left of a line once the carpet (from, to: x, z) covers some of it. */
+export function offCarpet([p, q, wide, colour]: FloorLine, carpet: [number, number, number, number]): FloorLine[] {
+  const step = [q[0] - p[0], q[1] - p[1]];
+  // The part of it (from, to: 0 to 1) that's over the carpet.
+  let [from, to] = [0, 1];
+  for (const k of [0, 1]) {
+    const [low, high] = [carpet[k], carpet[k + 2]];
+    if (Math.abs(step[k]) < 1e-6) {
+      if (p[k] < low || p[k] > high) to = -1;
+      continue;
+    }
+    const cuts = [(low - p[k]) / step[k], (high - p[k]) / step[k]].sort((a, b) => a - b);
+    [from, to] = [Math.max(from, cuts[0]), Math.min(to, cuts[1])];
+  }
+  if (to <= from) return [[p, q, wide, colour]];
+  const long = Math.hypot(step[0], step[1]);
+  return [[0, from], [to, 1]]
+    .filter(([a, b]) => (b - a) * long > 0.02)
+    .map(([a, b]): FloorLine => [[p[0] + step[0] * a, p[1] + step[1] * a], [p[0] + step[0] * b, p[1] + step[1] * b], wide, colour]);
+}
+
 export function linesOnFloor(keep: <T extends { dispose(): void }>(thing: T) => T, hall: THREE.Object3D, lines: FloorLine[], height: number, roughness: number) {
   const [positions, colours, indices]: number[][] = [[], [], []];
   const paint = new THREE.Color();

@@ -678,6 +678,8 @@ export type CarModel = {
   setLivery: (id: LiveryId) => void;
   /** The front-wheel drive hatchback rather than the touring car. */
   setCar: (id: CarId) => void;
+  /** The MTC's wheelbase as set (m): its shell is drawn longer or shorter to match, so the arches stay over the wheels. */
+  setWheelbase: (m: number) => void;
   dispose: () => void;
 };
 
@@ -804,6 +806,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const pictureOf = (which: keyof typeof SHELLS, id: LiveryId) => (which !== "mtc_b" ? `${SHELLS[which]}_${id}` : id === "b_splash" ? "mtc_b_splash" : `frontie_${id.slice(2)}`);
   const shells: Partial<Record<BodyId, Shell>> = {};
   let car: CarId = "tc";
+  let mtcLength = CARS.mtc.length;
   let otherWheels: Array<{ position: THREE.Vector3; base: number; scale: THREE.Vector3 }> = [];
   let hidden: THREE.Object3D[] = [];
   const applyShellLivery = () => {
@@ -856,11 +859,14 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     restoreBody();
     const shell = shells[bodyFor(currentLivery, car)];
     if (!shell?.model) return;
+    const stretch = car === "mtc" ? mtcLength / CARS.mtc.length : 1;
+    shell.model.scale.x = stretch;
     const pivots = spinners.map((s) => s.parent as THREE.Object3D);
     otherWheels = pivots.map((p, i) => ({ position: p.position.clone(), base: pivotBase[i], scale: wheelGroups[i].scale.clone() }));
     pivots.forEach((p, i) => {
       const k = smaller(i < 2);
       p.position.copy(shell.wheels[i]);
+      p.position.x *= stretch;
       p.position.y *= k;
       pivotBase[i] = p.position.y;
       wheelGroups[i].scale.set(k, k, Math.sign(wheelGroups[i].scale.z));
@@ -948,6 +954,11 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     if (id === car) return;
     car = id;
     wearShell();
+  };
+  const setWheelbase = (m: number) => {
+    if (car !== "mtc" || m === mtcLength) return;
+    mtcLength = m;
+    showBody();
   };
   setLivery(liveryId);
 
@@ -1260,6 +1271,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     },
     setLivery,
     setCar,
+    setWheelbase,
     dispose: () => {
       disposed = true;
       disposables.forEach((item) => item.dispose());
