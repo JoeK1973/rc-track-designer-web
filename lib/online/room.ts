@@ -48,6 +48,8 @@ export type RoomTrack = {
   rostrumHeight?: number;
   /** Which hall it's in (hallKind.ts; not given: the club hall). */
   hall?: string;
+  /** The drivers stand across it from where the club has them (absent: they don't). */
+  hallTurned?: boolean;
   hallMargins?: HallMargins | null;
   hallBoards?: HallBoards | null;
   pitTables?: PitTable[];

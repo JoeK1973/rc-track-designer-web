@@ -44,6 +44,13 @@ for (const c of JSON.parse(readFileSync(process.argv[2] ?? new URL("./lapGateCas
     });
     check(`${c.name}, ${d.what}: the same all the way (${d.round ? "counts" : "a cut"})`, !wrong && g.round() === d.round, wrong);
   }
+  const puts = c.puts.filter(([k, x, y, done]) => {
+    g.begin();
+    g.done = k;
+    g.putAt({ x, y });
+    return g.done !== done;
+  });
+  check(`${c.name}: put down by the marshal, the same gates count`, c.puts.length > 0 && puts.length === 0, puts);
   // And with the line worked out here: a lap round it counts.
   const own = buildRacingLine(field, track.startLine);
   const mine = new LapGates(own, field, track);

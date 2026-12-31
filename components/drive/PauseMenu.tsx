@@ -49,7 +49,7 @@ export default function PauseMenu({
           </button>
         )}
         <button type="button" className={styles.button} onClick={onSetup}>
-          🔧 Setup sheet
+          🔧 Setup Sheet
         </button>
         <button type="button" className={styles.button} onClick={onControllers}>
           🎮 Controllers

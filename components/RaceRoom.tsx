@@ -57,6 +57,7 @@ export default function RaceRoom({ room }: { room: string }) {
         rostrum={info.track.rostrum as RostrumSide}
         rostrumHeight={normaliseRostrumHeight(info.track.rostrumHeight)}
         hall={normaliseHall(info.track.hall)}
+        hallTurned={info.track.hallTurned === true}
         hallMargins={normaliseMargins(info.track.hallMargins)}
         hallBoards={normaliseBoards(info.track.hallBoards)}
         pitTables={normalisePitTables(info.track.pitTables)}

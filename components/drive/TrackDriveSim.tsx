@@ -135,6 +135,8 @@ export type TrackDriveSimProps = {
   /** Which hall it's in (hallKind.ts). */
   hall?: HallKind;
   /** The gaps between the track and the walls (null: the standard hall). */
+  /** The drivers stand across the hall from where the club has them. */
+  hallTurned?: boolean;
   hallMargins?: HallMargins | null;
   /** Where the race information board and the TV hang (null: where they usually go). */
   hallBoards?: HallBoards | null;
@@ -562,6 +564,7 @@ export default function TrackDriveSim(props: TrackDriveSimProps) {
       rostrum={track.rostrum as RostrumSide}
       rostrumHeight={deckHeight(normaliseHall(track.hall), normaliseRostrumHeight(track.rostrumHeight))}
       hall={normaliseHall(track.hall)}
+      hallTurned={track.hallTurned === true}
       hallMargins={normaliseMargins(track.hallMargins)}
       hallBoards={normaliseBoards(track.hallBoards)}
       pitTables={normalisePitTables(track.pitTables)}
@@ -593,6 +596,7 @@ function SimOnTrack({
   rostrum,
   rostrumHeight = ROSTRUM_STANDARD,
   hall = "",
+  hallTurned = false,
   hallMargins = null,
   hallBoards = null,
   pitTables = [],
@@ -1099,7 +1103,8 @@ function SimOnTrack({
       hallMargins,
       pitTables,
       rostrumHeight,
-      hall
+      hall,
+      hallTurned
     );
 
     // The race information board and the TV, on the walls the track wants
@@ -1389,6 +1394,7 @@ function SimOnTrack({
       const back = lapStart !== null ? gates.backTo(near) : null;
       if (back) gates.cut = false;
       const pose = back ?? near;
+      if (!back && lapStart !== null) gates.putAt(pose);
       car = createCarState(pose.x, pose.y, pose.heading);
       trail.length = 0;
       // Being put back on the track doesn't count as crossing the line.
@@ -1715,7 +1721,7 @@ function SimOnTrack({
           ]
         : []),
       {
-        label: "Setup sheet  (leaves VR)",
+        label: "Setup Sheet  (leaves VR)",
         run: () => {
           closeMenu();
           exitVrSession();
@@ -3420,6 +3426,7 @@ function SimOnTrack({
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
       carModel.setCar(carOf(speedClassNow));
+      carModel.setWheelbase(derivedRef.current.mtc!.base);
       ghostState.model?.setCar(carOf(speedClassNow));
       if (online) {
         online.car = carOf(speedClassNow);

@@ -50,6 +50,7 @@ type TrackDesign = {
   rostrum: string;
   rostrumHeight?: unknown;
   hall?: unknown;
+  hallTurned?: boolean;
   hallMargins?: unknown;
   hallBoards?: unknown;
   pitTables?: unknown;
@@ -315,6 +316,7 @@ export default function PublicTracksPage() {
         rostrum: track.rostrum,
         ...(track.rostrumHeight ? { rostrumHeight: track.rostrumHeight } : {}),
         ...(track.hall ? { hall: track.hall } : {}),
+        ...(track.hallTurned ? { hallTurned: true } : {}),
         ...(track.hallMargins ? { hallMargins: track.hallMargins } : {}),
         ...(track.hallBoards ? { hallBoards: track.hallBoards } : {}),
         ...(track.pitTables ? { pitTables: track.pitTables } : {}),

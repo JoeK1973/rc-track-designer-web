@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { deleteSetup, saveSetup, syncSetups } from "@/lib/setupSync";
 import styles from "./TrackDriveSim.module.css";
 import {
   CARS,
+  FDRS,
+  FDR_CLOSE,
+  geared,
+  plainRatio,
+  rolloutOf,
   baselineFor,
   SETUP_SECTIONS,
   cloneSetup,
@@ -109,7 +114,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     for (const section of SETUP_SECTIONS) {
       for (const field of section.fields.filter((f) => hasField(f, setup, speedClass))) {
         for (const axle of partsOf(field)) {
-          if (readValue(setup, field, axle) !== readValue(baseline, field, axle)) count += 1;
+          if (!field.worked && readValue(setup, field, axle) !== readValue(baseline, field, axle)) count += 1;
         }
       }
     }
@@ -124,9 +129,20 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
   const update = (field: FieldDef, axle: Part, value: string | number) => {
     const before = readValue(setup, field, axle);
     if (before === value) return;
+    let next = writeValue(setup, field, axle, value);
+    if (field.key === "gearPinion" || field.key === "gearSpur") {
+      const makes = geared(next.gearPinion, next.gearSpur, speedClass);
+      if (makes < FDRS[0] - FDR_CLOSE || makes > FDRS[1] + FDR_CLOSE) {
+        flash(`Those gears would make it ${makes.toFixed(2)}: the final drive ratio can be from ${FDRS[0]} to ${FDRS[1]}`);
+        return;
+      }
+      next = { ...next, fdr: makes };
+    } else if (field.key === "panPinion" || field.key === "panSpur") {
+      next = { ...next, pan: { ...next.pan, ratio: next.pan.panSpur / next.pan.panPinion } };
+    }
     setLastChange({ field, axle, direction: rank(field, value) > rank(field, before) ? "up" : "down" });
     setSelection({ field, axle });
-    onChange(writeValue(setup, field, axle, value));
+    onChange(next);
   };
 
   const stepValue = (field: FieldDef, axle: Part, delta: number) => {
@@ -188,11 +204,33 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
     }
   };
 
+  /** A figure other settings make. */
+  const shown = (text: string, differs: boolean) => <output className={`${styles.sheetShown} ${differs ? styles.sheetChanged : ""}`}>{text}</output>;
+  /** ... and a row for one that isn't a setting: how far a car with no belts goes for a turn of its motor, and its ratio. */
+  const shownRow = (label: string, unit: string, title: string, figure: (of: CarSetup) => string) => (
+    <div className={styles.sheetRow} title={title}>
+      <span className={styles.sheetLabel}>
+        {label}
+        {unit && <small> {unit}</small>}
+      </span>
+      <span className={styles.sheetSingle}>{shown(figure(setup), figure(setup) !== figure(baseline))}</span>
+    </div>
+  );
+  const extraRows = (field: FieldDef) => (
+    <>
+      {field.classic && field.key === "pinion" &&
+        shownRow("Final Drive Ratio", "", "How many times the motor turns for each turn of the back wheels: the spur gear's teeth over the pinion's.", (of) => plainRatio(of, speedClass).toFixed(2))}
+      {((field.pan && field.key === "ratio") || (field.classic && field.key === "pinion")) &&
+        shownRow("Rollout", "mm", "How far the car goes for each turn of the motor.", (of) => rolloutOf(of, speedClass).toFixed(1))}
+    </>
+  );
+
   const renderInput = (field: FieldDef, axle: Part) => {
     const value = readValue(setup, field, axle);
     const differs = value !== readValue(baseline, field, axle);
     const label = `${field.label}${field.axle ? ` (${axle})` : ""}`;
     const focus = () => setSelection({ field, axle });
+    if (field.worked) return shown(Number(value).toFixed(2), Math.abs(Number(value) - Number(readValue(baseline, field, axle))) > FDR_CLOSE);
     if (field.options) {
       return (
         <select
@@ -251,7 +289,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
       <div className={`${styles.modal} ${styles.sheet}`} onClick={(event) => event.stopPropagation()} role="dialog" aria-label="Setup sheet">
         <div className={styles.modalHeader}>
           <h2>
-            🔧 Setup sheet <span className={styles.sheetClass}>{SPEED_CLASSES[speedClass].label}</span>
+            🔧 Setup Sheet <span className={styles.sheetClass}>{SPEED_CLASSES[speedClass].label}</span>
           </h2>
           <button type="button" className={styles.button} onClick={onClose}>
             Done
@@ -262,7 +300,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
           <p className={styles.modalHint} role="status">
             This race meeting: {limitsText(limits)}.{" "}
             {held.fdr !== setup.fdr
-              ? `Your sheet says ${setup.fdr.toFixed(1)}, so your car runs at ${held.fdr.toFixed(1)}.`
+              ? `Your sheet says ${setup.fdr.toFixed(2)}, so your car runs at ${held.fdr.toFixed(2)}.`
               : held.classic.tyreKind !== setup.classic.tyreKind
                 ? `Your sheet says ${setup.classic.tyreKind}, so your car runs on ${held.classic.tyreKind}.`
                 : "Your setup is within it."}
@@ -329,7 +367,7 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
             }}
           />
           <button type="button" className={styles.button} onClick={() => setShowHelp((on) => !on)}>
-            {showHelp ? "Hide" : "❓"} Handling help
+            {showHelp ? "Hide" : "❓"} Handling Help
           </button>
         </div>
         <p className={styles.modalHint}>
@@ -366,8 +404,8 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
                   </div>
                 )}
                 {section.fields.filter(has).map((field) => (
+                  <Fragment key={field.key}>
                   <div
-                    key={field.key}
                     className={`${styles.sheetRow} ${info?.field.key === field.key ? styles.sheetRowActive : ""}`}
                     onMouseEnter={() => setSelection({ field, axle: field.axle ? (selection?.axle === "rear" ? "rear" : "front") : partsOf(field)[0] })}
                   >
@@ -384,6 +422,8 @@ export default function SetupSheet({ setup, speedClass, limits = {}, onChange: c
                       <span className={styles.sheetSingle}>{renderInput(field, partsOf(field)[0])}</span>
                     )}
                   </div>
+                  {extraRows(field)}
+                  </Fragment>
                 ))}
               </section>
             ))}

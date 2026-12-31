@@ -21,10 +21,11 @@ func _init() -> void:
 	for cls: String in CLASSES:
 		cases.append(run(cls, "open", CS.derive(CS.baseline(cls)), walls, 6))
 		cases.append(run(cls, "sheet", CS.derive(CS.for_class(changed(), cls)), walls, 6))
+		cases.append(run(cls, "tight", CS.derive(CS.for_class(tight(), cls)), walls, 6))
 		cases.append(run(cls, "box", CS.derive(CS.baseline(cls)), box, 3))
 		cases.append(run(cls, "strips", CS.derive(CS.baseline(cls)), walls + [strips], 3))
 	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
-	file.store_string(JSON.stringify({"setup": changed(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "strips": Array(strips), "cases": cases}, " ", false, true) + "\n")
+	file.store_string(JSON.stringify({"setup": changed(), "tight": tight(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "strips": Array(strips), "cases": cases}, " ", false, true) + "\n")
 	quit()
 
 
@@ -36,6 +37,14 @@ static func changed() -> Dictionary:
 	s.rear.merge({"spring": 2.5, "shockOil": 500, "rideHeight": 5.4, "antiRollBar": 1.3, "toe": 2.5}, true)
 	s.pan.merge({"sideSpring": 0.6, "rearBrake": 60, "ratio": 3.1, "podPivot": 1}, true)
 	s.classic.merge({"tPlate": "stiff", "classicBrake": 70, "pinion": 24, "tyreKind": "rubber"}, true)
+	return s
+
+
+## Less steering than usual, the shortest MTC, and gears of its own.
+static func tight() -> Dictionary:
+	var s := changed()
+	s.merge({"steeringAngle": 17.5, "mtcBase": 210, "gearPinion": 27, "gearSpur": 90, "fdr": 90.0 / 27.0 * 36.0 / 22.0}, true)
+	s.pan.merge({"panPinion": 28, "panSpur": 84, "ratio": 3.0}, true)
 	return s
 
 

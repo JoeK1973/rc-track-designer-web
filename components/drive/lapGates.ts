@@ -263,6 +263,17 @@ export class LapGates {
     return { x: this.points[i].x, y: this.points[i].y, heading: Math.atan2(way.y, way.x) };
   }
 
+  /**
+   * The marshal's put the car down at p. If that's just past the next gate, it's been
+   * through it (or it'd be one it had missed).
+   */
+  putAt(p: Vec2) {
+    if (!this.ok || this.cut || this.done >= this.gates.length) return;
+    const { at, way } = this.gates[this.done];
+    const on = this.points[at];
+    if ((p.x - on.x) * way.x + (p.y - on.y) * way.y > -0.02 && Math.hypot(p.x - on.x, p.y - on.y) < 0.6) this.done += 1;
+  }
+
   private through(k: number, from: Vec2, to: Vec2) {
     const { left: a, right: b, way } = this.gates[k];
     const before = (from.x - a.x) * way.x + (from.y - a.y) * way.y;
