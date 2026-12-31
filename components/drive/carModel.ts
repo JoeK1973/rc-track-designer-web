@@ -3,7 +3,7 @@
 // Local frame: +x forward, +y up, +z to the car's right.
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { modelLoader } from "./modelLoader";
 import { CAR, type CarId } from "./carPhysics";
 import { CARS } from "./carSetup";
 import { addFarShapes, carFile, joinColoured } from "./headset";
@@ -758,7 +758,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       touringMaterial.needsUpdate = true;
       return;
     }
-    new THREE.TextureLoader().load(`/models/livery/touring_${id}.jpg`, (texture) => {
+    new THREE.TextureLoader().load(`/models/livery/touring_${id}.webp`, (texture) => {
       if (disposed) {
         texture.dispose();
         return;
@@ -819,7 +819,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
       material.needsUpdate = true;
       return;
     }
-    new THREE.TextureLoader().load(`/models/livery/${pictureOf(which, id)}.jpg`, (texture) => {
+    new THREE.TextureLoader().load(`/models/livery/${pictureOf(which, id)}.webp`, (texture) => {
       if (disposed) {
         texture.dispose();
         return;
@@ -885,7 +885,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   const loadShell = (which: keyof typeof SHELLS) => {
     const shell: Shell = { model: null, material: null, maps: new Map(), wheels: [], own: [] };
     shells[which] = shell;
-    new GLTFLoader().load(
+    modelLoader().load(
       carFile(`${SHELLS[which]}_car`),
       (gltf) => {
         const model = gltf.scene;
@@ -1085,7 +1085,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   let builtParts: THREE.Object3D[] = [];
   let convertedBody: THREE.Object3D | null = null;
   // (a headset does without: it only shows until the touring car has loaded)
-  if (!light) new GLTFLoader().load(
+  if (!light) modelLoader().load(
     "/models/car_body.glb",
     (gltf) => {
       const model = gltf.scene.getObjectByName("Body");
@@ -1111,7 +1111,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
     undefined,
     () => undefined
   );
-  new GLTFLoader().load(
+  modelLoader().load(
     carFile("car"),
     (gltf) => {
       if (disposed) {
@@ -1179,7 +1179,7 @@ export function buildCarModel(renderer: THREE.WebGLRenderer, liveryId: LiveryId)
   // The touring car: body only (it supplies the wheel positions; the wheels
   // stay the model above). Pivots: WheelFR/FL/RR/RL in the order of
   // `spinners` (front right, front left, rear right, rear left).
-  new GLTFLoader().load(
+  modelLoader().load(
     carFile("touring_car"),
     (gltf) => {
       const model = gltf.scene;

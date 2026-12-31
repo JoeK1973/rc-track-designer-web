@@ -207,3 +207,9 @@ This project is deliberately independent from the original designer:
 - GitHub: `JoeK1973/rc-track-sim` (private)
 - Vercel project: `rc-track-sim`
 - Firebase project: `rc-track-sim-2519` (its own users, tracks and track sets)
+
+## Models and pictures in `public/`
+
+Vercel keeps a full copy of `public/` for every deployment, so its files are kept small. After adding or
+changing a model or picture there (the game's tools write `.jpg`, `.png` and plain `.glb`), run
+`node tools/shrink.mjs`, and load it as `.webp`. Models go through `modelLoader()`.

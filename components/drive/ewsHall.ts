@@ -56,7 +56,7 @@ const OTHERS: Record<string, [number, number, number, number]> = {
   big: [0, 1316, 1400, 400], strip: [1410, 1316, 290, 728], drop: [1710, 1316, 334, 334], tent: [1710, 1654, 334, 110],
   laps: [1710, 1768, 160, 276], art: [1874, 1768, 170, 276], office: [1225, 1883, 172, 50], welcome: [1225, 1936, 172, 107],
 };
-export const EWS_SHEET = "/textures/banner/ews_banners.png";
+export const EWS_SHEET = "/textures/banner/ews_banners.webp";
 /**
  * The boards as they stood in 2026: along the far side and down the left from the
  * reader's left, and down the right from the far end.

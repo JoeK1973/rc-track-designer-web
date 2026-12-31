@@ -106,7 +106,7 @@ export function createTimingBoard(anisotropy: number) {
   const caseShape = mergeGeometries(parts);
   parts.forEach((part) => part.dispose());
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-  const picture = new THREE.TextureLoader().load("/textures/timing_board.png");
+  const picture = new THREE.TextureLoader().load("/textures/timing_board.webp");
   picture.colorSpace = THREE.SRGBColorSpace;
   picture.anisotropy = anisotropy;
   const front = new THREE.MeshStandardMaterial({ map: picture, roughness: 0.45 });
