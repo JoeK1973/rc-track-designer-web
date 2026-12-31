@@ -31,8 +31,9 @@ function connection(id, role) {
     drop(p) {
       const race = this.peers.get(p);
       this.peers.delete(p);
-      rooms.h.handleClose(p);
-      race.handleClose("h");
+      if (role === "guest") race.connection.peers.delete(id);
+      (role === "host" ? rooms[id] : race).handleClose(role === "host" ? p : id);
+      (role === "host" ? race : rooms[id]).handleClose("h");
     },
     close() {},
     // (the room's document: `saved`, or no connection)
@@ -219,10 +220,23 @@ rooms.g3 = later;
 later.handleOpen("h");
 await settle();
 check("a late one isn't moved twice", !moved.g3 && h.players.get("g3").at === 3, h.getSnapshot().players);
-h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false });
+h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false, drives: 2 });
 check("an older version can't follow", h.cantChangeTrack().includes("Olga"), h.cantChangeTrack());
 h.connection.drop("g3");
 check("so not with them here", h.cantChangeTrack() === "", h.cantChangeTrack());
+
+// Cars that drive differently can't share a room: an older guest, then an older host.
+for (const hello of [{}, { drives: 1 }, { drives: 3 }]) {
+  const other = join("g4");
+  const let_in = h.players.has("g4");
+  h.handleControl("g4", { t: "hello", name: "Otto", livery: "blaze", ready: false, ...hello });
+  await new Promise((done) => setTimeout(done, 400));
+  check(`another version of the cars isn't let in ${JSON.stringify(hello)}`, let_in && !h.players.has("g4") && h.getSnapshot().message.includes("Otto couldn't join") && other.getSnapshot().message.includes("latest version"), other.getSnapshot().message);
+}
+const same = join("g5");
+check("the same one is", h.players.has("g5") && same.players.has("h"));
+same.handleControl("h", { t: "roster", players: [], laps: 5 });
+check("and we leave a host with another version", !h.players.has("g5") && !same.getSnapshot().connected && same.getSnapshot().message.includes("latest version"), same.getSnapshot().message);
 
 // Rooms on outdoor tracks, which only the game has.
 const outdoors = { name: "Colchester: Friday night", outdoor: { track: "cmcc", version: "x", layout: { name: "Friday night", barriers: [] } }, pieces: null };

@@ -8,6 +8,8 @@ const P = preload("res://scripts/car_physics.gd")
 const CS = preload("res://scripts/car_setup.gd")
 const TC = preload("res://scripts/track_colliders.gd")
 const CLASSES := ["beginner", "club", "pro", "modified", "frontie", "mtc", "f1", "classic"]
+const MTC_MOTOR := {"motor": "21.5T", "motorTiming": 58, "fdr": 5.2}
+const MODIFIED_MOTOR := {"motor": "10.5T", "fdr": 5.5}
 
 
 func _init() -> void:
@@ -24,8 +26,11 @@ func _init() -> void:
 		cases.append(run(cls, "tight", CS.derive(CS.for_class(tight(), cls)), walls, 6))
 		cases.append(run(cls, "box", CS.derive(CS.baseline(cls)), box, 3))
 		cases.append(run(cls, "strips", CS.derive(CS.baseline(cls)), walls + [strips], 3))
+	# The motors they don't start with.
+	cases.append(run("mtc", "motor", CS.derive(CS.for_class(MTC_MOTOR, "mtc")), walls, 6))
+	cases.append(run("modified", "motor", CS.derive(CS.for_class(MODIFIED_MOTOR, "modified")), walls, 6))
 	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
-	file.store_string(JSON.stringify({"setup": changed(), "tight": tight(), "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "strips": Array(strips), "cases": cases}, " ", false, true) + "\n")
+	file.store_string(JSON.stringify({"setup": changed(), "tight": tight(), "motor": {"mtc": MTC_MOTOR, "modified": MODIFIED_MOTOR}, "box": {"segments": Array(box[0]), "circles": Array(box[1]), "bumps": Array(box[2])}, "strips": Array(strips), "cases": cases}, " ", false, true) + "\n")
 	quit()
 
 

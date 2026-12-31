@@ -182,6 +182,12 @@ const PACKET_FLOATS = 14;
 const PACKET_SENT = 4 + PACKET_FLOATS * 4;
 /** What race meetings have in them, as of this version: 2, classes and computer drivers. */
 const MEETING = 2;
+/**
+ * Which version of the cars this is, in the hello and the roster: add one, here and in the game's online_race.gd, whenever
+ * a class both have drives differently. Everyone in a room has to have the same. (Not given: before 2, the new motors, 31 Dec 2026.)
+ */
+const DRIVES = 2;
+const NOT_SAME_CARS = "This room has a different version of the cars, which drive differently. Everyone needs the latest version: update the game, or reload the website's page.";
 /** The classes added since then: a meeting has them only while everyone in the room does. */
 const NEW_CLASSES: SpeedClass[] = ["pro"];
 
@@ -399,7 +405,7 @@ export class OnlineRace {
   handleOpen(peerId: string) {
     if (this.connection.role === "guest") {
       this.emit({ connected: true, message: "" });
-      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, late: true, meeting: MEETING, classes: NEW_CLASSES, web: true });
+      this.connection.sendControl({ t: "hello", name: this.self.name, livery: this.self.livery, ready: false, tracks: true, late: true, meeting: MEETING, classes: NEW_CLASSES, drives: DRIVES, web: true });
       this.ping();
     }
     void peerId;
@@ -451,6 +457,12 @@ export class OnlineRace {
     switch (message.t) {
       case "hello":
         if (!host) return;
+        if (message.drives !== DRIVES) {
+          this.emit({ message: `${String(message.name ?? "A driver").slice(0, 24)} couldn't join: their cars aren't the same version as yours. Everyone needs the latest.` });
+          this.connection.sendControl({ t: "removed", why: NOT_SAME_CARS }, fromId);
+          setTimeout(() => this.connection.drop(fromId), 300); // (time for that to arrive)
+          return;
+        }
         this.meetingOf.set(fromId, { version: typeof message.meeting === "number" ? message.meeting : 0, classes: Array.isArray(message.classes) ? message.classes : [] });
         this.players.set(fromId, {
           id: fromId,
@@ -478,6 +490,12 @@ export class OnlineRace {
         break;
       case "roster": {
         if (host) return;
+        if (message.drives !== DRIVES) {
+          // (the host's an older version, which lets anyone in, or a newer one)
+          this.removed = NOT_SAME_CARS;
+          this.connection.drop(fromId);
+          return;
+        }
         const list = (message.players as Player[]) ?? [];
         this.players.clear();
         for (const p of list) this.players.set(p.id, p);
@@ -627,7 +645,7 @@ export class OnlineRace {
 
   private publishRoster() {
     const players = [...this.players.values()];
-    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, minutes: this.snapshot.raceMinutes, waiting: this.waiting, trackNo: this.snapshot.trackNo });
+    this.connection.sendControl({ t: "roster", players, laps: this.snapshot.laps, minutes: this.snapshot.raceMinutes, waiting: this.waiting, trackNo: this.snapshot.trackNo, drives: DRIVES });
     this.emit({ waiting: this.waiting });
   }
 

@@ -116,7 +116,7 @@ h.endEvent();
 
 // A driver whose version can't say isn't waited for.
 const old = join("g3");
-old.connection.peers.get("h").handleControl("g3", { t: "hello", name: "Old", livery: "blaze" });
+old.connection.peers.get("h").handleControl("g3", { t: "hello", name: "Old", livery: "blaze", drives: 2 });
 check("an older version: not asked, not waited for", h.getSnapshot().players.find((p) => p.id === "g3").ready === null && !old.asksReady() && !h.notReady().some((p) => p.id === "g3"));
 
 console.log(`${failures} failure${failures === 1 ? "" : "s"}`);

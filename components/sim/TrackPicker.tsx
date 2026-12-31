@@ -55,10 +55,10 @@ export type HostMode = false | "room" | "meeting" | "change";
 export type Drive = { track: SimTrack; timedMinutes?: number; computerRace?: RaceSetup; speedClass: SpeedClass; host?: HostMode; replay?: { replay: Replay; kept: boolean }; key: number };
 
 const SPEED_CHOICES: Array<[SpeedClass, string]> = [
-  ["beginner", "Beginner (2300kV)"],
-  ["club", "Club (3450kV)"],
-  ["pro", "Pro 17.5T"],
-  ["modified", "Modified (5000kV)"],
+  ["beginner", "Beginner (25.5T)"],
+  ["club", "Novice (21.5T)"],
+  ["pro", "Club Racer (17.5T)"],
+  ["modified", "Modified (Open)"],
   ["frontie", "Frontie (17.5T)"],
   ["mtc", "MTC (21.5T/17.5T)"],
   ["f1", "F1 Modern (21.5T)"],
