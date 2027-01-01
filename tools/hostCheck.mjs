@@ -4,7 +4,7 @@
 // The Godot game's tools/host_test.gd goes through the same.
 import { register } from "node:module";
 register("./eventCrossLoader.mjs", import.meta.url);
-const { OnlineRace } = await import("../components/drive/onlineRace.ts");
+const { OnlineRace, DRIVES } = await import("../components/drive/onlineRace.ts");
 
 const { outdoorName } = await import("../lib/online/outdoorRoom.ts");
 
@@ -220,13 +220,13 @@ rooms.g3 = later;
 later.handleOpen("h");
 await settle();
 check("a late one isn't moved twice", !moved.g3 && h.players.get("g3").at === 3, h.getSnapshot().players);
-h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false, drives: 2 });
+h.handleControl("g3", { t: "hello", name: "Olga", livery: "blaze", ready: false, drives: DRIVES });
 check("an older version can't follow", h.cantChangeTrack().includes("Olga"), h.cantChangeTrack());
 h.connection.drop("g3");
 check("so not with them here", h.cantChangeTrack() === "", h.cantChangeTrack());
 
 // Cars that drive differently can't share a room: an older guest, then an older host.
-for (const hello of [{}, { drives: 1 }, { drives: 3 }]) {
+for (const hello of [{}, { drives: DRIVES - 1 }, { drives: DRIVES + 1 }]) {
   const other = join("g4");
   const let_in = h.players.has("g4");
   h.handleControl("g4", { t: "hello", name: "Otto", livery: "blaze", ready: false, ...hello });
