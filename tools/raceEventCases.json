@@ -782,18 +782,18 @@
 				}
 			],
 			"order": [
-				"Qualifying round 1 · Heat 1 · Club",
-				"Qualifying round 1 · Heat 2 · Club",
+				"Qualifying round 1 · Heat 1 · Novice",
+				"Qualifying round 1 · Heat 2 · Novice",
 				"Qualifying round 1 · Heat 3 · Frontie",
-				"Qualifying round 2 · Heat 1 · Club",
-				"Qualifying round 2 · Heat 2 · Club",
+				"Qualifying round 2 · Heat 1 · Novice",
+				"Qualifying round 2 · Heat 2 · Novice",
 				"Qualifying round 2 · Heat 3 · Frontie",
-				"Club C Final",
-				"Club B Final",
+				"Novice C Final",
+				"Novice B Final",
 				"Frontie B Final",
-				"Club A Final · Leg 1",
+				"Novice A Final · Leg 1",
 				"Frontie A Final · Leg 1",
-				"Club A Final · Leg 2",
+				"Novice A Final · Leg 2",
 				"Frontie A Final · Leg 2"
 			],
 			"overall": [
@@ -5471,7 +5471,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5486,7 +5486,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -5515,7 +5515,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5530,7 +5530,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -5560,7 +5560,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club"
+						"title": "Heat 1 · Novice"
 					},
 					{
 						"cls": "club",
@@ -5570,7 +5570,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -5580,7 +5580,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -5691,7 +5691,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5706,7 +5706,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -5736,7 +5736,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5751,7 +5751,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -5781,7 +5781,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -5791,7 +5791,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -5801,7 +5801,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -5921,7 +5921,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5936,7 +5936,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -5966,7 +5966,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -5981,7 +5981,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6011,7 +6011,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -6021,7 +6021,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -6031,7 +6031,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -6162,7 +6162,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6177,7 +6177,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6207,7 +6207,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6222,7 +6222,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6252,7 +6252,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -6262,7 +6262,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -6272,7 +6272,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -6405,7 +6405,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6421,7 +6421,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6450,7 +6450,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6466,7 +6466,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6496,7 +6496,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -6506,7 +6506,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -6516,7 +6516,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -6649,7 +6649,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6665,7 +6665,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6695,7 +6695,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6711,7 +6711,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6742,7 +6742,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -6752,7 +6752,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -6762,7 +6762,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -6903,7 +6903,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6920,7 +6920,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6950,7 +6950,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -6967,7 +6967,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -6998,7 +6998,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -7008,7 +7008,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -7018,7 +7018,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -7167,7 +7167,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7185,7 +7185,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7215,7 +7215,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7233,7 +7233,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7264,7 +7264,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -7274,7 +7274,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -7284,7 +7284,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -7441,7 +7441,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7460,7 +7460,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7490,7 +7490,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7509,7 +7509,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7540,7 +7540,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -7550,7 +7550,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -7560,7 +7560,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -7725,7 +7725,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7745,7 +7745,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7775,7 +7775,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -7795,7 +7795,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -7826,7 +7826,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -7836,7 +7836,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -7846,7 +7846,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -8019,7 +8019,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8040,7 +8040,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8070,7 +8070,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8091,7 +8091,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8122,7 +8122,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -8132,7 +8132,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -8142,7 +8142,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -8315,7 +8315,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8336,7 +8336,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8366,7 +8366,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8387,7 +8387,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8418,7 +8418,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -8428,7 +8428,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -8438,7 +8438,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 4.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -8624,7 +8624,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8645,7 +8645,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8674,7 +8674,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8689,7 +8689,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8710,7 +8710,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -8739,7 +8739,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -8755,7 +8755,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -8765,7 +8765,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -8775,7 +8775,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club"
+						"title": "Heat 4 · Novice"
 					},
 					{
 						"cls": "club",
@@ -8785,7 +8785,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -8962,7 +8962,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -8983,7 +8983,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9010,7 +9010,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9025,7 +9025,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9046,7 +9046,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9073,7 +9073,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -9089,7 +9089,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -9099,7 +9099,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -9109,7 +9109,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club"
+						"title": "Heat 4 · Novice"
 					},
 					{
 						"cls": "club",
@@ -9119,7 +9119,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -9296,7 +9296,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9317,7 +9317,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9346,7 +9346,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9361,7 +9361,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9382,7 +9382,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9411,7 +9411,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -9427,7 +9427,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -9437,7 +9437,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club"
+						"title": "Heat 2 · Novice"
 					},
 					{
 						"cls": "club",
@@ -9447,7 +9447,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club"
+						"title": "Heat 4 · Novice"
 					},
 					{
 						"cls": "club",
@@ -9457,7 +9457,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -9643,7 +9643,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9705,7 +9705,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9734,7 +9734,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9749,7 +9749,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -9770,7 +9770,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -9799,7 +9799,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -9815,7 +9815,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -9825,7 +9825,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club (from round 2)"
+						"title": "Heat 2 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -9835,7 +9835,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club"
+						"title": "Heat 4 · Novice"
 					},
 					{
 						"cls": "club",
@@ -9845,7 +9845,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -10063,7 +10063,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10125,7 +10125,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -10165,7 +10165,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10180,7 +10180,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10201,7 +10201,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -10230,7 +10230,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -10246,7 +10246,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -10256,7 +10256,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club (from round 2)"
+						"title": "Heat 2 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -10266,7 +10266,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club"
+						"title": "Heat 4 · Novice"
 					},
 					{
 						"cls": "club",
@@ -10276,7 +10276,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -10464,7 +10464,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10526,7 +10526,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -10572,7 +10572,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10587,7 +10587,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10608,7 +10608,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -10637,7 +10637,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -10653,7 +10653,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 1.0,
-						"title": "Heat 1 · Club (from round 2)"
+						"title": "Heat 1 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -10663,7 +10663,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club (from round 2)"
+						"title": "Heat 2 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -10673,7 +10673,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club (from round 2)"
+						"title": "Heat 4 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -10683,7 +10683,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club"
+						"title": "A new heat · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -10866,7 +10866,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -10928,7 +10928,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -10974,7 +10974,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11000,7 +11000,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11021,7 +11021,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -11050,7 +11050,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -11066,7 +11066,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 2.0,
-						"title": "Heat 2 · Club (from round 2)"
+						"title": "Heat 2 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -11076,7 +11076,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club (from round 2)"
+						"title": "Heat 4 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -11086,7 +11086,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club (from round 2)"
+						"title": "A new heat · Novice (from round 2)"
 					},
 					{
 						"cls": "frontie",
@@ -11274,7 +11274,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11336,7 +11336,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -11382,7 +11382,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11408,7 +11408,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11470,7 +11470,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -11499,7 +11499,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -11515,7 +11515,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club (from round 2)"
+						"title": "Heat 4 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -11525,7 +11525,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club (from round 2)"
+						"title": "A new heat · Novice (from round 2)"
 					},
 					{
 						"cls": "frontie",
@@ -11743,7 +11743,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11805,7 +11805,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -11851,7 +11851,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11877,7 +11877,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -11939,7 +11939,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -11979,7 +11979,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "qualifying"
@@ -11995,7 +11995,7 @@
 						"kind": "heat",
 						"letter": "",
 						"n": 4.0,
-						"title": "Heat 4 · Club (from round 2)"
+						"title": "Heat 4 · Novice (from round 2)"
 					},
 					{
 						"cls": "club",
@@ -12005,7 +12005,7 @@
 						"kind": "new",
 						"letter": "",
 						"n": 5.0,
-						"title": "A new heat · Club (from round 2)"
+						"title": "A new heat · Novice (from round 2)"
 					},
 					{
 						"cls": "frontie",
@@ -12233,7 +12233,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12295,7 +12295,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -12341,7 +12341,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12367,7 +12367,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12429,7 +12429,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -12475,7 +12475,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "break"
@@ -12491,7 +12491,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -12501,7 +12501,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -12511,7 +12511,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -12521,7 +12521,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -12531,7 +12531,7 @@
 						"kind": "final",
 						"letter": "E",
 						"n": 0.0,
-						"title": "E Final · Club"
+						"title": "E Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -12762,7 +12762,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12824,7 +12824,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -12870,7 +12870,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12896,7 +12896,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -12958,7 +12958,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -13004,7 +13004,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "break"
@@ -13020,7 +13020,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13030,7 +13030,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13040,7 +13040,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13050,7 +13050,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13060,7 +13060,7 @@
 						"kind": "final",
 						"letter": "E",
 						"n": 0.0,
-						"title": "E Final · Club"
+						"title": "E Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -13294,7 +13294,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13356,7 +13356,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -13402,7 +13402,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13428,7 +13428,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13490,7 +13490,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -13536,7 +13536,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13553,7 +13553,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -13569,7 +13569,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13579,7 +13579,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13589,7 +13589,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13599,7 +13599,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -13609,7 +13609,7 @@
 						"kind": "final",
 						"letter": "E",
 						"n": 0.0,
-						"title": "E Final · Club"
+						"title": "E Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -13842,7 +13842,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13904,7 +13904,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -13950,7 +13950,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -13976,7 +13976,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14038,7 +14038,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -14084,7 +14084,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14102,7 +14102,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -14118,7 +14118,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14128,7 +14128,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14138,7 +14138,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14148,7 +14148,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14158,7 +14158,7 @@
 						"kind": "final",
 						"letter": "E",
 						"n": 0.0,
-						"title": "E Final · Club"
+						"title": "E Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -14400,7 +14400,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14462,7 +14462,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -14508,7 +14508,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14534,7 +14534,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14596,7 +14596,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -14642,7 +14642,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -14659,7 +14659,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -14675,7 +14675,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14685,7 +14685,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14695,7 +14695,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14705,7 +14705,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -14715,7 +14715,7 @@
 						"kind": "final",
 						"letter": "E",
 						"n": 0.0,
-						"title": "E Final · Club"
+						"title": "E Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -14958,7 +14958,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15020,7 +15020,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -15066,7 +15066,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15092,7 +15092,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15154,7 +15154,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -15200,7 +15200,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15233,7 +15233,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15250,7 +15250,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -15266,7 +15266,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -15276,7 +15276,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -15286,7 +15286,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -15296,7 +15296,7 @@
 						"kind": "final",
 						"letter": "D",
 						"n": 0.0,
-						"title": "D Final · Club"
+						"title": "D Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -15547,7 +15547,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15609,7 +15609,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -15655,7 +15655,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15681,7 +15681,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15743,7 +15743,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -15789,7 +15789,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15822,7 +15822,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15855,7 +15855,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -15872,7 +15872,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -15888,7 +15888,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -15898,7 +15898,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -15908,7 +15908,7 @@
 						"kind": "final",
 						"letter": "C",
 						"n": 0.0,
-						"title": "C Final · Club"
+						"title": "C Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -16160,7 +16160,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16222,7 +16222,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -16268,7 +16268,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16294,7 +16294,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16356,7 +16356,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -16402,7 +16402,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16435,7 +16435,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16468,7 +16468,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16501,7 +16501,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16518,7 +16518,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -16534,7 +16534,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "club",
@@ -16544,7 +16544,7 @@
 						"kind": "final",
 						"letter": "B",
 						"n": 0.0,
-						"title": "B Final · Club"
+						"title": "B Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -16797,7 +16797,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16859,7 +16859,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -16905,7 +16905,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16931,7 +16931,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -16993,7 +16993,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -17039,7 +17039,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17072,7 +17072,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17105,7 +17105,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17138,7 +17138,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17171,7 +17171,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17190,7 +17190,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -17206,7 +17206,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club"
+						"title": "A Final · Novice"
 					},
 					{
 						"cls": "frontie",
@@ -17459,7 +17459,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17521,7 +17521,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -17567,7 +17567,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17593,7 +17593,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17655,7 +17655,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -17701,7 +17701,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17734,7 +17734,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17767,7 +17767,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17800,7 +17800,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17833,7 +17833,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -17878,7 +17878,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -17910,7 +17910,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club (from leg 2)"
+						"title": "A Final · Novice (from leg 2)"
 					},
 					{
 						"cls": "frontie",
@@ -18181,7 +18181,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18243,7 +18243,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -18289,7 +18289,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18315,7 +18315,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18377,7 +18377,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -18423,7 +18423,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18456,7 +18456,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18489,7 +18489,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18522,7 +18522,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18555,7 +18555,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18600,7 +18600,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -18632,7 +18632,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club (from leg 2)"
+						"title": "A Final · Novice (from leg 2)"
 					},
 					{
 						"cls": "frontie",
@@ -18886,7 +18886,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -18948,7 +18948,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -18994,7 +18994,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19020,7 +19020,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19082,7 +19082,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -19128,7 +19128,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19161,7 +19161,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19194,7 +19194,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19227,7 +19227,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19260,7 +19260,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19305,7 +19305,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -19352,7 +19352,7 @@
 							"minutes": 5.0,
 							"results": null,
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						}
 					],
 					"stage": "finals"
@@ -19368,7 +19368,7 @@
 						"kind": "final",
 						"letter": "A",
 						"n": 0.0,
-						"title": "A Final · Club (from leg 2)"
+						"title": "A Final · Novice (from leg 2)"
 					},
 					{
 						"cls": "frontie",
@@ -19624,7 +19624,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19686,7 +19686,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -19732,7 +19732,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19758,7 +19758,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19820,7 +19820,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -19866,7 +19866,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19899,7 +19899,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19932,7 +19932,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19965,7 +19965,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -19998,7 +19998,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20043,7 +20043,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -20121,7 +20121,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -20419,7 +20419,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20481,7 +20481,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -20527,7 +20527,7 @@
 								}
 							],
 							"round": 1.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20553,7 +20553,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20615,7 +20615,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -20661,7 +20661,7 @@
 								}
 							],
 							"round": 2.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20694,7 +20694,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20727,7 +20727,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20760,7 +20760,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20793,7 +20793,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "club",
@@ -20838,7 +20838,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",
@@ -20916,7 +20916,7 @@
 								}
 							],
 							"round": 0.0,
-							"tag": "Club"
+							"tag": "Novice"
 						},
 						{
 							"cls": "frontie",

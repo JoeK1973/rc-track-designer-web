@@ -34,6 +34,8 @@ export type Feel = {
   downFront: number;
   downRear: number;
   rolling: number;
+  /** Air drag, N for each (m/s)². */
+  drag: number;
   /** How much of a light knock a barrier gives back. */
   lightBounce: number;
 };
@@ -43,21 +45,22 @@ const PLAIN: Feel = {
   mass: 1.3, inertia: 0.012, rollInertia: 0.0043, pitchInertia: 0.0165, // (battery and motor sit near the middle)
   maxSteer: rad(21.5), steerFast: 1.1, servo: 10.5, // (a 0.10 s/60° servo)
   shape: 1.3, shareFront: 0.6, shareRear: 0.6, lockGrip: 0.75,
-  brakeFront: 0, spool: 0, downFront: 0, downRear: 0, rolling: 0.35, lightBounce: 0.8,
+  brakeFront: 0, spool: 0, downFront: 0, downRear: 0, rolling: 0.35, drag: 0.012, lightBounce: 0.8,
 };
-const TC: Feel = { ...PLAIN, spool: 0.1, downFront: 1, downRear: 1 };
+const TOURING_DRAG = 0.0055; // a touring car shell: about 0.021 m² from the front, with a drag coefficient near 0.43
+const TC: Feel = { ...PLAIN, spool: 0.1, downFront: 1, downRear: 1, drag: TOURING_DRAG };
 
 /** The standard cars' (shared: never change them). */
 export const FEELS: Record<FeelId, Feel> = {
   tc: TC,
-  // The Pro 17.5T is a touring car with a test driver's own numbers (28 Dec 2026); see alsoPro.
+  // The Club Racer (once Pro 17.5T) is a touring car with a test driver's own numbers (28 Dec 2026); see alsoPro.
   // (his rear grip off the power does the spool's and the wing's work)
   pro: {
     ...TC, spool: 0, downFront: 0, downRear: 0, inertia: 0.02, rollInertia: 0.0074, pitchInertia: 0.014,
     maxSteer: rad(25), steerFast: 0.85, shareFront: 0.8, shareRear: 0.25, shape: 1.2, brakeFront: 0.1, lightBounce: 0.45,
   },
   // (from a test driver's report, as are the F1 car's and the Formula Classic's)
-  fwd: { ...PLAIN, shareFront: 1.2, shareRear: 0.4, maxSteer: rad(25), servo: 30, shape: 1.19 },
+  fwd: { ...PLAIN, drag: TOURING_DRAG, shareFront: 1.2, shareRear: 0.4, maxSteer: rad(25), servo: 30, shape: 1.19 },
   mtc: { ...PLAIN, shareFront: 1.2, mass: 1.2, inertia: 0.0085, rollInertia: 0.003, pitchInertia: 0.0115 },
   // (their back tyres do all the pushing and stopping)
   f1: {
@@ -67,7 +70,7 @@ export const FEELS: Record<FeelId, Feel> = {
   classic: { ...PLAIN, mass: 0.95, inertia: 0.0105, rollInertia: 0.0034, pitchInertia: 0.0145, maxSteer: rad(29), servo: 30, shareRear: 1 },
 };
 
-/** The Pro 17.5T: the touring car's setup, with the rest of its own handling (PRO and apply() in the game's car_feel.gd). */
+/** The Club Racer: the touring car's setup, with the rest of its own handling (PRO and apply() in the game's car_feel.gd). */
 export function alsoPro(tc: DerivedSetup): DerivedSetup {
   const feel = FEELS.pro;
   const back = (tc.L * -5) / 100; // 45% of the weight on the front, not 50: its centre of mass moves, the wheels don't

@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { listLapRecords, type LapRecord } from "@/lib/lapRecords";
+import { boardOf } from "./carPhysics";
 import styles from "./TrackDriveSim.module.css";
 
 const MOST_ROWS = 50;
@@ -34,7 +35,7 @@ export default function Leaderboard({
       closed = true;
     };
   }, [track.id]);
-  const rows = (records ?? []).filter((r) => r.speedClass === shown);
+  const rows = (records ?? []).filter((r) => r.speedClass === boardOf(shown));
   const you = rows.findIndex((r) => r.uid === uid);
   // Too many to list: the fastest, and you at the bottom if you're further back.
   const listed = rows.slice(0, MOST_ROWS).map((record, i) => ({ record, position: i + 1 }));
