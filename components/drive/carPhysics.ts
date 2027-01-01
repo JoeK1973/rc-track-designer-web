@@ -94,11 +94,17 @@ export const SPEED_CLASSES: Record<SpeedClass, ClassDef> = {
 const BENDS: Partial<Record<SpeedClass, [number, number]>> = {
   beginner: [13.67, 7.11],
   club: [21.86, 11.85],
-  pro: [38.46, 17.51],
+  pro: [26.8, 17.51], // (0.63 of its motor's, Joe's choice, 1 Jan 2027. At 38.46, 0.9, it ran wide out of corners)
   modified: [12.17, 36.62],
   frontie: [15.4, 13.11],
   mtc: [11.21 / 0.93, 11.31 / 0.95], // (for its 21.5T, MOTORS in carSetup.ts)
 };
+/**
+ * A touring car's air drag when BENDS was settled (N at 1 m/s). It has less now, which let it run on faster, and so wider, when
+ * it's held flat out round a bend: the difference comes off its pull there. It was 0.012; the rest makes up for the grip its
+ * front lost when the downforce was measured.
+ */
+const BENDS_AIR = 0.015;
 const BENDS_LEAST = 0.25; // and never less than this much of its standing pull
 
 /** What a speed controller that holds the motor to so many revs lets through (0 to 1), at this share of the motor's own top speed. */
@@ -410,6 +416,8 @@ type AxleGrip = {
   outer: number;
   inner: number;
   mu: number;
+  /** What its tyres' grip is multiplied by (camber, and its set-up). */
+  own: number;
 };
 
 const muAt = (mu0: number, fz: number, nominal: number) => mu0 * Math.max(0.55, 1 - CAR.loadSensitivity * (fz / nominal - 1));
@@ -427,7 +435,7 @@ function axleGrip(load: number, transfer: number, mu0: number, cornerPerWheel: n
   const peak = (muAt(mu0, outer, nominal) * outer + muAt(mu0, inner, nominal) * inner) * camberFactor;
   const stiffness =
     cornerPerWheel * (Math.pow(Math.max(0, outer) / nominal, 0.8) + Math.pow(Math.max(0, inner) / nominal, 0.8));
-  return { peak, stiffness, outer, inner, mu: muAt(mu0, outer, nominal) };
+  return { peak, stiffness, outer, inner, mu: muAt(mu0, outer, nominal), own: camberFactor };
 }
 
 /** Lateral force (N) for a slip angle, with a rounded peak and a gentle fall-off past it. */
@@ -458,8 +466,10 @@ const LOCK_TIME = 0.06; // s for the F1 car's braked wheels to stop turning
 const UNLOCK_TIME = 0.05; // and to roll again
 const MOST_REAR_BRAKE = 0.7; // of its grip, the most the back of a 4WD touring car brakes with
 const SPOOL_SLIP = 110; // N for each unit of slip, the front tyres a spool drags round
-const AERO_FRONT = 0.003; // N at 1 m/s, a touring car shell's downforce at the front
-const AERO_REAR = 0.008; // and at the back, with the wing (1.2 N at 12 m/s; the car weighs 12.8 N)
+// What the air presses on a touring car's ends (N at 1 m/s), from airflow tests of our own shell with a wing as big as EFRA's
+// rules allow, 1 Jan 2027: 16 g on the front and 117 g on the back at 15 m/s. (An estimate: see the game's car_physics.gd.)
+const AERO_FRONT = 0.0007;
+const AERO_REAR = 0.0051;
 
 /**
  * One end's braked wheels: 0 rolling, 1 locked. Asked for more than its tyres can
@@ -774,6 +784,7 @@ export function stepCar(
 
   // Longitudinal forces ------------------------------------------------------------
   const maxSpeed = cls.maxSpeed * s.maxSpeedFactor;
+  const four = !fwd && !rwd; // the four-wheel drive ones
   let driveFront = 0;
   let driveRear = 0;
   let frontSpin = 1;
@@ -785,19 +796,32 @@ export function stepCar(
     const bends = BENDS[speedClass];
     if (bends) {
       // Turning: its wheels are turned, or it's leaning on its tyres.
-      const held = throttle * bends[0] * s.driveFactor * m * Math.max(BENDS_LEAST, 1 - Math.max(0, u) / (bends[1] * s.maxSpeedFactor));
+      let held = throttle * bends[0] * s.driveFactor * m * Math.max(BENDS_LEAST, 1 - Math.max(0, u) / (bends[1] * s.maxSpeedFactor));
+      if (four) held = Math.max(0, held - throttle * Math.max(0, BENDS_AIR - body.drag) * u * Math.abs(u));
       const turning = Math.max(
         smooth(0.08, 0.3, Math.abs(car.steer) / Math.max(1e-6, steerLimit)),
         smooth(0.12, 0.4, Math.abs(car.fyF + car.fyR) / Math.max(1, front.peak + rear.peak))
       );
       pull += (Math.min(pull, held) - pull) * turning;
     }
-    const demand = pull * (fwd ? 1 : rwd ? 0 : 0.5);
-    const demandR = fwd ? 0 : pull - demand;
+    // The belts turn a touring car's four wheels at one speed, so each end pulls by the weight that's on it: less at the
+    // front as the weight moves back, which leaves its tyres more to steer with.
+    let demand = pull * (fwd ? 1 : rwd ? 0 : clamp(loadFront / Math.max(1e-9, loadFront + loadRear), 0, 1));
+    let demandR = fwd ? 0 : pull - demand;
     // A diff sends drive to the wheel with least grip; locking lets the
     // loaded outside wheel use more of it.
-    const capF = traction(front, s.frontLock);
-    const capR = traction(rear, s.rearLock);
+    let capF = traction(front, s.frontLock);
+    let capR = traction(rear, s.rearLock);
+    if (four) {
+      // What one end can't hold goes to the other, and they only spin together.
+      // (Each end's own share of grip counts for its pull as it does for its cornering.)
+      capF *= front.own;
+      capR = Math.max(0, capR * rear.own);
+      const holds = Math.max(1e-6, capF + capR);
+      demand = pull > holds ? (pull * capF) / holds : clamp(demand, pull - capR, capF);
+      // (not a hair over what it holds by rounding, or it would count as spinning)
+      demandR = pull > holds ? pull - demand : Math.min(pull - demand, capR);
+    }
     driveFront = Math.min(demand, capF);
     driveRear = Math.min(demandR, capR);
     // Wheelspin uses up lateral grip.
@@ -809,7 +833,6 @@ export function stepCar(
     if (brake > 0) brakeForce = brake * s.brakeDecel * m;
     else if (throttle === 0) brakeForce = s.dragDecel * m; // ESC drag brake
   }
-  const four = !fwd && !rwd;
   const frontShare = clamp(loadFront / Math.max(1e-9, loadFront + loadRear) + body.brakeFront, 0, 1);
   // Four-wheel drive: the belts tie both ends to the motor, and the spool ties the front
   // wheels to each other, so asked for too much the front pair stops turning first and
@@ -913,7 +936,7 @@ export function stepCar(
       acc.tz -= Math.sign(car.yawRate) * tied * s.tf * (1 - car.lockF) * ground;
     }
     if (body.downFront > 0 || body.downRear > 0) {
-      // The air presses the shell and its wing down, the back most.
+      // The air presses the shell and its wing down, nearly all of it on the back.
       push(acc, R[0] * s.a, R[3] * s.a, R[6] * s.a, 0, 0, AERO_FRONT * body.downFront * u * u);
       push(acc, -R[0] * s.b, -R[3] * s.b, -R[6] * s.b, 0, 0, AERO_REAR * body.downRear * u * u);
     }

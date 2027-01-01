@@ -48,15 +48,15 @@ const PLAIN: Feel = {
   brakeFront: 0, spool: 0, downFront: 0, downRear: 0, rolling: 0.35, drag: 0.012, lightBounce: 0.8,
 };
 const TOURING_DRAG = 0.0055; // a touring car shell: about 0.021 m² from the front, with a drag coefficient near 0.43
-const TC: Feel = { ...PLAIN, spool: 0.1, downFront: 1, downRear: 1, drag: TOURING_DRAG };
+const TC: Feel = { ...PLAIN, spool: 0.1, downFront: 1, downRear: 1, drag: 0.0058 }; // (measured with a full-size wing: see AERO_REAR in carPhysics.ts)
 
 /** The standard cars' (shared: never change them). */
 export const FEELS: Record<FeelId, Feel> = {
   tc: TC,
   // The Club Racer (once Pro 17.5T) is a touring car with a test driver's own numbers (28 Dec 2026); see alsoPro.
-  // (his rear grip off the power does the spool's and the wing's work)
+  // (his rear grip off the power does the spool's work)
   pro: {
-    ...TC, spool: 0, downFront: 0, downRear: 0, inertia: 0.02, rollInertia: 0.0074, pitchInertia: 0.014,
+    ...TC, spool: 0, inertia: 0.02, rollInertia: 0.0074, pitchInertia: 0.014,
     maxSteer: rad(25), steerFast: 0.85, shareFront: 0.8, shareRear: 0.25, shape: 1.2, brakeFront: 0.1, lightBounce: 0.45,
   },
   // (from a test driver's report, as are the F1 car's and the Formula Classic's)
@@ -84,7 +84,7 @@ export function alsoPro(tc: DerivedSetup): DerivedSetup {
     yawDamping: tc.yawDamping * 1.3,
     cornerF: tc.cornerF * 0.95,
     mu: tc.mu * 1.05,
-    gripF: { mid: tc.gripF.mid, on: tc.gripF.on + 12 / 100, off: tc.gripF.off + 3 / 100 },
+    gripF: { mid: tc.gripF.mid, on: tc.gripF.on + 4 / 100, off: tc.gripF.off + 18 / 100 },
     gripR: { mid: tc.gripR.mid * 1.4, on: tc.gripR.on - 2 / 100, off: tc.gripR.off + 20 / 100 },
     punchRate: tc.punchRate * 1.3,
     brakeDecel: tc.brakeDecel * 1.45,

@@ -2175,6 +2175,9 @@ const FWD_GRIP = { front: 0, frontOn: -0.2, frontOff: 0.08, rear: 0.03, rearOn: 
 // How much more the back of a touring car holds off the power (lifting and braking), so
 // it goes in straight, and the frontie (the MTC keeps the one above).
 const TC_REAR_OFF = 0.1;
+// What a touring car's front tyres lose on the power besides the weight coming off them and the pull they do, which stepCar
+// works out for itself. It was 12%, which counted much of that twice, and pushed it wide out of corners (Joe, 1 Jan 2027).
+const TC_FRONT_ON = -0.04;
 const FWD_REAR_OFF = 0.035;
 const F1_GRIP = { front: 0.06, frontOn: -0.045, frontOff: -0.045, rear: 0.06, rearOn: 0.05, rearOff: 0.08 };
 const F1_REAR = 1.04; // and its back tyres hold this much more
@@ -2339,7 +2342,7 @@ function derive(setup: CarSetup, car: CarId): DerivedSetup {
     // the rear following.
     gripF: own
       ? { mid: clampGrip(own.front + sum(fMid)), on: own.frontOn + sum(fOn), off: own.frontOff + sum(fOff) }
-      : { mid: clampGrip(sum(fMid)), on: -0.12 + sum(fOn), off: -0.03 + sum(fOff) },
+      : { mid: clampGrip(sum(fMid)), on: TC_FRONT_ON + sum(fOn), off: -0.03 + sum(fOff) },
     // The rear carries a little extra grip so the baseline car is stable.
     gripR: own
       ? { mid: clampGrip(own.rear + sum(rMid)), on: own.rearOn + sum(rOn), off: (car === "fwd" ? FWD_REAR_OFF : own.rearOff) + sum(rOff) }
