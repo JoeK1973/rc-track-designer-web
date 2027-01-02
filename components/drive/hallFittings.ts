@@ -146,5 +146,22 @@ export function hallFittings(tools: ClubHallTools, HEAD: number) {
     ring(side, [u, 3.05, z + 0.38], 0.15);
   };
 
-  return { taken, poly, room, frameRound, exitBox, curtain, extinguisher, ring, clearBoard };
+  /** A white backboard with a black edge and target, its middle at u, standing z off the wall. */
+  const backboard = (side: Frame, u: number, low: number, [w, h]: Pair, z: number) => {
+    const y = low + h / 2;
+    box("satin", side, BLACK, [u, y, z - 0.012], [w + 0.05, h + 0.05, 0.02]);
+    box("satin", side, WHITE, [u, y, z], [w - 0.05, h - 0.05, 0.02]);
+    for (const s of [-1, 1]) box("satin", side, BLACK, [u + s * 0.28, low + 0.37, z + 0.004], [0.05, 0.45, 0.02]);
+    for (const up of [0.17, 0.57]) box("satin", side, BLACK, [u, low + up, z + 0.004], [0.61, 0.05, 0.02]);
+    ring(side, [u, 3.05, z + 0.38], 0.15);
+  };
+
+  /** The practice hoops, close to the wall. */
+  const smallHoop = (side: Frame, u: number) => {
+    if (u < 0.8 || u > width - 0.8) return;
+    for (const s of [-1, 1]) box("satin", side, WHITE, [u + s * 0.25, 3.3, 0.16], [0.05, 0.5, 0.32]);
+    backboard(side, u, 2.88, [1.2, 0.9], 0.33);
+  };
+
+  return { taken, poly, room, frameRound, exitBox, curtain, extinguisher, ring, clearBoard, backboard, smallHoop };
 }
