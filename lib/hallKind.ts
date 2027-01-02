@@ -1,13 +1,13 @@
 // Which hall an indoor track stands in (scripts/hall_kind.gd in the Godot game
-// is the same thing). Saved with a track as `hall: "fod"`, "holbeach", "rugracers", "ews", "kettering", "umcc" or "crewe"; without one it's the
+// is the same thing). Saved with a track as `hall: "fod"`, "holbeach", "rugracers", "ews", "kettering", "umcc", "crewe" or "stoke"; without one it's the
 // standard club hall, as it always was. Only what's seen and the walls' doors
 // differ: the hall's size is still the track's and its gaps (hallMargins).
 
 import { MAX_GAP, noMargins, OPPOSITE, RIGHT_OF, ROSTRUM_ROOM, TABLE_ROOM, type HallMargins, type HallSide, WALL_DEPTH } from "./hallMargins";
 
-export const HALL_KINDS = ["", "fod", "holbeach", "rugracers", "ews", "kettering", "umcc", "crewe"] as const;
+export const HALL_KINDS = ["", "fod", "holbeach", "rugracers", "ews", "kettering", "umcc", "crewe", "stoke"] as const;
 export type HallKind = (typeof HALL_KINDS)[number];
-export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach", rugracers: "Rug Racers", ews: "Essex Winter Series", kettering: "Kettering", umcc: "UMCC Belfast", crewe: "Crewe" };
+export const HALL_LABELS: Record<HallKind, string> = { "": "Frome RCCC", fod: "Forest of Dean", holbeach: "Holbeach", rugracers: "Rug Racers", ews: "Essex Winter Series", kettering: "Kettering", umcc: "UMCC Belfast", crewe: "Crewe", stoke: "Stoke" };
 
 /** The Forest of Dean hall between the gaps' ends (m): stage to far wall, and across. Measured from photos, with the club's 22 m track for the scale. */
 const FOD_ROOM = { long: 29.2, across: 25.6 };
@@ -64,8 +64,18 @@ const CREWE_LEFT = 2.65;
 const CREWE_OUT = 2.55;
 const CREWE_SPAN = 8.5;
 const CREWE_SHIFT = 1.7;
+/**
+ * The Stoke club's hall, the same way: the drivers' wall to the far one, and across, from the
+ * club's own sizes (40 x 18 m) and photos. The track (25 x 16 m) all but fills it from front to
+ * back, with the pits at the end on the drivers' left.
+ */
+const STOKE_ROOM = { long: 17.87, across: 39.7 };
+const STOKE_FAR = 0.1;
+const STOKE_RIGHT = 3.4;
+const STOKE_SPAN = 6;
+const STOKE_SHIFT = -0.4; // (towards the drivers' right)
 /** How high each club's rostrum is (Essex's: what older versions, which draw the club hall instead, have; the standard hall's is the track's own choice). */
-export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8, rugracers: 1.5, ews: 2, kettering: 0.3, umcc: 1, crewe: 1 };
+export const HALL_ROSTRUM: Record<Exclude<HallKind, "">, number> = { fod: 0.8, holbeach: 0.8, rugracers: 1.5, ews: 2, kettering: 0.3, umcc: 1, crewe: 1, stoke: 1 };
 
 /** How high the drivers stand: the track's own rostrum, but on the balcony at the Essex Winter Series. */
 export const deckHeight = (kind: HallKind, rostrumHeight: number) => (kind === "ews" ? EWS_DECK : rostrumHeight);
@@ -206,7 +216,26 @@ function creweMargins(rostrum: HallSide, trackLength: number, trackWidth: number
   };
 }
 
-const MARGINS = { fod: fodMargins, holbeach: holbeachMargins, rugracers: rugMargins, ews: ewsMargins, kettering: ketteringMargins, umcc: umccMargins, crewe: creweMargins };
+/** The same for the Stoke club's hall, with its pits at the end on the drivers' left. */
+function stokeMargins(rostrum: HallSide, trackLength: number, trackWidth: number): HallMargins {
+  const level = rostrum === "top" || rostrum === "bottom";
+  const long = STOKE_ROOM.long - (level ? trackWidth : trackLength);
+  const across = STOKE_ROOM.across - (level ? trackLength : trackWidth);
+  const clamp = (gap: number) => Math.min(MAX_GAP, Math.max(0, gap));
+  const tidy = (gap: number) => Math.round(clamp(gap) * 100) / 100;
+  const behind = Math.min(MAX_GAP, Math.max(ROSTRUM_ROOM, long - STOKE_FAR));
+  const pits = clamp(across - Math.min(STOKE_RIGHT, Math.max(0, across / 2)));
+  const right = RIGHT_OF[rostrum];
+  return {
+    ...noMargins(),
+    [rostrum]: { gap: tidy(behind), pitTables: false },
+    [OPPOSITE[rostrum]]: { gap: tidy(long - behind), pitTables: false },
+    [OPPOSITE[right]]: { gap: tidy(pits), pitTables: pits >= TABLE_ROOM },
+    [right]: { gap: tidy(across - pits), pitTables: false },
+  };
+}
+
+const MARGINS = { fod: fodMargins, holbeach: holbeachMargins, rugracers: rugMargins, ews: ewsMargins, kettering: ketteringMargins, umcc: umccMargins, crewe: creweMargins, stoke: stokeMargins };
 /** The gaps for whichever real hall this is. */
 export const marginsFor = (kind: Exclude<HallKind, "">, rostrum: HallSide, trackLength: number, trackWidth: number) =>
   MARGINS[kind](rostrum, trackLength, trackWidth);
@@ -236,6 +265,11 @@ export function rostrumSpot(kind: HallKind, shift: number, span: number, right: 
     span = Math.max(0.9, Math.min(CREWE_SPAN, (left + right) * 0.5, left + right - 2 * steps));
     const [least, most] = [span / 2 + steps - right, left - span / 2 - steps];
     return { shift: Math.min(most, Math.max(least, CREWE_SHIFT * Math.min(1, (left + right) / CREWE_ROOM.across))), span };
+  }
+  if (kind === "stoke") {
+    // Beside the green net.
+    span = Math.max(0.9, Math.min(STOKE_SPAN, (left + right) * 0.5, left + right - 2 * steps));
+    return { shift: Math.min(left - span / 2 - steps, Math.max(span / 2 + steps - right, STOKE_SHIFT)), span };
   }
   if (kind === "umcc") {
     const least = span / 2 + steps - right;
