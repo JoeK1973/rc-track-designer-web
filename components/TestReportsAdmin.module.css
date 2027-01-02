@@ -1,0 +1,12 @@
+/* The Admin page's comparison of Test mode's reports. */
+.choose { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 6px 0 18px; }
+.choose select { padding: 10px 12px; border: 1px solid var(--hp-line); border-radius: 8px; background: var(--hp-inset); color: var(--hp-text); font: inherit; font-size: 15px; max-width: 100%; }
+.choose span { color: var(--muted); font-size: 14px; }
+.group h3 { margin: 18px 0 8px; font-size: 16px; letter-spacing: 0; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table th { color: var(--muted); font-weight: 600; text-align: left; }
+.table th, .table td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--hp-line); vertical-align: top; }
+.table td:first-child { font-weight: 600; }
+.table small { display: block; color: var(--muted); font-size: 13px; }
+.notes { margin: 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }

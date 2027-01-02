@@ -29,6 +29,8 @@ export type ControllerBinding = {
   resetButton: number | null;
   cameraButton: number | null;
   steerDeadzone: number;
+  /** ... and the throttle and brake's (missing: THROTTLE_DEADZONE). */
+  throttleDeadzone?: number;
   invertSteer: boolean;
 };
 
@@ -96,12 +98,15 @@ export function steerValue(channels: number[], cal: SteerCalibration, deadzone: 
   return invert ? -s : s;
 }
 
-export function oneWayValue(channels: number[], cal: OneWayCalibration | null) {
+/** How far the throttle and brake move before they do anything, unless it's been set. */
+export const THROTTLE_DEADZONE = 0.04;
+
+export function oneWayValue(channels: number[], cal: OneWayCalibration | null, deadzone = THROTTLE_DEADZONE) {
   if (!cal) return 0;
   const v = channels[cal.channel] ?? cal.rest;
   const span = cal.full - cal.rest;
   if (Math.abs(span) < 1e-3) return 0;
-  return applyDeadzone(clamp((v - cal.rest) / span, 0, 1), 0.04);
+  return applyDeadzone(clamp((v - cal.rest) / span, 0, 1), deadzone);
 }
 
 export type BoundInput = {
@@ -116,8 +121,8 @@ export function readBoundInput(pad: Gamepad, binding: ControllerBinding): BoundI
   const channels = readChannels(pad);
   return {
     steer: steerValue(channels, binding.steer, binding.steerDeadzone, binding.invertSteer),
-    throttle: oneWayValue(channels, binding.throttle),
-    brake: oneWayValue(channels, binding.brake),
+    throttle: oneWayValue(channels, binding.throttle, binding.throttleDeadzone),
+    brake: oneWayValue(channels, binding.brake, binding.throttleDeadzone),
     reset: binding.resetButton !== null && !!pad.buttons[binding.resetButton]?.pressed,
     camera: binding.cameraButton !== null && !!pad.buttons[binding.cameraButton]?.pressed,
   };

@@ -74,5 +74,15 @@ let pull = { channel: 0, rest: 0, full: -0.3 };
 for (const v of [-0.5, 0.9, -0.2]) pull = widenOneWay([v], pull);
 check("throttle's end moves out, its own way only", pull.full === -0.5, pull);
 
+// The throttle's own deadband, and the setup sheet's exponential: the same numbers as the game's.
+{
+  const at = (v, dz) => oneWayValue([0, v], { channel: 1, rest: 0, full: 1 }, dz);
+  check("a knock inside the throttle's deadband does nothing", at(0.14, 0.15) === 0 && at(0.14, 0.04) > 0);
+  check("past it the throttle starts from nothing, and full is still full", at(0.16, 0.15) > 0 && at(0.16, 0.15) < 0.05 && Math.abs(at(1, 0.15) - 1) < 1e-9);
+  const { expo } = await import("../components/drive/carSetup.ts");
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  check("exponential: gentler below 0, sharper above, full is always full",
+    near(expo(0.5, -100), 0.125) && near(expo(0.5, 0), 0.5) && near(expo(-0.5, 100), -0.875) && near(expo(1, -100), 1) && near(expo(-1, 60), -1));
+}
 console.log(failures ? `${failures} FAILED` : "ALL PASSED");
 process.exit(failures ? 1 : 0);

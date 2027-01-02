@@ -54,7 +54,7 @@ import {
 } from "./carPhysics";
 import ControllerSetup from "./ControllerSetup";
 import SetupSheet from "./SetupSheet";
-import { SETUP_CLASSES, deriveSetup, heldTo, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
+import { SETUP_CLASSES, deriveSetup, expo, heldTo, loadCurrentSetups, partOf, saveCurrentSetup, type CarSetup, type CarSetups } from "./carSetup";
 import { loadBindings, readBoundInput, saveBindings, type BindingMap } from "./controllerConfig";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -712,6 +712,8 @@ function SimOnTrack({
   const derivedNow = useMemo(() => deriveSetup(heldTo(carSetup, speedClass, { minFdr, tyres })), [carSetup, speedClass, minFdr, tyres]);
   const derivedRef = useRef(derivedNow);
   derivedRef.current = derivedNow;
+  const expoRef = useRef({ steer: 0, throttle: 0 });
+  expoRef.current = { steer: carSetup.steeringExpo, throttle: carSetup.throttleExpo };
   // (the MTC's says which motor it has)
   const motorRef = useRef(carSetup.motor);
   motorRef.current = carSetup.motor;
@@ -3422,7 +3424,10 @@ function SimOnTrack({
       const colliders = track.circles;
 
       const rawInput = readInput(dt);
-      const input = holding ? { throttle: 0, brake: 1, steer: rawInput.steer } : rawInput;
+      const steerIn = expo(rawInput.steer, expoRef.current.steer);
+      const input = holding
+        ? { throttle: 0, brake: 1, steer: steerIn }
+        : { throttle: expo(rawInput.throttle, expoRef.current.throttle), brake: rawInput.brake, steer: steerIn };
       lastThrottle = input.throttle;
       const speedClassNow = settingsRef.current.speedClass;
       carModel.setCar(carOf(speedClassNow));
