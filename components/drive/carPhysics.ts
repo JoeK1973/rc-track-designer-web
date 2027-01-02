@@ -105,6 +105,13 @@ const BENDS: Partial<Record<SpeedClass, [number, number]>> = {
  * front lost when the downforce was measured.
  */
 const BENDS_AIR = 0.015;
+/**
+ * How long the front-wheel drive cars take to let it back in as the driver straightens up (s): it came back in a tenth of a second, like a
+ * turbo cutting in. They turn as they did: their front tyres drive and steer, so with any more pull in the bend itself they'd run
+ * straight on. Keep the same as BENDS_BACK in the game's car_physics.gd.
+ */
+const BENDS_BACK: Partial<Record<SpeedClass, number>> = { mtc: 0.4, frontie: 0.4 };
+const BENDS_IN = 0.1; // and it's held back over this long as they turn in
 const BENDS_LEAST = 0.25; // and never less than this much of its standing pull
 
 /** What a speed controller that holds the motor to so many revs lets through (0 to 1), at this share of the motor's own top speed. */
@@ -280,6 +287,8 @@ export type CarState = {
   /** The F1 car's back wheels under braking: 0 rolling, 1 locked and sliding. And a four-wheel drive car's front ones. */
   lock: number;
   lockF: number;
+  /** How much of its motor's pull is held back for a bend (BENDS_BACK's cars). */
+  turned: number;
 };
 
 export type CarInput = {
@@ -297,7 +306,7 @@ export function createCarState(x: number, y: number, heading: number): CarState 
     qw: 1, qx: 0, qy: 0, qz: 0, roll: 0, pitch: 0, upright: 1, wheelsDown: 4,
     travel: [0, 0, 0, 0], placed: false, restH: 0.02175, tipped: 0, sph: [], body: FEELS.tc,
     steer: 0, forwardSpeed: 0, wheelSpin: 0, impact: 0, slip: 0, throttle: 0,
-    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0, lock: 0, lockF: 0,
+    ax: 0, ay: 0, fyF: 0, fyR: 0, fxT: 0, lock: 0, lockF: 0, turned: 0,
   };
   setOrientation(c, heading, 0, 0);
   c.sph = spheres(null, 0, 0.1285, 0.1285, 0.162, 0.162, 0.02175, 0.00525, 0.005, 0.0055);
@@ -798,10 +807,19 @@ export function stepCar(
       // Turning: its wheels are turned, or it's leaning on its tyres.
       let held = throttle * bends[0] * s.driveFactor * m * Math.max(BENDS_LEAST, 1 - Math.max(0, u) / (bends[1] * s.maxSpeedFactor));
       if (four) held = Math.max(0, held - throttle * Math.max(0, BENDS_AIR - body.drag) * u * Math.abs(u));
-      const turning = Math.max(
-        smooth(0.08, 0.3, Math.abs(car.steer) / Math.max(1e-6, steerLimit)),
-        smooth(0.12, 0.4, Math.abs(car.fyF + car.fyR) / Math.max(1, front.peak + rear.peak))
+      // (In the MTC and the Frontie, as the driver lets the steering go the power's back with it, not once the car's finished turning.)
+      const back = BENDS_BACK[speedClass];
+      const wheels = Math.abs(car.steer) / Math.max(1e-6, steerLimit);
+      const heldAt = !back ? wheels : input.steer * car.steer >= 0 ? Math.min(wheels, Math.abs(input.steer)) : 0;
+      let turning = Math.max(
+        smooth(0.08, 0.3, heldAt),
+        smooth(0.12, 0.4, Math.abs(car.fyF + car.fyR) / Math.max(1, front.peak + rear.peak)) * (back ? smooth(0.02, 0.2, heldAt) : 1)
       );
+      if (back) {
+        const most = dt / (turning > car.turned ? BENDS_IN : back);
+        car.turned += clamp(turning - car.turned, -most, most);
+        turning = car.turned;
+      }
       pull += (Math.min(pull, held) - pull) * turning;
     }
     // The belts turn a touring car's four wheels at one speed, so each end pulls by the weight that's on it: less at the

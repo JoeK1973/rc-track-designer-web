@@ -184,9 +184,9 @@ const PACKET_SENT = 4 + PACKET_FLOATS * 4;
 const MEETING = 2;
 /**
  * Which version of the cars this is, in the hello and the roster: add one, here and in the game's online_race.gd, whenever
- * any class drives differently, one only the game has too. Everyone in a room has to have the same. (Not given: before 2, the new motors, 31 Dec 2026. 3: the 1:12 cars, which only the game has, later that day. 4: the touring cars' measured downforce, and less pull in bends, 1 Jan 2027.)
+ * any class drives differently, one only the game has too. Everyone in a room has to have the same. (Not given: before 2, the new motors, 31 Dec 2026. 3: the 1:12 cars, which only the game has, later that day. 4: the touring cars' measured downforce, and less pull in bends, 1 Jan 2027. 5: the 1:12 cars, and the MTC's and Frontie's power out of a bend, 2 Jan 2027.)
  */
-export const DRIVES = 4;
+export const DRIVES = 5;
 const NOT_SAME_CARS = "This room has a different version of the cars, which drive differently. Everyone needs the latest version: update the game, or reload the website's page.";
 /** The classes added since then: a meeting has them only while everyone in the room does. */
 const NEW_CLASSES: SpeedClass[] = ["pro"];
