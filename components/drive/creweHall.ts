@@ -194,7 +194,7 @@ type Hole = { u0: number; u1: number; y0: number; y1: number };
 /** Everything in it, into the hall's batches. */
 export function buildCreweHall(tools: ClubHallTools, gaps: Record<WallName, number>) {
   const { walls, length, width, bays, noBoards, add, box, bar, disc, shapes } = tools;
-  const { taken, poly, room, frameRound, exitBox, curtain, ring, clearBoard } = hallFittings(tools, DOOR_HEAD);
+  const { taken, poly, room, frameRound, exitBox, curtain, clearBoard, backboard, smallHoop } = hallFittings(tools, DOOR_HEAD);
   const { a, b, c, d } = walls;
   /** How far in the side panels come. */
   const inset = Math.min(SHOULDER[0], length * 0.15);
@@ -337,23 +337,6 @@ export function buildCreweHall(tools: ClubHallTools, gaps: Record<WallName, numb
     const [hw, hh] = [w / DOTS / 2, h / DOTS / 2];
     const uv = (x: number, down: number): Pair => [(px + w * x) / SHEET_WIDE, 1 - (py + h * down) / SHEET_HIGH];
     poly("sign", side, [[u - hw, y - hh, z], [u + hw, y - hh, z], [u + hw, y + hh, z], [u - hw, y + hh, z]], [0, 0, 1], 0xffffff, false, [uv(0, 1), uv(1, 1), uv(1, 0), uv(0, 0)]);
-  };
-
-  /** A white backboard with a black edge and target, its middle at u, standing z off the wall. */
-  const backboard = (side: Frame, u: number, low: number, [w, h]: Pair, z: number) => {
-    const y = low + h / 2;
-    box("satin", side, BLACK, [u, y, z - 0.012], [w + 0.05, h + 0.05, 0.02]);
-    box("satin", side, WHITE, [u, y, z], [w - 0.05, h - 0.05, 0.02]);
-    for (const s of [-1, 1]) box("satin", side, BLACK, [u + s * 0.28, low + 0.37, z + 0.004], [0.05, 0.45, 0.02]);
-    for (const up of [0.17, 0.57]) box("satin", side, BLACK, [u, low + up, z + 0.004], [0.61, 0.05, 0.02]);
-    ring(side, [u, 3.05, z + 0.38], 0.15);
-  };
-
-  /** The practice hoops, close to the wall. */
-  const smallHoop = (side: Frame, u: number) => {
-    if (u < 0.8 || u > width - 0.8) return;
-    for (const s of [-1, 1]) box("satin", side, WHITE, [u + s * 0.25, 3.3, 0.16], [0.05, 0.5, 0.32]);
-    backboard(side, u, 2.88, [1.2, 0.9], 0.33);
   };
 
   /** The match hoops, folded back beside their white frames. way: which side of the board (1: right) the frame's on. */
