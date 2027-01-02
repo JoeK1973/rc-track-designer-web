@@ -34,10 +34,10 @@ func _init() -> void:
 	quit()
 
 
-## A sheet with much of it moved off the standard.
+## A sheet with much of it moved off the standard. (Not the rubber tyres: the website still has the old ones, issue 28 in the game's repo.)
 static func changed() -> Dictionary:
 	var s: Dictionary = CS.DEFAULT_SETUP.duplicate(true)
-	s.merge({"fdr": 4.4, "punch": 6, "brakeStrength": 90, "dragBrake": 12, "frontWeight": 49, "caster": 5, "steeringRate": 92, "tyre": "soft", "motor": "17.5T"}, true)
+	s.merge({"fdr": 4.4, "punch": 6, "brakeStrength": 90, "dragBrake": 12, "frontWeight": 49, "caster": 5, "steeringRate": 92, "tyre": "medium", "motor": "17.5T"}, true)
 	s.front.merge({"spring": 2.8, "shockOil": 400, "downstop": 6.5, "rollCentre": 2, "trackWidth": 189, "camber": -1.5}, true)
 	s.rear.merge({"spring": 2.5, "shockOil": 500, "rideHeight": 5.4, "antiRollBar": 1.3, "toe": 2.5}, true)
 	s.pan.merge({"sideSpring": 0.6, "rearBrake": 60, "ratio": 3.1, "podPivot": 1}, true)

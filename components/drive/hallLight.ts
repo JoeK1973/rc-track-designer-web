@@ -19,12 +19,13 @@ export type HallLight = {
   roof: number;
 };
 
-export const HALL_LIGHT: Record<"club" | "fod" | "holbeach" | "ews" | "kettering" | "crewe", HallLight> = {
+export const HALL_LIGHT: Record<"club" | "fod" | "holbeach" | "ews" | "kettering" | "crewe" | "stoke", HallLight> = {
   club: { cut: [-0.05, 0.9], walls: [0.15, 2.4], roof: 1 },
   fod: { cut: [0, 1], gloom: [0.75, 2.2, 4], walls: [0.38, 1.3], roof: 0.48 },
   holbeach: { cut: [0.05, 1], gloom: [0.8, 3.5, 6], walls: [0.57, 0.93], roof: 0.6 },
   ews: { cut: [0.1, 1.05], gloom: [0.62, 2, 5], walls: [0.53, 1.25], roof: 0.5 },
   crewe: { cut: [-0.1, 1], gloom: [0.85, 3, 6], walls: [0.42, 1.02], roof: 0.75 },
+  stoke: { cut: [-0.1, 1], gloom: [0.9, 4, 8], walls: [0.42, 0.97], roof: 0.7 },
   kettering: { cut: [-0.1, 1], gloom: [0.9, 3.5, 6], walls: [0.56, 0.67], roof: 0.72 },
 };
 
