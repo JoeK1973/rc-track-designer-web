@@ -5,6 +5,7 @@ import styles from "./TrackDriveSim.module.css";
 import {
   ButtonDetector,
   MovementDetector,
+  THROTTLE_DEADZONE,
   channelLabel,
   deviceName,
   listens,
@@ -90,12 +91,13 @@ export default function ControllerSetup({
   const [live, setLive] = useState({ steer: 0, throttle: 0, brake: 0 });
   const [invertSteer, setInvertSteer] = useState(false);
   const [deadzone, setDeadzone] = useState(0.03);
+  const [throttleDeadzone, setThrottleDeadzone] = useState(THROTTLE_DEADZONE);
 
   const draftRef = useRef<Draft | null>(null);
   const stepRef = useRef<Step>("pick");
   const detectorRef = useRef<MovementDetector | ButtonDetector | null>(null);
-  const settingsRef = useRef({ invertSteer, deadzone });
-  settingsRef.current = { invertSteer, deadzone };
+  const settingsRef = useRef({ invertSteer, deadzone, throttleDeadzone });
+  settingsRef.current = { invertSteer, deadzone, throttleDeadzone };
 
   const beginStep = (next: Step, nextDraft: Draft) => {
     draftRef.current = nextDraft;
@@ -145,14 +147,14 @@ export default function ControllerSetup({
       }
 
       if (current === "test") {
-        const { invertSteer: invert, deadzone: dz } = settingsRef.current;
+        const { invertSteer: invert, deadzone: dz, throttleDeadzone: tdz } = settingsRef.current;
         if (working.steer) working.steer = widenSteer(channels, working.steer);
         working.throttle = widenOneWay(channels, working.throttle);
         working.brake = widenOneWay(channels, working.brake);
         setLive({
           steer: working.steer ? steerValue(channels, working.steer, dz, invert) : 0,
-          throttle: oneWayValue(channels, working.throttle ?? null),
-          brake: oneWayValue(channels, working.brake ?? null),
+          throttle: oneWayValue(channels, working.throttle ?? null, tdz),
+          brake: oneWayValue(channels, working.brake ?? null, tdz),
         });
         return;
       }
@@ -218,6 +220,7 @@ export default function ControllerSetup({
     const existing = bindings[id];
     setInvertSteer(existing?.invertSteer ?? false);
     setDeadzone(existing?.steerDeadzone ?? 0.03);
+    setThrottleDeadzone(existing?.throttleDeadzone ?? THROTTLE_DEADZONE);
     setMessage("");
     beginStep("left", { id });
   };
@@ -250,6 +253,7 @@ export default function ControllerSetup({
       resetButton: working.resetButton ?? null,
       cameraButton: working.cameraButton ?? null,
       steerDeadzone: deadzone,
+      throttleDeadzone,
       invertSteer,
     };
     onChange({ ...bindings, [working.id]: binding });
@@ -375,7 +379,7 @@ export default function ControllerSetup({
               Reverse steering direction
             </label>
             <label className={styles.checkRow}>
-              Steering dead zone
+              Steering deadband
               <input
                 type="range"
                 min={0}
@@ -385,6 +389,18 @@ export default function ControllerSetup({
                 onChange={(event) => setDeadzone(Number(event.target.value))}
               />
               {Math.round(deadzone * 100)}%
+            </label>
+            <label className={styles.checkRow}>
+              Throttle and brake deadband
+              <input
+                type="range"
+                min={0}
+                max={0.2}
+                step={0.01}
+                value={throttleDeadzone}
+                onChange={(event) => setThrottleDeadzone(Number(event.target.value))}
+              />
+              {Math.round(throttleDeadzone * 100)}%
             </label>
             <p className={styles.modalHint}>
               Reset: {draft.resetButton != null ? `Button ${draft.resetButton}` : "none"} · Camera:{" "}

@@ -53,6 +53,17 @@ export type AxleSettings = {
 export const SETUP_CLASSES: Record<SpeedClass, string> = { beginner: "Beginner", club: "Novice", pro: "Club Racer", modified: "Modified", frontie: "Frontie", mtc: "MTC", f1: "F1 Modern", classic: "Formula Classic" };
 /** Is this class's car one with no rear diff, and no spool? */
 export const frontDrive = (cls: SpeedClass) => cls === "frontie" || cls === "mtc";
+/**
+ * A control's reading (-1 to 1) with its exponential (-100 to 100 %) on it, as on a transmitter: below 0 it does less near the
+ * middle, above 0 more, and all the way over it always does all it did. Keep the same as expo in the game's car_setup.gd.
+ */
+export function expo(v: number, percent: number) {
+  const much = Math.min(1, Math.max(-1, percent / 100));
+  const a = Math.min(Math.abs(v), 1);
+  const curve = much < 0 ? a * a * a : 1 - (1 - a) ** 3;
+  return Math.sign(v) * (a + (curve - a) * Math.abs(much));
+}
+
 /** ... or one of the flat formula cars? Their settings are a part of their own (the F1's "pan", the Classic's "classic") and PAN_SHARED. */
 export const ownPart = (cls: SpeedClass): "pan" | "classic" | null => (cls === "f1" ? "pan" : cls === "classic" ? "classic" : null);
 export const isPan = (cls: SpeedClass) => ownPart(cls) !== null;
@@ -158,6 +169,9 @@ export type CarSetup = {
   steeringRate: number;
   /** The most the front wheels turn, degrees (0: as far as the class's car usually does, which forClass fills in). */
   steeringAngle: number;
+  /** How the steering and the throttle answer near the middle (expo), %. */
+  steeringExpo: number;
+  throttleExpo: number;
   pan: PanSettings;
   classic: ClassicSettings;
 };
@@ -212,6 +226,8 @@ export const DEFAULT_SETUP: CarSetup = {
   dragBrake: 18,
   steeringRate: 100,
   steeringAngle: 0,
+  steeringExpo: 0,
+  throttleExpo: 0,
   pan: {
     frontRide: 4.5,
     frontDroop: 1,
@@ -316,7 +332,7 @@ export const hasField = (field: FieldDef, setup: CarSetup, cls: SpeedClass) =>
     : !field.pan && !field.classic && !(field.fourWheel && frontDrive(cls)) && (!field.onlyClass || field.onlyClass.includes(cls)) && (!field.onlyMotor || field.onlyMotor === setup.motor);
 
 /** The settings the formula cars share with the rest. */
-export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate", "steeringAngle"] as const;
+export const PAN_SHARED = ["name", "trackGrip", "punch", "steeringRate", "steeringAngle", "steeringExpo", "throttleExpo"] as const;
 
 /** Where a setting is kept in a setup: null is the top. */
 export type Part = "front" | "rear" | "pan" | "classic" | null;
@@ -1124,6 +1140,34 @@ export const SETUP_SECTIONS: SectionDef[] = [
           down: "Less steering throw: smoother, less twitchy.",
         },
       },
+      {
+        key: "steeringExpo",
+        label: "Steering Exponential",
+        unit: "%",
+        axle: false,
+        min: -100,
+        max: 100,
+        step: 5,
+        help: {
+          up: "Above 0: sharper around the centre, so small movements do more.",
+          down: "Below 0: softer around the centre, so small corrections are easier.",
+          note: "How the steering answers near the middle, as on your transmitter. Full lock is always the same. If your transmitter already has some set, the two add up.",
+        },
+      },
+      {
+        key: "throttleExpo",
+        label: "Throttle Exponential",
+        unit: "%",
+        axle: false,
+        min: -100,
+        max: 100,
+        step: 5,
+        help: {
+          up: "Above 0: more power from the first bit of trigger.",
+          down: "Below 0: gentler as you start to squeeze, for smoother corner exits.",
+          note: "How the throttle answers near the middle. Full throttle is always full, and the brake isn't changed.",
+        },
+      },
     ],
   },
   {
@@ -1801,10 +1845,10 @@ function fitGears(pinion: number, spur: number, ratio: number, inside: number, p
 export function forClass(value: unknown, cls: SpeedClass): CarSetup {
   const given = normaliseSetup(value);
   const base = cloneSetup(DEFAULT_SETUP);
-  const { name, trackGrip, punch, steeringRate, steeringAngle } = given; // (PAN_SHARED)
+  const { name, trackGrip, punch, steeringRate, steeringAngle, steeringExpo, throttleExpo } = given; // (PAN_SHARED)
   const part = ownPart(cls);
   const s: CarSetup = part
-    ? { ...base, name, trackGrip, punch, steeringRate, steeringAngle, [part]: given[part], car: cls }
+    ? { ...base, name, trackGrip, punch, steeringRate, steeringAngle, steeringExpo, throttleExpo, [part]: given[part], car: cls }
     : { ...given, pan: base.pan, classic: base.classic, car: cls };
   if (frontDrive(cls)) {
     s.frontAxle = "gearDiff";

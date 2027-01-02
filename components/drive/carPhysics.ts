@@ -106,11 +106,11 @@ const BENDS: Partial<Record<SpeedClass, [number, number]>> = {
  */
 const BENDS_AIR = 0.015;
 /**
- * How long the front-wheel drive cars take to let it back in as the driver straightens up (s): it came back in a tenth of a second, like a
+ * How long the front-wheel drive and touring cars take to let it back in as the driver straightens up (s): it came back in a tenth of a second, like a
  * turbo cutting in. They turn as they did: their front tyres drive and steer, so with any more pull in the bend itself they'd run
- * straight on. Keep the same as BENDS_BACK in the game's car_physics.gd.
+ * straight on. The touring cars had the same jump. Keep the same as BENDS_BACK in the game's car_physics.gd.
  */
-const BENDS_BACK: Partial<Record<SpeedClass, number>> = { mtc: 0.4, frontie: 0.4 };
+const BENDS_BACK: Partial<Record<SpeedClass, number>> = { mtc: 0.4, frontie: 0.4, beginner: 0.4, club: 0.4, pro: 0.4, modified: 0.55 };
 const BENDS_IN = 0.1; // and it's held back over this long as they turn in
 const BENDS_LEAST = 0.25; // and never less than this much of its standing pull
 
@@ -807,7 +807,7 @@ export function stepCar(
       // Turning: its wheels are turned, or it's leaning on its tyres.
       let held = throttle * bends[0] * s.driveFactor * m * Math.max(BENDS_LEAST, 1 - Math.max(0, u) / (bends[1] * s.maxSpeedFactor));
       if (four) held = Math.max(0, held - throttle * Math.max(0, BENDS_AIR - body.drag) * u * Math.abs(u));
-      // (In the MTC and the Frontie, as the driver lets the steering go the power's back with it, not once the car's finished turning.)
+      // (As the driver lets the steering go the power's back with it, not once the car's finished turning.)
       const back = BENDS_BACK[speedClass];
       const wheels = Math.abs(car.steer) / Math.max(1e-6, steerLimit);
       const heldAt = !back ? wheels : input.steer * car.steer >= 0 ? Math.min(wheels, Math.abs(input.steer)) : 0;

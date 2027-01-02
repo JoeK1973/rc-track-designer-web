@@ -14,6 +14,7 @@ import {
   type Timestamp,
 } from "firebase/firestore";
 import HallRequestsAdmin from "@/components/HallRequestsAdmin";
+import TestReportsAdmin from "@/components/TestReportsAdmin";
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import {
@@ -321,6 +322,8 @@ export default function AdminPage() {
 
         {errorMessage && <div className="admin-alert admin-alert-error" role="alert">{errorMessage}</div>}
         {successMessage && <div className="admin-alert admin-alert-success" role="status">{successMessage}</div>}
+
+        <TestReportsAdmin getToken={adminToken} />
 
         <HallRequestsAdmin getToken={adminToken} />
 
